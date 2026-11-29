@@ -38,18 +38,58 @@ inline void RunGitBlamePluginTests(MainFrame& frame, EditorDocument& original) {
     SetForegroundWindow(frame); SetFocus(document->hwnd);
     MSG queued{};
     while (PeekMessageW(&queued, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&queued); DispatchMessageW(&queued); }
+    document->Send(SCI_SETCARETLINEFRAME, 1);
+    document->Send(SCI_SETCARETLINEVISIBLEALWAYS, TRUE);
+    document->Send(SCI_SETCARETLINELAYER, SC_LAYER_BASE);
+    document->Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET_LINE_BACK, 0xFFA0A0A0);
+    const auto end = document->Send(SCI_GETLINEENDPOSITION, 0);
+    const int noteX = static_cast<int>(document->Send(SCI_POINTXFROMPOSITION, 0, end) +
+        document->Send(SCI_TEXTWIDTH, STYLE_DEFAULT, reinterpret_cast<LPARAM>("            ")));
+    RECT client{}; GetClientRect(document->hwnd, &client);
+    const int lineHeight = static_cast<int>(document->Send(SCI_TEXTHEIGHT, 0));
+    HDC windowDc = GetDC(document->hwnd), memoryDc = CreateCompatibleDC(windowDc);
+    HBITMAP bitmap = CreateCompatibleBitmap(windowDc, client.right, lineHeight);
+    const auto previousBitmap = SelectObject(memoryDc, bitmap);
+    bool frameIntact = true;
+    for (int phase : {SC_PHASES_ONE, SC_PHASES_TWO, SC_PHASES_MULTIPLE}) {
+        document->Send(SCI_SETPHASESDRAW, phase);
+        PrintWindow(document->hwnd, memoryDc, PW_CLIENTONLY);
+        frameIntact &= GetPixel(memoryDc, noteX, 0) == RGB(160, 160, 160) &&
+            GetPixel(memoryDc, noteX, lineHeight - 1) == RGB(160, 160, 160);
+    }
+    SelectObject(memoryDc, previousBitmap); DeleteObject(bitmap); DeleteDC(memoryDc); ReleaseDC(document->hwnd, windowDc);
+    require(frameIntact);
     require(frame.plugins.Execute(plugin->items[1]._cmdID));
     HWND popup = nullptr;
     wait([&] { popup = FindWindowW(L"MultiPad4.GitBlame.Popup", L"Git Blame"); return popup && IsWindowVisible(popup); });
+    RECT card{}; GetWindowRect(popup, &card);
+    require(card.bottom - card.top < MulDiv(370, GetDpiForWindow(document->hwnd), 96));
+    const auto message = FindWindowExW(popup, nullptr, L"EDIT", nullptr);
+    require(message && !(GetWindowLongPtrW(message, GWL_STYLE) & WS_VSCROLL));
     CaptureQAWindow(document->hwnd, L"GitBlame-inline");
     CaptureQAWindow(popup, L"GitBlame-details");
     SendMessageW(popup, WM_CLOSE, 0, 0);
     document->Send(SCI_GOTOLINE, 1);
     wait([&] { return document->Send(SCI_EOLANNOTATIONGETTEXT, 1) > 0; });
     require(document->Send(SCI_EOLANNOTATIONGETTEXT, 0) == 0);
+    unsigned annotationUpdates = 0;
+    const auto parent = GetParent(document->hwnd);
+    const SUBCLASSPROC countAnnotations = [](HWND window, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR ref) -> LRESULT {
+        if (m == WM_NOTIFY) {
+            const auto& n = *reinterpret_cast<const SCNotification*>(l);
+            if (n.nmhdr.code == SCN_MODIFIED && (n.modificationType & SC_MOD_CHANGEEOLANNOTATION))
+                ++*reinterpret_cast<unsigned*>(ref);
+        }
+        return DefSubclassProc(window, m, w, l);
+    };
+    require(SetWindowSubclass(parent, countAnnotations, 0x4742, reinterpret_cast<DWORD_PTR>(&annotationUpdates)));
     document->Send(SCI_INSERTTEXT, 0, reinterpret_cast<LPARAM>("new uncommitted line\n"));
+    RemoveWindowSubclass(parent, countAnnotations, 0x4742);
+    // Clearing blame during BEFOREINSERT must not walk the whole document or leave a shifted annotation.
+    require(annotationUpdates <= 2);
     document->Send(SCI_GOTOPOS, 0);
     wait([&] { return document->Send(SCI_EOLANNOTATIONGETTEXT, 0) > 0; });
+    require(document->Send(SCI_EOLANNOTATIONGETTEXT, 2) == 0);
     char label[512]{}; document->Send(SCI_EOLANNOTATIONGETTEXT, 0, reinterpret_cast<LPARAM>(label));
     require(std::string_view(label).find("Not Committed Yet") != std::string::npos);
     require(frame.plugins.Execute(plugin->items[0]._cmdID));

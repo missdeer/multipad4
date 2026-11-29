@@ -83,7 +83,7 @@ void Render() {
     std::string label;
     if (!hash.empty()) {
         const auto& c = data.commits.at(hash);
-        label = "   " + files::ToUtf8(hash.find_first_not_of('0') == hash.npos ? Text(IDS_UNCOMMITTED) :
+        label = "        " + files::ToUtf8(hash.find_first_not_of('0') == hash.npos ? Text(IDS_UNCOMMITTED) :
             L"git  " + files::FromUtf8(c.author) + L", " + Age(c.time));
     }
     if (line != annotatedLine || label != annotation) {
@@ -105,7 +105,6 @@ void Render() {
 }
 void Schedule() {
     ++generation; pending = enabled && !path.empty() && IsWindow(editor);
-    if (IsWindow(editor)) Sci(SCI_EOLANNOTATIONCLEARALL);
     pendingDetails = false; due = GetTickCount64() + 600; data = {}; messages.clear(); Clear();
 }
 void Attach() {
@@ -168,6 +167,7 @@ void Show() {
     auto message = files::FromUtf8(messages.at(currentHash));
     std::wstring crlf;
     for (wchar_t c : message) { if (c == L'\n') crlf += L'\r'; if (c != L'\r') crlf += c; }
+    while (!crlf.empty() && (crlf.back() == L'\r' || crlf.back() == L'\n')) crlf.pop_back();
     SetWindowTextW(body, crlf.c_str());
     std::tm date{}; const std::time_t time = commit.time; localtime_s(&date, &time);
     wchar_t formatted[64]{}; wcsftime(formatted, _countof(formatted), L"%Y-%m-%d", &date);
@@ -175,13 +175,23 @@ void Show() {
     const auto note = NoteRect();
     MONITORINFO monitor{sizeof(monitor)}; GetMonitorInfoW(MonitorFromRect(&note, MONITOR_DEFAULTTONEAREST), &monitor);
     const int width = std::min<int>(Scale(560), monitor.rcWork.right - monitor.rcWork.left);
-    const int height = std::min<int>(Scale(370), monitor.rcWork.bottom - monitor.rcWork.top);
+    HDC dc = GetDC(body);
+    auto previousFont = SelectObject(dc, font);
+    const auto margins = SendMessageW(body, EM_GETMARGINS, 0, 0);
+    RECT measured{0, 0, width - Scale(24) - LOWORD(margins) - HIWORD(margins), 0};
+    DrawTextW(dc, crlf.c_str(), static_cast<int>(crlf.size()), &measured,
+        DT_CALCRECT | DT_WORDBREAK | DT_EXPANDTABS | DT_NOPREFIX | DT_EDITCONTROL);
+    SelectObject(dc, previousFont); ReleaseDC(body, dc);
+    const int maxHeight = std::min<int>(Scale(370), monitor.rcWork.bottom - monitor.rcWork.top);
+    const int contentHeight = std::max<int>(Scale(24), measured.bottom - measured.top + Scale(8));
+    const int height = std::min(maxHeight, contentHeight + Scale(94));
     int x = std::clamp<int>(note.left, monitor.rcWork.left, monitor.rcWork.right - width);
     int y = note.bottom;
     if (y + height > monitor.rcWork.bottom) y = note.top - height - Scale(6);
     y = std::clamp<int>(y, monitor.rcWork.top, monitor.rcWork.bottom - height);
     MoveWindow(authorLabel, Scale(12), Scale(10), width - Scale(24), Scale(26), TRUE);
     MoveWindow(body, Scale(12), Scale(44), width - Scale(24), height - Scale(94), TRUE);
+    ShowScrollBar(body, SB_VERT, contentHeight > height - Scale(94));
     MoveWindow(dateLabel, Scale(12), height - Scale(34), width - Scale(135), Scale(24), TRUE);
     MoveWindow(copyButton, width - Scale(112), height - Scale(38), Scale(98), Scale(28), TRUE);
     SetWindowRgn(popup, CreateRoundRectRgn(0, 0, width, height, Scale(12), Scale(12)), FALSE);
@@ -303,7 +313,8 @@ extern "C" __declspec(dllexport) BOOL multipadPreTranslateMessage(MSG* m) {
 extern "C" __declspec(dllexport) BOOL multipadHandleEditorNotification(const SCNotification* n) {
     if (!enabled || n->nmhdr.hwndFrom != editor) return FALSE;
     try {
-        if (n->nmhdr.code == SCN_MODIFIED && (n->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) Schedule();
+        if (n->nmhdr.code == SCN_MODIFIED && (n->modificationType & (SC_MOD_BEFOREINSERT | SC_MOD_BEFOREDELETE))) Clear();
+        else if (n->nmhdr.code == SCN_MODIFIED && (n->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) Schedule();
         else if (n->nmhdr.code == SCN_UPDATEUI) {
             if (popup && IsWindowVisible(popup) && (n->updated & (SC_UPDATE_V_SCROLL | SC_UPDATE_H_SCROLL))) Hide();
             Render();

@@ -1485,7 +1485,16 @@ void EditView::DrawEOLAnnotationText(Surface *surface, const EditModel &model, c
 		switch (vsDraw.eolAnnotationVisible) {
 		case EOLAnnotationVisible::Standard:
 			if (phasesDraw != PhasesDraw::One) {
-				surface->FillRectangle(rcBox, textBack);
+				PRectangle rcBackground = rcBox;
+				// The base-layer caret frame was already drawn in the background phase.
+				if (vsDraw.IsLineFrameOpaque(model.caret.active, ll->containsCaret)) {
+					const int frameWidth = vsDraw.GetFrameWidth();
+					if (subLine == 0 || vsDraw.caretLine.subLine) {
+						rcBackground.top += frameWidth;
+					}
+					rcBackground.bottom -= frameWidth;
+				}
+				surface->FillRectangle(rcBackground, textBack);
 			}
 			break;
 
