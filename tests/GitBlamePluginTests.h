@@ -11,7 +11,7 @@ inline void RunGitBlamePluginTests(MainFrame& frame, EditorDocument& original) {
     const auto previousArtifacts = qaArtifactDirectory;
     if (qaArtifactDirectory.empty()) qaArtifactDirectory = std::filesystem::current_path() / L"tmp/git-blame-artifacts";
     struct RestoreArtifacts { std::filesystem::path path; ~RestoreArtifacts() { qaArtifactDirectory = path; } } restore{previousArtifacts};
-    const auto source = std::filesystem::path(__FILE__).parent_path().parent_path() / L"src" / L"FileIO.h";
+    const auto source = std::filesystem::path(__FILE__).parent_path().parent_path() / L"plugins" / L"GitBlame" / L"Blame.h";
     require(frame.Open(source));
     auto* document = frame.Active();
     const auto text = document->Text();
@@ -51,23 +51,58 @@ inline void RunGitBlamePluginTests(MainFrame& frame, EditorDocument& original) {
     HBITMAP bitmap = CreateCompatibleBitmap(windowDc, client.right, lineHeight);
     const auto previousBitmap = SelectObject(memoryDc, bitmap);
     bool frameIntact = true;
-    for (int phase : {SC_PHASES_ONE, SC_PHASES_TWO, SC_PHASES_MULTIPLE}) {
-        document->Send(SCI_SETPHASESDRAW, phase);
-        PrintWindow(document->hwnd, memoryDc, PW_CLIENTONLY);
-        frameIntact &= GetPixel(memoryDc, noteX, 0) == RGB(160, 160, 160) &&
-            GetPixel(memoryDc, noteX, lineHeight - 1) == RGB(160, 160, 160);
+    const auto buffered = document->Send(SCI_GETBUFFEREDDRAW);
+    for (bool useBuffer : {false, true}) {
+        document->Send(SCI_SETBUFFEREDDRAW, useBuffer);
+        for (int layer : {SC_LAYER_BASE, SC_LAYER_UNDER_TEXT, SC_LAYER_OVER_TEXT}) {
+            document->Send(SCI_SETCARETLINELAYER, layer);
+            for (int width : {1, 2}) {
+                document->Send(SCI_SETCARETLINEFRAME, width);
+                for (int phase : {SC_PHASES_ONE, SC_PHASES_TWO, SC_PHASES_MULTIPLE}) {
+                    document->Send(SCI_SETPHASESDRAW, phase);
+                    PrintWindow(document->hwnd, memoryDc, PW_CLIENTONLY);
+                    for (int x = noteX; x < client.right - width; x += 11) {
+                        for (int y = 0; y < width; ++y) {
+                            frameIntact &= GetPixel(memoryDc, x, y) == RGB(160, 160, 160) &&
+                                GetPixel(memoryDc, x, lineHeight - 1 - y) == RGB(160, 160, 160);
+                        }
+                    }
+                }
+            }
+        }
     }
+    document->Send(SCI_SETBUFFEREDDRAW, buffered);
+    document->Send(SCI_SETCARETLINELAYER, SC_LAYER_UNDER_TEXT);
+    document->Send(SCI_SETCARETLINEFRAME, 1);
     SelectObject(memoryDc, previousBitmap); DeleteObject(bitmap); DeleteDC(memoryDc); ReleaseDC(document->hwnd, windowDc);
     require(frameIntact);
     require(frame.plugins.Execute(plugin->items[1]._cmdID));
     HWND popup = nullptr;
     wait([&] { popup = FindWindowW(L"MultiPad4.GitBlame.Popup", L"Git Blame"); return popup && IsWindowVisible(popup); });
     RECT card{}; GetWindowRect(popup, &card);
-    require(card.bottom - card.top < MulDiv(370, GetDpiForWindow(document->hwnd), 96));
-    const auto message = FindWindowExW(popup, nullptr, L"EDIT", nullptr);
-    require(message && !(GetWindowLongPtrW(message, GWL_STYLE) & WS_VSCROLL));
+    require(card.bottom - card.top <= MulDiv(504, GetDpiForWindow(document->hwnd), 96));
+    const auto message = FindWindowExW(popup, nullptr, L"Scintilla", nullptr);
+    require(message && SendMessageW(message, SCI_GETREADONLY, 0, 0));
+    const auto length = SendMessageW(message, SCI_GETLENGTH, 0, 0);
+    std::string details(static_cast<size_t>(length) + 1, '\0');
+    SendMessageW(message, SCI_GETTEXT, details.size(), reinterpret_cast<LPARAM>(details.data()));
+    require(details.starts_with("commit ") && details.find("Author: ") != std::string::npos && details.find("Date: ") != std::string::npos);
+    require(details.find("\t") != std::string::npos);
+    require(SendMessageW(message, SCI_GETSTYLEINDEXAT, 16, 0) == 1);
+    require(SendMessageW(message, SCI_STYLEGETHOTSPOT, 1, 0));
+    require(SendMessageW(message, SCI_STYLEGETBACK, STYLE_DEFAULT, 0) == document->Send(SCI_STYLEGETBACK, STYLE_DEFAULT));
+    char inlineLabel[2048]{}; document->Send(SCI_EOLANNOTATIONGETTEXT, 0, reinterpret_cast<LPARAM>(inlineLabel));
+    require(std::string_view(inlineLabel).find(": ") != std::string::npos);
     CaptureQAWindow(document->hwnd, L"GitBlame-inline");
     CaptureQAWindow(popup, L"GitBlame-details");
+    SCNotification link{};
+    link.nmhdr.hwndFrom = message; link.nmhdr.code = SCN_HOTSPOTCLICK; link.position = 16;
+    SendMessageW(popup, WM_NOTIFY, 0, reinterpret_cast<LPARAM>(&link));
+    wait([&] { return frame.Active() != document && frame.Active()->Send(SCI_GETREADONLY); });
+    require(frame.Active()->Text().starts_with("commit ") && frame.Active()->Text().find("diff --git") != std::string::npos);
+    require(!frame.Active()->Modified() && document->Text() == text);
+    require(frame.Close(frame.tabs.GetActivePage()));
+    require(frame.Active() == document);
     SendMessageW(popup, WM_CLOSE, 0, 0);
     document->Send(SCI_GOTOLINE, 1);
     wait([&] { return document->Send(SCI_EOLANNOTATIONGETTEXT, 1) > 0; });

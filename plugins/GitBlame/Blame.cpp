@@ -121,6 +121,18 @@ std::string Git(const std::filesystem::path& directory, const std::vector<std::w
     } catch (...) { TerminateProcess(process.value, 1); WaitForSingleObject(process.value, 1000); throw; }
     return result;
 }
+Details LoadDetails(const std::filesystem::path& directory, const std::string& hash,
+    const std::atomic<unsigned>& generation, unsigned expected) {
+    if (!IsHash(hash)) throw std::runtime_error("Invalid Git commit hash");
+    const auto text = Git(directory, {L"show", L"--no-ext-diff", L"--no-textconv", L"--no-renames", L"--no-show-signature",
+        L"--encoding=UTF-8", L"--format=%aD%x00%B%x00", L"--numstat", files::FromUtf8(hash), L"--"}, generation, expected);
+    const auto first = text.find('\0'), second = first == text.npos ? text.npos : text.find('\0', first + 1);
+    if (second == text.npos) throw std::runtime_error("Invalid Git commit details");
+    Details details{text.substr(0, first), text.substr(first + 1, second - first - 1), text.substr(second + 1)};
+    while (!details.message.empty() && (details.message.back() == '\n' || details.message.back() == '\r')) details.message.pop_back();
+    while (!details.stats.empty() && (details.stats.front() == '\n' || details.stats.front() == '\r')) details.stats.erase(0, 1);
+    return details;
+}
 Data Load(const std::filesystem::path& path, const files::Text& contents,
     const std::atomic<unsigned>& generation, unsigned expected) {
     if (contents.encoding == files::Encoding::Utf16LE || contents.encoding == files::Encoding::Utf16BE ||
