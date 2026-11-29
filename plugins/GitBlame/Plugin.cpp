@@ -105,7 +105,7 @@ void Render() {
 }
 void Schedule() {
     ++generation; pending = enabled && !path.empty() && IsWindow(editor);
-    pendingDetails = false; due = GetTickCount64() + 600; data = {}; messages.clear(); Clear();
+    pendingDetails = false; due = GetTickCount64() + 600; data = {}; messages.clear(); failure.clear(); Clear();
 }
 void Attach() {
     Clear();
@@ -224,10 +224,10 @@ void Launch() {
         contents.resize(length + 1); Sci(SCI_GETTEXT, contents.size(), reinterpret_cast<LPARAM>(contents.data())); contents.resize(length);
     }
     pending = pendingDetails = false; busy = true;
-    worker = std::thread([file, hash, contents = std::move(contents), expected, encoding] {
+    worker = std::thread([file, hash, contents = std::move(contents), expected, encoding]() mutable {
         Result output{}; output.generation = expected; output.hash = hash;
         try {
-            if (hash.empty()) output.data = blame::Load(file, files::Encode({contents, encoding}), generation, expected);
+            if (hash.empty()) output.data = blame::Load(file, {std::move(contents), encoding}, generation, expected);
             else output.message = blame::Git(file.parent_path(), {L"show", L"-s", L"--no-show-signature", L"--encoding=UTF-8", L"--format=%B", files::FromUtf8(hash), L"--"}, generation, expected);
         } catch (const std::exception& e) { output.error = e.what(); }
         { std::lock_guard lock(resultMutex); result = std::move(output); }

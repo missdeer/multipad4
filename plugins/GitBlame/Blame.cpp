@@ -121,14 +121,22 @@ std::string Git(const std::filesystem::path& directory, const std::vector<std::w
     } catch (...) { TerminateProcess(process.value, 1); WaitForSingleObject(process.value, 1000); throw; }
     return result;
 }
-Data Load(const std::filesystem::path& path, const std::string& contents,
+Data Load(const std::filesystem::path& path, const files::Text& contents,
     const std::atomic<unsigned>& generation, unsigned expected) {
+    if (contents.encoding == files::Encoding::Utf16LE || contents.encoding == files::Encoding::Utf16BE ||
+        contents.encoding == files::Encoding::Utf16LEPlain || contents.encoding == files::Encoding::Utf16BEPlain)
+        throw std::runtime_error("Git blame is unavailable for UTF-16 documents: Git byte lines do not match editor lines");
+    for (size_t i = 0; i < contents.utf8.size(); ++i) {
+        if (contents.utf8[i] == '\r' && (i + 1 == contents.utf8.size() || contents.utf8[i + 1] != '\n'))
+            throw std::runtime_error("Git blame is unavailable for CR-only line endings: Git byte lines do not match editor lines");
+    }
+    const auto bytes = files::Encode(contents);
     wchar_t directory[MAX_PATH]{}, name[MAX_PATH]{};
     if (!GetTempPathW(_countof(directory), directory) || !GetTempFileNameW(directory, L"mpb", 0, name))
         throw std::runtime_error("Cannot create Git contents snapshot");
     struct Temp { const wchar_t* path; ~Temp() { DeleteFileW(path); } } temp{name};
     std::ofstream snapshot(std::filesystem::path(name), std::ios::binary | std::ios::trunc);
-    snapshot.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+    snapshot.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     snapshot.close();
     if (!snapshot) throw std::runtime_error("Cannot write Git contents snapshot");
     return Parse(Git(path.parent_path(), {L"blame", L"--porcelain", L"--encoding=UTF-8", L"--contents", name,

@@ -24,6 +24,9 @@ files and folders outside a Git repository show no annotation; the details
 command reports the last query error. Unsaved lines are attributed using
 `git blame --porcelain --contents` against a temporary snapshot encoded with
 the document's current file encoding. Snapshots are deleted after each query.
+UTF-16 and any CR-only line endings are excluded because Git's byte-oriented
+lines can differ from decoded editor lines; the details command explains this
+restriction instead of showing attribution for the wrong line.
 There are no network requests, repository writes, or avatar downloads.
 
 Queries run on a background thread after a 600 ms debounce. Cursor movement
@@ -42,6 +45,6 @@ implementation, with no Qt or KDE dependency. The reference license is retained
 in `plugins/GitBlame/Kate.License.txt`.
 
 Validation: `git_blame` tests real temporary repositories, Unicode paths,
-unsaved insertions/changes, parser metadata caching, unchanged disk contents,
+UTF-16/CR-only exclusion, CRLF support, unsaved insertions/changes, parser metadata caching, unchanged disk contents,
 untracked files and cancellation. Bundled editor smoke tests cover annotation
 movement, the detail card, toggle/cleanup and editing without saved-file changes.
