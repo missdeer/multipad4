@@ -327,5 +327,3 @@ extern "C" __declspec(dllexport) void beNotified(SCNotification* n) {
         }
     } catch (const std::exception& e) { failure = e.what(); }
 }
-
-
