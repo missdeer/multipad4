@@ -1,3 +1,4 @@
+#include "UiText.h"
 #include "DocumentTabStrip.h"
 #include "App.h"
 #include <windowsx.h>
@@ -120,7 +121,7 @@ bool DocumentTabStrip::Create(HWND owner, HWND client) {
     control = CreateWindowExW(0, WC_TABCONTROLW, nullptr,
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | TCS_TOOLTIPS,
         0, 0, 0, 0, bar, nullptr, instance, nullptr);
-    const auto closeLabel = PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE ? L"关闭当前标签" : L"Close current tab";
+    const auto closeLabel = PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE ? UiText(IDS_UI_CLOSE_CURRENT_TAB) : L"Close current tab";
     close = CreateWindowExW(0, WC_BUTTONW, closeLabel, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
         0, 0, 0, 0, bar, reinterpret_cast<HMENU>(closeId), instance, nullptr);
     if (!control || !close || !SetWindowSubclass(control, TabProcedure, 0, reinterpret_cast<DWORD_PTR>(this)) ||

@@ -1,3 +1,4 @@
+#include "UiText.h"
 #include "MainFrame.h"
 #include "../plugins/PluginApi.h"
 #include <shellapi.h>
@@ -202,8 +203,10 @@ LRESULT MainFrame::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
 EditorDocument* MainFrame::NewDocument() {
     try {
     auto document = std::make_unique<EditorDocument>();
-    document->untitled = L"未命名 " + std::to_wstring(++untitledCount);
-    if (!document->Create(tabs)) { MessageBox(L"无法创建 Scintilla 编辑器。", L"MultiPad4", MB_ICONERROR); return nullptr; }
+    wchar_t untitled[256]{};
+    LoadStringW(GetModuleHandleW(nullptr), IDS_UNTITLED, untitled, _countof(untitled));
+    document->untitled = std::wstring(untitled) + L" " + std::to_wstring(++untitledCount);
+    if (!document->Create(tabs)) { MessageBox(UiText(IDS_UI_CANNOT_CREATE_THE_SCINTILLA_EDITOR), L"MultiPad4", MB_ICONERROR); return nullptr; }
     ApplyDocumentPreferences(*this, *document);
     ApplyDefaultDocumentTheme(*document);document->ConfigureLexer();
     document->encoding = static_cast<files::Encoding>(settings.Get(IDM_ENCODING_SETDEFAULT, static_cast<int>(files::Encoding::Ansi)));
@@ -248,8 +251,11 @@ bool MainFrame::Save(EditorDocument& document, SaveMode mode, bool keepBackup) {
         wchar_t file[32768]{};
         if (path.native().size() >= _countof(file)) return false;
         wcscpy_s(file, path.c_str());
+        wchar_t filter[256]{};
+        LoadStringW(GetModuleHandleW(nullptr), IDS_FILTER_ALL, filter, _countof(filter));
+        for (auto& ch : filter) if (ch == L'|') ch = L'\0';
         auto dialog = FileDialogOptions(m_hWnd, file, _countof(file),
-            OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR, L"所有文件 (*.*)\0*.*\0\0", L"txt");
+            OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR, filter, L"txt");
         if (!GetSaveFileNameW(&dialog)) return false;
         path = file;
     }
@@ -550,8 +556,11 @@ LRESULT MainFrame::OnCommand(WORD, WORD input, HWND, BOOL&) {
         break;
     case ID_OPEN: {
         wchar_t buffer[32768]{};
+        wchar_t filter[256]{};
+        LoadStringW(GetModuleHandleW(nullptr), IDS_UI_SOURCE_FILE_FILTER, filter, _countof(filter));
+        for (auto& ch : filter) if (ch == L'|') ch = L'\0';
         auto dialog = FileDialogOptions(m_hWnd, buffer, _countof(buffer),
-            OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT | OFN_NOCHANGEDIR, L"源代码与文本 (*.*)\0*.*\0\0");
+            OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT | OFN_NOCHANGEDIR, filter);
         if (GetOpenFileNameW(&dialog)) {
             std::filesystem::path first = buffer; const wchar_t* p = buffer + wcslen(buffer) + 1;
             if (!*p) Open(first);

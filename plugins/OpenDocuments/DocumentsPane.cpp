@@ -1,3 +1,5 @@
+#include "MenuStrings.h"
+#include "../../src/UiText.h"
 #include "DocumentsPane.h"
 LRESULT DockPane::OnCreate(UINT, WPARAM, LPARAM, BOOL& handled) {
     list = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTBOXW, nullptr,
@@ -12,9 +14,9 @@ LRESULT DockPane::OnSize(UINT, WPARAM, LPARAM, BOOL& handled) {
 LRESULT DockPane::OnClose(UINT, WPARAM, LPARAM, BOOL&) { PostMessage(WM_APP + 0x102, 0, 0); return 0; }
 LRESULT DockPane::OnContext(UINT, WPARAM, LPARAM l, BOOL&) {
     HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING, 1, L"停靠到左侧"); AppendMenuW(menu, MF_STRING, 2, L"停靠到右侧");
-    AppendMenuW(menu, MF_STRING, 3, L"停靠到底部"); AppendMenuW(menu, MF_STRING, 4, L"浮动");
-    AppendMenuW(menu, MF_STRING, 5, L"隐藏");
+    AppendMenuW(menu, MF_STRING, 1, UiText(IDS_UI_DOCK_LEFT)); AppendMenuW(menu, MF_STRING, 2, UiText(IDS_UI_DOCK_RIGHT));
+    AppendMenuW(menu, MF_STRING, 3, UiText(IDS_UI_DOCK_BOTTOM)); AppendMenuW(menu, MF_STRING, 4, UiText(IDS_UI_FLOAT));
+    AppendMenuW(menu, MF_STRING, 5, UiText(IDS_UI_HIDE));
     POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
     if (p.x == -1 && p.y == -1) { p = {10, 10}; ClientToScreen(&p); }
     int selected = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, m_hWnd, nullptr);
@@ -32,7 +34,7 @@ void DockHost::Create(HWND frame, HINSTANCE instance) {
     placement.floating = {100, 100, 420, 520};
     placement.side = PaneSide::Left;
     placement.width = placement.height = MulDiv(extent, GetDpiForWindow(frame), 96);
-    if (!pane.Create(frame, placement.floating, L"打开的文档", instance)) return;
+    if (!pane.Create(frame, placement.floating, UiText(IDS_UI_OPEN_DOCUMENTS), instance)) return;
     pane.Place(placement);
     pane.Refresh();
 }

@@ -1,3 +1,4 @@
+#include "UiText.h"
 #include "AppUpdate.h"
 #include "MainFrame.h"
 #include "PackageInstall.h"
@@ -228,7 +229,7 @@ void AppUpdater::Check(bool userRequested) {
 
 void AppUpdater::Poll(MainFrame& frame) {
     const bool chinese = PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE;
-    const auto title = chinese ? L"MultiPad4 更新" : L"MultiPad4 Update";
+    const auto title = chinese ? UiText(IDS_UI_MULTIPAD4_UPDATE) : L"MultiPad4 Update";
     try {
         if (frame.settings.Get(ID_AUTO_CHECK_UPDATES, 1) && !Busy() &&
             std::chrono::steady_clock::now() >= nextCheck) Check(false);
@@ -238,11 +239,11 @@ void AppUpdater::Poll(MainFrame& frame) {
             auto release = check.get();
             if (!manual && !automatic) return;
             if (!release) {
-                if (manual) frame.MessageBox(chinese ? L"当前已是最新版本。" : L"MultiPad4 is up to date.", title, MB_OK | MB_ICONINFORMATION);
+                if (manual) frame.MessageBox(chinese ? UiText(IDS_UI_MULTIPAD4_IS_UP_TO_DATE) : L"MultiPad4 is up to date.", title, MB_OK | MB_ICONINFORMATION);
                 return;
             }
             const auto prompt = chinese
-                ? L"MultiPad4 " + release->tag + L" 已发布。要下载、安装并重启吗？"
+                ? L"MultiPad4 " + release->tag + UiText(IDS_UI_IS_AVAILABLE_DOWNLOAD_INSTALL_AND_RESTART)
                 : L"MultiPad4 " + release->tag + L" is available. Download, install, and restart?";
             if (frame.MessageBox(prompt.c_str(), title, MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return;
             manual = true;
@@ -251,7 +252,7 @@ void AppUpdater::Poll(MainFrame& frame) {
                 auto bytes = DownloadPackageBytes(release.url, 64 * 1024 * 1024);
                 return std::pair{std::move(release), std::move(bytes)};
             });
-            SetWindowTextW(frame.m_hWnd, chinese ? L"MultiPad4 — 正在下载更新" : L"MultiPad4 — Downloading update");
+            SetWindowTextW(frame.m_hWnd, chinese ? UiText(IDS_UI_MULTIPAD4_DOWNLOADING_UPDATE) : L"MultiPad4 — Downloading update");
         }
         if (download.valid() && download.wait_for(NoWait) == std::future_status::ready) {
             frame.Refresh();

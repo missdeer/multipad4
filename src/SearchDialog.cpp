@@ -1,3 +1,4 @@
+#include "UiText.h"
 // Notepad++ FindReplaceDlg interaction adapted to MDI document contexts.
 // Layout provenance and licensing: THIRD_PARTY.md.
 #include "SearchDialog.h"
@@ -102,23 +103,23 @@ bool SearchDialog::Chinese() const {
 void SearchDialog::Localize() {
     if (!Chinese()) return;
     const std::pair<int, const wchar_t*> labels[] = {
-        {IDC_SEARCH_FIND_LABEL, L"查找目标(&F):"}, {IDC_SEARCH_REPLACE_LABEL, L"替换为(&L):"},
-        {IDC_SEARCH_FILTER_LABEL, L"文件类型(&S):"}, {IDC_SEARCH_DIRECTORY_LABEL, L"目录(&E):"},
-        {IDC_FINDWORD, L"全词匹配(&W)"}, {IDC_FINDCASE, L"匹配大小写(&C)"},
-        {IDC_SEARCH_RECURSIVE, L"包含子目录(&R)"}, {IDC_SEARCH_HIDDEN, L"包含隐藏目录(&H)"},
-        {IDC_SEARCH_BACKWARDS, L"反向查找"}, {IDC_SEARCH_WRAP, L"循环查找(&P)"},
-        {IDC_SEARCH_SELECTION, L"在选区中(&I)"}, {IDC_FINDALLBOOKMARK, L"标记所在行"},
-        {IDC_SEARCH_PURGE, L"每次查找前清除标记"}, {IDC_SEARCH_MODE_GROUP, L"查找模式"},
-        {IDC_SEARCH_NORMAL, L"普通(&N)"}, {IDC_SEARCH_EXTENDED, L"扩展(&X) (\\n, \\r, \\t, \\0, \\x...)"},
-        {IDC_SEARCH_REGEX, L"正则表达式(&G)"}, {IDC_FIND_DOTALL, L". 匹配新行"},
-        {IDC_SEARCH_TRANSPARENT, L"透明度(&Y)"}, {IDC_SEARCH_TRANSPARENT_LOST, L"失去焦点后"},
-        {IDC_SEARCH_TRANSPARENT_ALWAYS, L"始终"}, {IDOK, L"查找下一个"},
-        {IDC_FINDPREV, L"查找上一个"}, {IDC_SEARCH_COUNT, L"计数"},
-        {IDC_FINDALL, L"在当前文档中全部查找"}, {IDC_SEARCH_ALL_OPEN, L"在所有打开的文档中查找"},
-        {IDC_REPLACE, L"替换"}, {IDC_REPLACEALL, L"全部替换"},
-        {IDC_SEARCH_REPLACE_OPEN, L"在所有打开的文档中替换"}, {IDC_SEARCH_FILES, L"全部查找"},
-        {IDC_SEARCH_REPLACE_FILES, L"在文件中替换"}, {IDC_SEARCH_MARK, L"全部标记"},
-        {IDC_SEARCH_CLEAR_MARK, L"清除所有标记"}, {IDCANCEL, L"关闭"}
+        {IDC_SEARCH_FIND_LABEL, UiText(IDS_UI_FIND_WHAT)}, {IDC_SEARCH_REPLACE_LABEL, UiText(IDS_UI_REP_LACE_WITH)},
+        {IDC_SEARCH_FILTER_LABEL, UiText(IDS_UI_FILE_FILTER_S)}, {IDC_SEARCH_DIRECTORY_LABEL, UiText(IDS_UI_DIR_ECTORY)},
+        {IDC_FINDWORD, UiText(IDS_UI_MATCH_WHOLE_WORD)}, {IDC_FINDCASE, UiText(IDS_UI_MATCH_CASE)},
+        {IDC_SEARCH_RECURSIVE, UiText(IDS_UI_INCLUDE_SUBFOLDE_RS)}, {IDC_SEARCH_HIDDEN, UiText(IDS_UI_INCLUDE_HIDDEN_FOLDERS)},
+        {IDC_SEARCH_BACKWARDS, UiText(IDS_UI_SEARCH_BACKWARDS)}, {IDC_SEARCH_WRAP, UiText(IDS_UI_WRA_P_AROUND)},
+        {IDC_SEARCH_SELECTION, UiText(IDS_UI_IN_SELECT_ION)}, {IDC_FINDALLBOOKMARK, UiText(IDS_UI_BOOKMARK_MATCHING_LINES)},
+        {IDC_SEARCH_PURGE, UiText(IDS_UI_CLEAR_MARKS_BEFORE_EACH_SEARCH)}, {IDC_SEARCH_MODE_GROUP, UiText(IDS_UI_SEARCH_MODE)},
+        {IDC_SEARCH_NORMAL, UiText(IDS_UI_NORMAL)}, {IDC_SEARCH_EXTENDED, UiText(IDS_UI_E_XTENDED_N_R_T_0_X)},
+        {IDC_SEARCH_REGEX, UiText(IDS_UI_RE_GULAR_EXPRESSION)}, {IDC_FIND_DOTALL, UiText(IDS_UI_MATCHES_NEWLINE)},
+        {IDC_SEARCH_TRANSPARENT, UiText(IDS_UI_TRANSPARENC_Y)}, {IDC_SEARCH_TRANSPARENT_LOST, UiText(IDS_UI_ON_LOSING_FOCUS)},
+        {IDC_SEARCH_TRANSPARENT_ALWAYS, UiText(IDS_UI_ALWAYS)}, {IDOK, UiText(IDS_UI_FIND_NEXT)},
+        {IDC_FINDPREV, UiText(IDS_UI_FIND_PREVIOUS)}, {IDC_SEARCH_COUNT, UiText(IDS_UI_COUNT)},
+        {IDC_FINDALL, UiText(IDS_UI_FIND_ALL_IN_CURRENT_DOCUMENT)}, {IDC_SEARCH_ALL_OPEN, UiText(IDS_UI_FIND_IN_ALL_OPEN_DOCUMENTS)},
+        {IDC_REPLACE, UiText(IDS_UI_REPLACE)}, {IDC_REPLACEALL, UiText(IDS_UI_REPLACE_ALL)},
+        {IDC_SEARCH_REPLACE_OPEN, UiText(IDS_UI_REPLACE_IN_ALL_OPEN_DOCUMENTS)}, {IDC_SEARCH_FILES, UiText(IDS_UI_FIND_ALL)},
+        {IDC_SEARCH_REPLACE_FILES, UiText(IDS_UI_REPLACE_IN_FILES)}, {IDC_SEARCH_MARK, UiText(IDS_UI_MARK_ALL)},
+        {IDC_SEARCH_CLEAR_MARK, UiText(IDS_UI_CLEAR_ALL_MARKS)}, {IDCANCEL, UiText(IDS_UI_CLOSE)}
     };
     for (const auto& [id, text] : labels) SetDlgItemTextW(hwnd, id, text);
 }
@@ -187,7 +188,7 @@ void SearchDialog::SetPage(int value) {
     page = value; replacing = page == 1;
     TabCtrl_SetCurSel(GetDlgItem(hwnd, IDC_SEARCH_TABS), page);
     const wchar_t* names[] = {L"Find", L"Replace", L"Find in Files", L"Mark"};
-    const wchar_t* chineseNames[] = {L"查找", L"替换", L"文件中查找", L"标记"};
+    const wchar_t* chineseNames[] = {UiText(IDS_UI_FIND), UiText(IDS_UI_REPLACE), UiText(IDS_UI_FIND_IN_FILES), UiText(IDS_UI_MARK)};
     SetWindowTextW(hwnd, Chinese() ? chineseNames[page] : names[page]);
     auto show = [&](int id, bool visible) { ShowWindow(GetDlgItem(hwnd, id), visible ? SW_SHOW : SW_HIDE); };
     show(IDC_REPLACETEXT, page == 1 || page == 2); show(IDC_SEARCH_REPLACE_LABEL, page == 1 || page == 2);
@@ -411,7 +412,7 @@ void SearchDialog::StartFiles(bool replace) {
         fileTask = std::make_unique<files::FileSearch>(options, document->MappedSearchOptions(), std::move(openPaths));
     }
     fileRunning = true; owner->searchResults.Begin(fileSearch.findText); fileGeneration = owner->searchResults.generation;
-    SetDlgItemTextW(hwnd, IDCANCEL, Chinese() ? L"停止 / 关闭" : L"Stop / Close"); SetTimer(hwnd, 1, 10, nullptr);
+    SetDlgItemTextW(hwnd, IDCANCEL, Chinese() ? UiText(IDS_UI_STOP_CLOSE) : L"Stop / Close"); SetTimer(hwnd, 1, 10, nullptr);
     Status(L"Searching files...");
 }
 void SearchDialog::FinishFiles(bool cancelled, bool publish) {
@@ -430,7 +431,7 @@ void SearchDialog::FinishFiles(bool cancelled, bool publish) {
     if (!publish) return;
     if ((!replaceFiles || !replaceWork) && owner->searchResults.generation == fileGeneration) owner->searchResults.Finish(fileHits, foundFiles);
     Status((cancelled ? L"Stopped. " : L"Completed. ") + std::to_wstring(fileHits) + L" matches; " + std::to_wstring(fileErrors) + L" files/folders skipped due to errors.");
-    SetDlgItemTextW(hwnd, IDCANCEL, Chinese() ? L"关闭" : L"Close"); owner->Refresh();
+    SetDlgItemTextW(hwnd, IDCANCEL, Chinese() ? UiText(IDS_UI_CLOSE) : L"Close"); owner->Refresh();
 }
 EditorDocument* SearchDialog::FindOpenFile(const std::filesystem::path& path, bool live) {
     std::vector<OpenFileState> state;
@@ -717,7 +718,7 @@ INT_PTR CALLBACK SearchDialog::Procedure(HWND window, UINT message, WPARAM w, LP
         if (message == WM_INITDIALOG) {
             dialog = reinterpret_cast<SearchDialog*>(l); dialog->hwnd = window; SetWindowLongPtrW(window, DWLP_USER, l);
             const wchar_t* names[] = {L"Find", L"Replace", L"Find in Files", L"Mark"};
-            const wchar_t* chineseNames[] = {L"查找", L"替换", L"文件中查找", L"标记"};
+            const wchar_t* chineseNames[] = {UiText(IDS_UI_FIND), UiText(IDS_UI_REPLACE), UiText(IDS_UI_FIND_IN_FILES), UiText(IDS_UI_MARK)};
             for (int index = 0; index < 4; ++index) {
                 const auto* name = dialog->Chinese() ? chineseNames[index] : names[index];
                 TCITEMW item{}; item.mask = TCIF_TEXT; item.pszText = const_cast<wchar_t*>(name);
@@ -813,9 +814,9 @@ INT_PTR CALLBACK SearchDialog::Procedure(HWND window, UINT message, WPARAM w, LP
             const auto* n = reinterpret_cast<NMHDR*>(l);
             if (n->idFrom == IDC_SEARCH_SWAP && n->code == BCN_DROPDOWN) {
                 HMENU menu = CreatePopupMenu();
-                AppendMenuW(menu, MF_STRING, IDC_SEARCH_SWAP, dialog->Chinese() ? L"交换查找和替换内容" : L"Swap Find and Replace");
-                AppendMenuW(menu, MF_STRING, IDC_SEARCH_COPY_FIND, dialog->Chinese() ? L"复制查找到替换" : L"Copy Find to Replace");
-                AppendMenuW(menu, MF_STRING, IDC_SEARCH_COPY_REPLACE, dialog->Chinese() ? L"复制替换到查找" : L"Copy Replace to Find");
+                AppendMenuW(menu, MF_STRING, IDC_SEARCH_SWAP, dialog->Chinese() ? UiText(IDS_UI_SWAP_FIND_AND_REPLACE) : L"Swap Find and Replace");
+                AppendMenuW(menu, MF_STRING, IDC_SEARCH_COPY_FIND, dialog->Chinese() ? UiText(IDS_UI_COPY_FIND_TO_REPLACE) : L"Copy Find to Replace");
+                AppendMenuW(menu, MF_STRING, IDC_SEARCH_COPY_REPLACE, dialog->Chinese() ? UiText(IDS_UI_COPY_REPLACE_TO_FIND) : L"Copy Replace to Find");
                 RECT r{}; GetWindowRect(n->hwndFrom, &r);
                 int selected = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, r.left, r.bottom, 0, window, nullptr);
                 DestroyMenu(menu);
@@ -850,9 +851,9 @@ INT_PTR CALLBACK SearchDialog::Procedure(HWND window, UINT message, WPARAM w, LP
             return TRUE;
         }
         if (id == IDC_SEARCH_FILTER_HELP) {
-            MessageBoxW(window, dialog->Chinese() ? L"使用 * 和 ? 匹配文件名。多个类型可用分号或空格分隔，例如 *.cpp;*.h。" :
+            MessageBoxW(window, dialog->Chinese() ? UiText(IDS_UI_USE_AND_TO_MATCH_FILE_NAMES_SEPARATE_MULTIPLE_FILTERS_WITH_SEMICO) :
                 L"Use * and ? to match file names. Separate multiple patterns with semicolons or spaces, for example *.cpp;*.h.",
-                dialog->Chinese() ? L"文件类型" : L"File filters", MB_OK | MB_ICONINFORMATION);
+                dialog->Chinese() ? UiText(IDS_UI_FILE_FILTERS) : L"File filters", MB_OK | MB_ICONINFORMATION);
             return TRUE;
         }
         if (id == IDC_SEARCH_BROWSE) {

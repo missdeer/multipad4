@@ -85,3 +85,5 @@ BEGIN
     IDS_FILE_BROWSER          "Brskalnik datotek"
     IDS_FOLLOW_DOCUMENT       "Poišči aktivni dokument"
 END
+
+#include "UiTextResources.rc"
