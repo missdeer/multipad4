@@ -124,7 +124,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
         deferredQueueTest;
     bool report = count == 3 && wcscmp(args[1], L"--migration-report") == 0;
     if (statusPresentation || statusPresentationBenchmark) smoke = true;
-    bool render = count == 3 && wcscmp(args[1], L"--qa-render") == 0;
+    bool render = count == 3 && (wcscmp(args[1], L"--qa-render") == 0 || wcscmp(args[1], L"--qa-file-dialogs") == 0);
     if (commentTest || commentBenchmark) smoke = true;
     if (render) qaArtifactDirectory = std::filesystem::absolute(args[2]);
     ApplicationStartup startup;
@@ -180,7 +180,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
             else if (largeTest) { RunLargeFileTests(frame); }
             else if (pluginTest) {
                 RunPluginFeatureTests(frame);
-            } else if (smoke || render) { if (render) frame.ShowWindow(SW_SHOWNORMAL); RunSmokeTest(frame); }
+            } else if (smoke || render) {
+                if (render) frame.ShowWindow(SW_SHOWNORMAL);
+                if (render && wcscmp(args[1], L"--qa-file-dialogs") == 0) RunFileDialogTests(frame);
+                else RunSmokeTest(frame);
+            }
             else {
                 frame.NewDocument();
                 std::ofstream out{std::filesystem::path(args[2])};

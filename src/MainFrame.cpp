@@ -202,7 +202,9 @@ LRESULT MainFrame::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
 EditorDocument* MainFrame::NewDocument() {
     try {
     auto document = std::make_unique<EditorDocument>();
-    document->untitled = L"未命名 " + std::to_wstring(++untitledCount);
+    wchar_t untitled[256]{};
+    LoadStringW(GetModuleHandleW(nullptr), IDS_UNTITLED, untitled, _countof(untitled));
+    document->untitled = std::wstring(untitled) + L" " + std::to_wstring(++untitledCount);
     if (!document->Create(tabs)) { MessageBox(L"无法创建 Scintilla 编辑器。", L"MultiPad4", MB_ICONERROR); return nullptr; }
     ApplyDocumentPreferences(*this, *document);
     ApplyDefaultDocumentTheme(*document);document->ConfigureLexer();
@@ -248,8 +250,11 @@ bool MainFrame::Save(EditorDocument& document, SaveMode mode, bool keepBackup) {
         wchar_t file[32768]{};
         if (path.native().size() >= _countof(file)) return false;
         wcscpy_s(file, path.c_str());
+        wchar_t filter[256]{};
+        LoadStringW(GetModuleHandleW(nullptr), IDS_FILTER_ALL, filter, _countof(filter));
+        for (auto& ch : filter) if (ch == L'|') ch = L'\0';
         auto dialog = FileDialogOptions(m_hWnd, file, _countof(file),
-            OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR, L"所有文件 (*.*)\0*.*\0\0", L"txt");
+            OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR, filter, L"txt");
         if (!GetSaveFileNameW(&dialog)) return false;
         path = file;
     }

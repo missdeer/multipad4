@@ -44,6 +44,36 @@ inline void RunFileDialogTests(MainFrame& frame) {
     filedialogtest::owner=frame.m_hWnd;
     fprintf(stderr,"FileDialog tests begin\n");fflush(stderr);
     auto require=[](bool ok,std::source_location where=std::source_location::current()){if(!ok)throw std::runtime_error("File dialog regression failed at line "+std::to_string(where.line()));};
+    {
+        struct RestoreLanguage { LANGID language = GetThreadUILanguage(); ~RestoreLanguage() { SetThreadUILanguage(language); } } restore;
+        const struct { LANGID language; const wchar_t* title; const wchar_t* filter; } locales[] = {
+            {MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US), L"Untitled ", L"All Files (*.*)"},
+            {MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED), L"未命名 ", L"所有文件(*.*)"}
+        };
+        for (const auto& locale : locales) {
+            SetThreadUILanguage(locale.language);
+            auto* document = frame.NewDocument(); require(document != nullptr);
+            require(document->untitled == std::wstring(locale.title) + std::to_wstring(frame.untitledCount));
+            CaptureQAWindow(frame, locale.title);
+            for (auto mode : {SaveMode::Normal, SaveMode::As, SaveMode::Copy}) {
+                filedialogtest::Run([&](HWND dialog) {
+                    HWND filter = nullptr;
+                    std::pair<const wchar_t*, HWND*> match{locale.filter, &filter};
+                    EnumChildWindows(dialog, [](HWND child, LPARAM parameter) -> BOOL {
+                        auto& match = *reinterpret_cast<std::pair<const wchar_t*, HWND*>*>(parameter);
+                        wchar_t text[256]{}, type[32]{};
+                        GetWindowTextW(child, text, _countof(text)); GetClassNameW(child, type, _countof(type));
+                        if (wcscmp(type, L"ComboBox") == 0 && wcscmp(text, match.first) == 0) { *match.second = child; return FALSE; }
+                        return TRUE;
+                    }, reinterpret_cast<LPARAM>(&match));
+                    require(filter != nullptr);
+                    PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
+                }, [&] { require(!frame.Save(*document, mode)); });
+                require(document->path.empty() && !document->Modified());
+            }
+            require(frame.Close(frame.tabs.GetActivePage()));
+        }
+    }
     filedialogtest::Run([](HWND dialog){
         CheckDlgButton(dialog,IDC_NOUNICODEDETECTION,BST_CHECKED);
         CheckDlgButton(dialog,IDC_ENCODINGFROMFILEVARS,BST_CHECKED);
