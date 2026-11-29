@@ -16,6 +16,30 @@ inline void RunEditorFeatureTests(EditorDocument &document) {
         document.search = {};
         document.Send(SCI_SELECTALL);
     };
+    // Exercise the upstream backspace/virtual-space refactor through the host.
+    const auto backspaceUnindents = document.Send(SCI_GETBACKSPACEUNINDENTS);
+    const auto indent = document.Send(SCI_GETINDENT);
+    const auto virtualSpace = document.Send(SCI_GETVIRTUALSPACEOPTIONS);
+    load("    value");
+    document.Send(SCI_SETINDENT, 4);
+    document.Send(SCI_SETBACKSPACEUNINDENTS, 1);
+    document.Send(SCI_GOTOPOS, 4);
+    document.Send(SCI_DELETEBACK);
+    require(document.Text() == "value" && document.Send(SCI_GETCURRENTPOS) == 0);
+    document.Send(SCI_UNDO);
+    require(document.Text() == "    value");
+    load("x");
+    document.Send(SCI_SETVIRTUALSPACEOPTIONS, SCVS_USERACCESSIBLE);
+    document.Send(SCI_SETSEL, 1, 1);
+    document.Send(SCI_SETSELECTIONNCARETVIRTUALSPACE, 0, 3);
+    document.Send(SCI_SETSELECTIONNANCHORVIRTUALSPACE, 0, 3);
+    document.Send(SCI_DELETEBACK);
+    require(document.Text() == "x" && document.Send(SCI_GETSELECTIONNCARETVIRTUALSPACE, 0) == 2);
+    ::SendMessageW(document.hwnd, WM_CHAR, 'y', 0);
+    require(document.Text() == "x  y");
+    document.Send(SCI_SETBACKSPACEUNINDENTS, backspaceUnindents);
+    document.Send(SCI_SETINDENT, indent);
+    document.Send(SCI_SETVIRTUALSPACEOPTIONS, virtualSpace);
     // Loading uses the majority EOL and retains the preference on a tie.
     load("first\nsecond\r\nthird\r\n");
     require(document.Send(SCI_GETLINECOUNT) == 4 && document.Send(SCI_GETEOLMODE) == SC_EOL_CRLF);

@@ -4957,7 +4957,7 @@
       "path": "src/PluginHost.cpp",
       "references": [
         {
-          "line": 305,
+          "line": 307,
           "symbols": [
             "GetDocumentLexer"
           ]
@@ -5245,6 +5245,12 @@
         {
           "line": 713,
           "symbols": [
+            "lexerCatalog"
+          ]
+        },
+        {
+          "line": 716,
+          "symbols": [
             "NP2LEX_HTML",
             "NP2LEX_MARKDOWN",
             "NP2LEX_PHP",
@@ -5252,26 +5258,26 @@
           ]
         },
         {
-          "line": 714,
+          "line": 717,
           "symbols": [
             "NP2LEX_MARKDOWN"
           ]
         },
         {
-          "line": 715,
+          "line": 718,
           "symbols": [
             "NP2LEX_MARKDOWN",
             "NP2LEX_PHP"
           ]
         },
         {
-          "line": 717,
+          "line": 720,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 731,
+          "line": 734,
           "symbols": [
             "NP2LEX_HTML",
             "NP2LEX_PHP",
@@ -5279,61 +5285,61 @@
           ]
         },
         {
-          "line": 733,
+          "line": 736,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 830,
+          "line": 833,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 891,
+          "line": 894,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 895,
+          "line": 898,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 906,
+          "line": 909,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1053,
+          "line": 1056,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 1061,
+          "line": 1064,
           "symbols": [
             "GetCompletionCache"
           ]
         },
         {
-          "line": 1126,
+          "line": 1129,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1127,
+          "line": 1130,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1154,
+          "line": 1157,
           "symbols": [
             "GetDocumentLexer"
           ]
@@ -5449,7 +5455,7 @@
   "applicationBindings": [
     {
       "path": "src/StyleManager.cpp",
-      "sha256": "1eedbc609fab0bf643937933e9ebc632510c1bdb03cdb2a855e23f585d578254",
+      "sha256": "1e2f075a7fcb095e31031f0d2229568ef20eec14ef810cbda7eee33da3f28827",
       "rules": [
         {
           "line": 159,
@@ -5540,27 +5546,27 @@
           "text": "    bool rulesChanged=d.style.appliedRules!=lexer.rulesVersion||d.style.appliedLexer!=lexer.iLexer||previousDialect!=effective||d.Send(SCI_GETLEXER)!=(d.LargeFile()?SCLEX_NULL:lexer.iLexer);"
         },
         {
-          "line": 894,
+          "line": 897,
           "text": "    int scheme=SchemeForCommand(id);"
         },
         {
-          "line": 895,
+          "line": 898,
           "text": "    if(scheme){UINT selected=d?static_cast<UINT>(d->style.dialect?d->style.dialect:d->style.resolvedDialect):0;if(d && !selected)selected=DefaultSchemeCommand(*GetDocumentLexer(*d));return {true,d!=nullptr,d && ActualScheme(*d)==scheme && selected==id};}"
         },
         {
-          "line": 926,
+          "line": 929,
           "text": "    if(int scheme=SchemeForCommand(id)){"
         },
         {
-          "line": 1095,
+          "line": 1098,
           "text": "void LoadStylePreferences(const std::filesystem::path& path){"
         },
         {
-          "line": 1120,
+          "line": 1123,
           "text": "void SaveStylePreferences(const std::filesystem::path& path){"
         },
         {
-          "line": 1154,
+          "line": 1157,
           "text": "        d.completionEpoch==d.style.completionEpoch && d.style.revision==d.style.completionRevision && !d.style.completionConfiguration.owner_before(d.style.configuration) && !d.style.configuration.owner_before(d.style.completionConfiguration) && GetDocumentLexer(d)==d.style.completionLexer && d.style.resolvedDialect==d.style.completionDialect && !d.style.completionTheme.owner_before(d.style.theme) && !d.style.theme.owner_before(d.style.completionTheme) &&"
         }
       ]

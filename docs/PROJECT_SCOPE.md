@@ -18,7 +18,7 @@
 
 - 应用源码、编辑命令、全部 lexer 配置、对话框和资源：`3rdparty/notepad4/src`。
 - 图标、不同 DPI 的工具栏位图等：`3rdparty/notepad4/res`。
-- 优化版 Scintilla：`3rdparty/notepad4-scintilla/scintilla`。
+- 优化版 Scintilla：`3rdparty/notepad4-scintilla/scintilla`，独立同步至 `6f0a28c12f9ff298596d8332df90d2780670dc84`，保留本地补丁。
 - `tools/inventory_notepad4.py` 可从原始源码重新生成 `docs/notepad4-ui-inventory.json`。
 
 清单包括条件编译分支，因此它是上游静态资源全集，不是某个运行配置的菜单快照。当前统计为 448 条菜单记录、418 个不同菜单命令、32 个对话框资源、27 个工具栏命令、13 个状态栏枚举项（含空白分隔项）。动态生成的语言/编码/最近文件/方案菜单还需要运行时验收。344 个原始 WM_COMMAND case 不能与菜单数量直接一一比较，部分命令通过范围或其他入口处理。

@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <new>
 #include <utility>
+#include <compare>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -194,7 +195,7 @@ void Document::Init() {
 }
 
 bool Document::IsActive() const noexcept {
-	return std::any_of(std::begin(perLineData), std::end(perLineData),
+	return std::ranges::any_of(perLineData,
 	[](const auto &pl) noexcept {
 		return pl->IsActive();
 	});
@@ -1642,6 +1643,43 @@ void Document::DelCharBack(Sci::Position pos) {
 	}
 }
 
+Sci::Position Document::BackSpace(Sci::Position caretPosition, bool allowLineStartDeletion) {
+	// Returns valid position only for complex cases where changing indentation may have
+	// replaced text so the automatic selection movement may be wrong.
+	const Sci::Line lineCurrentPos = SciLineFromPosition(caretPosition);
+	if (allowLineStartDeletion || (LineStart(lineCurrentPos) != caretPosition)) {
+		const char chPrev = CharAt(caretPosition - 1);
+		if (IsSpaceOrTab(chPrev)) {
+			const Sci::Position column = GetColumn(caretPosition, lineCurrentPos);
+			const int indentation = GetLineIndentation(lineCurrentPos);
+			if (column > 0 && (column <= indentation || chPrev == ' ')) {
+				const int indentationStep = IndentSize();
+				Sci::Position indentationChange = column % indentationStep;
+				if (indentationChange == 0) {
+					indentationChange = indentationStep;
+				}
+				if (column <= indentation && (backspaceUnindents & 1)) {
+					return SetLineIndentation(lineCurrentPos, indentation - indentationChange);
+				}
+				if (indentationChange > 1 && (backspaceUnindents & 2)) {
+					const Sci_Position minPos = std::max(lineCurrentPos, caretPosition - indentationChange);
+					Sci::Position pos = caretPosition - 1;
+					while (pos >= minPos && CharAt(pos) == ' ') {
+						--pos;
+					}
+					++pos;
+					if (pos == minPos) {
+						DeleteChars(pos, indentationChange);
+						return pos;
+					}
+				}
+			}
+		}
+		DelCharBack(caretPosition);
+	}
+	return Sci::invalidPosition;
+}
+
 int SCI_METHOD Document::GetLineIndentation(Sci_Line line) const noexcept {
 	unsigned indent = 0;
 	if (IsValidIndex(line, LinesTotal())) {
@@ -2832,7 +2870,7 @@ void SCI_METHOD Document::DecorationFillRange(Sci_Position position, int value, 
 
 bool Document::AddWatcher(DocWatcher *watcher, void *userData) {
 	const WatcherWithUserData wwud(watcher, userData);
-	const auto it = std::find(watchers.begin(), watchers.end(), wwud);
+	const auto it = std::ranges::find(watchers, wwud);
 	if (it != watchers.end())
 		return false;
 	watchers.push_back(wwud);
@@ -2843,7 +2881,8 @@ bool Document::RemoveWatcher(DocWatcher *watcher, void *userData) noexcept {
 	try {
 		// This can never fail as WatcherWithUserData constructor and == are noexcept
 		// but std::find is not noexcept.
-		const auto it = std::find(watchers.begin(), watchers.end(), WatcherWithUserData(watcher, userData));
+		const WatcherWithUserData wwud(watcher, userData);
+		const auto it = std::ranges::find(watchers, wwud);
 		if (it != watchers.end()) {
 			watchers.erase(it);
 			return true;
