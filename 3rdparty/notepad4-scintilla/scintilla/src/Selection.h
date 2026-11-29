@@ -72,6 +72,7 @@ struct SelectionSegment {
 	SelectionPosition start;
 	SelectionPosition end;
 	constexpr SelectionSegment() noexcept = default;
+	constexpr explicit SelectionSegment(SelectionPosition single) noexcept : start(single), end(single) {}
 	constexpr SelectionSegment(SelectionPosition a, SelectionPosition b) noexcept {
 		if (a < b) {
 			start = a;
@@ -126,7 +127,7 @@ struct SelectionRange {
 	[[nodiscard]] Sci::Position Length() const noexcept;
 	// Sci::Position Width() const;	// Like Length but takes virtual space into account
 	bool operator ==(const SelectionRange &other) const noexcept {
-		return caret == other.caret && anchor == other.anchor;
+		return __builtin_memcmp(this, &other, sizeof(other)) == 0;
 	}
 	bool operator <(const SelectionRange &other) const noexcept {
 		return caret < other.caret || ((caret == other.caret) && (anchor < other.anchor));
@@ -158,6 +159,7 @@ struct SelectionRange {
 	void Truncate(Sci::Position length) noexcept;
 	// If range is all virtual collapse to start of virtual space
 	void MinimizeVirtualSpace() noexcept;
+	bool BackSpaceVirtual() noexcept;
 	[[nodiscard]] char *ToString(char *p) const noexcept;
 };
 

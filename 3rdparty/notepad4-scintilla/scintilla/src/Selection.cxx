@@ -13,6 +13,7 @@
 
 #include <stdexcept>
 //#include <system_error>
+#include <compare>
 #include <utility>
 #include <string>
 #include <string_view>
@@ -321,6 +322,15 @@ void SelectionRange::MinimizeVirtualSpace() noexcept {
 		caret.SetVirtualSpace(virtualSpace);
 		anchor.SetVirtualSpace(virtualSpace);
 	}
+}
+
+bool SelectionRange::BackSpaceVirtual() noexcept {
+	const Sci::Position virtualSpace = caret.VirtualSpace();
+	if (virtualSpace) {
+		caret.SetVirtualSpace(virtualSpace - 1);
+		anchor.SetVirtualSpace(virtualSpace - 1);
+	}
+	return virtualSpace;
 }
 
 char *SelectionRange::ToString(char *p) const noexcept {

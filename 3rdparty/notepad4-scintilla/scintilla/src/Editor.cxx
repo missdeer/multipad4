@@ -15,6 +15,7 @@
 
 #include <stdexcept>
 #include <utility>
+#include <compare>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -2141,23 +2142,20 @@ void Editor::ChangeSize() {
 	}
 }
 
-Sci::Position Editor::RealizeVirtualSpace(Sci::Position position, Sci::Position virtualSpace) {
-	if (virtualSpace > 0) {
-		const Sci::Line line = pdoc->SciLineFromPosition(position);
-		const Sci::Position indent = pdoc->GetLineIndentPosition(line);
-		if (indent == position) {
-			return pdoc->SetLineIndentation(line, pdoc->GetLineIndentation(line) + virtualSpace);
-		}
-		const std::string spaceText(virtualSpace, ' ');
-		const Sci::Position lengthInserted = pdoc->InsertString(position, spaceText);
-		position += lengthInserted;
+// Return the new position with no virtual space
+SCI_noinline
+SelectionPosition Editor::RealizeVirtualSpace(const SelectionPosition position) {
+	if (position.VirtualSpace() == 0) {
+		return position;
 	}
-	return position;
-}
-
-SelectionPosition Editor::RealizeVirtualSpace(SelectionPosition position) {
-	// Return the new position with no virtual space
-	return SelectionPosition(RealizeVirtualSpace(position.Position(), position.VirtualSpace()));
+	const Sci::Line line = pdoc->SciLineFromPosition(position.Position());
+	const Sci::Position indent = pdoc->GetLineIndentPosition(line);
+	if (indent == position.Position()) {
+		return SelectionPosition(pdoc->SetLineIndentation(line, pdoc->GetLineIndentation(line) + position.VirtualSpace()));
+	}
+	const std::string spaceText(position.VirtualSpace(), ' ');
+	const Sci::Position lengthInserted = pdoc->InsertString(position.Position(), spaceText);
+	return SelectionPosition(position.Position() + lengthInserted);
 }
 
 void Editor::AddChar(char ch) {
@@ -2226,7 +2224,8 @@ void Editor::InsertCharacter(std::string_view sv, CharacterSource charSource) {
 						}
 					}
 				}
-				positionInsert = RealizeVirtualSpace(positionInsert, currentSel->caret.VirtualSpace());
+				const SelectionPosition selInsert = RealizeVirtualSpace(currentSel->Start());
+				positionInsert = selInsert.Position();
 				if (text.empty()) {
 					const Sci::Position lengthInserted = pdoc->InsertString(positionInsert, sv);
 					if (lengthInserted > 0) {
@@ -2324,7 +2323,7 @@ void Editor::ClearBeforeTentativeStart() {
 	for (size_t r = 0; r < sel.Count(); r++) {
 		if (!RangeContainsProtected(sel.Range(r))) {
 			ClearSelectionRange(sel.Range(r));
-			RealizeVirtualSpace(sel.Range(r).caret.Position(), sel.Range(r).caret.VirtualSpace());
+			RealizeVirtualSpace(sel.Range(r).caret);
 			sel.Range(r).ClearVirtualSpace();
 		}
 	}
@@ -2332,8 +2331,7 @@ void Editor::ClearBeforeTentativeStart() {
 
 void Editor::InsertPaste(std::string_view text) {
 	if (multiPasteMode == MultiPaste::Once) {
-		SelectionPosition selStart = sel.Start();
-		selStart = RealizeVirtualSpace(selStart);
+		const SelectionPosition selStart = RealizeVirtualSpace(sel.Start());
 		const Sci::Position lengthInserted = pdoc->InsertString(selStart.Position(), text);
 		if (lengthInserted > 0) {
 			SetEmptySelection(selStart.Position() + lengthInserted);
@@ -2342,12 +2340,11 @@ void Editor::InsertPaste(std::string_view text) {
 		// MultiPaste::Each
 		for (size_t r = 0; r < sel.Count(); r++) {
 			if (!RangeContainsProtected(sel.Range(r))) {
-				Sci::Position positionInsert = sel.Range(r).Start().Position();
 				ClearSelectionRange(sel.Range(r));
-				positionInsert = RealizeVirtualSpace(positionInsert, sel.Range(r).caret.VirtualSpace());
-				const Sci::Position lengthInserted = pdoc->InsertString(positionInsert, text);
+				const SelectionPosition selStart = RealizeVirtualSpace(sel.Range(r).caret);
+				const Sci::Position lengthInserted = pdoc->InsertString(selStart.Position(), text);
 				if (lengthInserted > 0) {
-					sel.Range(r) = SelectionRange(positionInsert + lengthInserted);
+					sel.Range(r) = SelectionRange(selStart.Position() + lengthInserted);
 				}
 				sel.Range(r).ClearVirtualSpace();
 			}
@@ -2621,42 +2618,6 @@ void Editor::Redo() {
 	}
 }
 
-bool Editor::BackspaceUnindent(Sci::Position lineCurrentPos, Sci::Position caretPosition, Sci::Position *posSelect) {
-	const char chPrev = pdoc->CharAt(caretPosition - 1);
-	if (!IsSpaceOrTab(chPrev)) {
-		return false;
-	}
-
-	const Sci::Position column = pdoc->GetColumn(caretPosition, lineCurrentPos);
-	const int indentation = pdoc->GetLineIndentation(lineCurrentPos);
-	if (column > 0 && (column <= indentation || chPrev == ' ')) {
-		const int indentationStep = pdoc->IndentSize();
-		Sci::Position indentationChange = column % indentationStep;
-		if (indentationChange == 0) {
-			indentationChange = indentationStep;
-		}
-		if (column <= indentation && (pdoc->backspaceUnindents & 1)) {
-			//const UndoGroup ugInner(pdoc);
-			*posSelect = pdoc->SetLineIndentation(lineCurrentPos, indentation - indentationChange);
-			return true;
-		}
-		if (indentationChange > 1 && (pdoc->backspaceUnindents & 2)) {
-			const Sci_Position minPos = std::max(lineCurrentPos, caretPosition - indentationChange);
-			Sci::Position pos = caretPosition - 1;
-			while (pos >= minPos && pdoc->CharAt(pos) == ' ') {
-				--pos;
-			}
-			++pos;
-			if (pos == minPos) {
-				pdoc->DeleteChars(pos, indentationChange);
-				*posSelect = pos;
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
 void Editor::DelCharBack(bool allowLineStartDeletion) {
 	RefreshStyleData();
 	if (!sel.IsRectangular())
@@ -2668,19 +2629,11 @@ void Editor::DelCharBack(bool allowLineStartDeletion) {
 		for (size_t r = 0; r < sel.Count(); r++) {
 			const Sci::Position caretPosition = sel.Range(r).caret.Position();
 			if (!RangeContainsProtected(caretPosition - 1, caretPosition)) {
-				if (const Sci::Position virtualSpace = sel.Range(r).caret.VirtualSpace()) {
-					sel.Range(r).caret.SetVirtualSpace(virtualSpace - 1);
-					sel.Range(r).anchor.SetVirtualSpace(sel.Range(r).caret.VirtualSpace());
-				} else {
-					const Sci::Line lineCurrentPos = pdoc->SciLineFromPosition(caretPosition);
-					if (allowLineStartDeletion || (pdoc->LineStart(lineCurrentPos) != caretPosition)) {
-						Sci::Position posSelect;
-						if (BackspaceUnindent(lineCurrentPos, caretPosition, &posSelect)) {
-							// SetEmptySelection
-							sel.Range(r) = SelectionRange(posSelect);
-						} else {
-							pdoc->DelCharBack(caretPosition);
-						}
+				if (!sel.Range(r).BackSpaceVirtual()) {
+					const Sci::Position posSelect = pdoc->BackSpace(caretPosition, allowLineStartDeletion);
+					if (posSelect >= 0) {
+						// SetEmptySelection
+						sel.Range(r) = SelectionRange(posSelect);
 					}
 				}
 			} else {
@@ -6088,9 +6041,7 @@ Sci::Position Editor::ReplaceTarget(Message iMessage, uptr_t wParam, sptr_t lPar
 	}
 
 	// Realize virtual space of target start
-	const Sci::Position startAfterSpaceInsertion = RealizeVirtualSpace(replaceRange.start.Position(), replaceRange.start.VirtualSpace());
-	replaceRange.start.SetPosition(startAfterSpaceInsertion);
-	replaceRange.end = replaceRange.start;
+	replaceRange = SelectionSegment(RealizeVirtualSpace(replaceRange.start));
 
 	// Insert the new text
 	const Sci::Position lengthInserted = pdoc->InsertString(replaceRange.start.Position(), text);
@@ -6194,7 +6145,7 @@ void Editor::StyleSetMessage(Message iMessage, uptr_t wParam, sptr_t lParam) {
 		break;
 	case Message::StyleSetItalic:
 		vs.fontsValid = false;
-		vs.styles[wParam].italic = lParam != 0;
+		vs.styles[wParam].italic = static_cast<int>(lParam);
 		break;
 	case Message::StyleSetEOLFilled:
 		vs.styles[wParam].eolFilled = lParam != 0;
@@ -6256,9 +6207,6 @@ void Editor::StyleSetMessage(Message iMessage, uptr_t wParam, sptr_t lParam) {
 			indicator.hoverUnderline = enabled;
 		}
 		break;
-	// case Message::StyleSetCheckMonospaced:
-	// 	vs.styles[wParam].checkMonospaced = lParam != 0;
-	// 	break;
 	default:
 		break;
 	}
@@ -6279,9 +6227,9 @@ sptr_t Editor::StyleGetMessage(Message iMessage, uptr_t wParam, sptr_t lParam) {
 	case Message::StyleGetStretch:
 		return static_cast<sptr_t>(vs.styles[wParam].stretch);
 	case Message::StyleGetItalic:
-		return vs.styles[wParam].italic ? 1 : 0;
+		return vs.styles[wParam].italic;
 	case Message::StyleGetEOLFilled:
-		return vs.styles[wParam].eolFilled ? 1 : 0;
+		return vs.styles[wParam].eolFilled;
 	case Message::StyleGetSize:
 		return vs.styles[wParam].size / FontSizeMultiplier;
 	case Message::StyleGetSizeFractional:
@@ -6289,23 +6237,21 @@ sptr_t Editor::StyleGetMessage(Message iMessage, uptr_t wParam, sptr_t lParam) {
 	case Message::StyleGetFont:
 		return StringResult(lParam, vs.styles[wParam].fontName);
 	case Message::StyleGetUnderline:
-		return vs.styles[wParam].underline ? 1 : 0;
+		return vs.styles[wParam].underline;
 	case Message::StyleGetStrike:
-		return vs.styles[wParam].strike ? 1 : 0;
+		return vs.styles[wParam].strike;
 	case Message::StyleGetCase:
 		return static_cast<sptr_t>(vs.styles[wParam].caseForce);
 	case Message::StyleGetCharacterSet:
 		return static_cast<sptr_t>(vs.styles[wParam].characterSet);
 	case Message::StyleGetVisible:
-		return vs.styles[wParam].visible ? 1 : 0;
+		return vs.styles[wParam].visible;
 	case Message::StyleGetChangeable:
-		return vs.styles[wParam].changeable ? 1 : 0;
+		return vs.styles[wParam].changeable;
 	case Message::StyleGetInvisibleRepresentation:
 		return StringResult(lParam, vs.styles[wParam].invisibleRepresentation);
 	case Message::StyleGetHotSpot:
-		return vs.styles[wParam].hotspot ? 1 : 0;
-	// case Message::StyleGetCheckMonospaced:
-	// 	return vs.styles[wParam].checkMonospaced ? 1 : 0;
+		return vs.styles[wParam].hotspot;
 	default:
 		break;
 	}
@@ -6529,7 +6475,7 @@ sptr_t Editor::WndProc(Message iMessage, uptr_t wParam, sptr_t lParam) {
 		break;
 
 	case Message::CanUndo:
-		return (pdoc->CanUndo() && !pdoc->IsReadOnly()) ? 1 : 0;
+		return pdoc->CanUndo() && !pdoc->IsReadOnly();
 
 	case Message::EmptyUndoBuffer:
 		pdoc->DeleteUndoHistory();
@@ -7090,7 +7036,7 @@ sptr_t Editor::WndProc(Message iMessage, uptr_t wParam, sptr_t lParam) {
 		return 0;
 
 	case Message::CanRedo:
-		return (pdoc->CanRedo() && !pdoc->IsReadOnly()) ? 1 : 0;
+		return pdoc->CanRedo() && !pdoc->IsReadOnly();
 
 	case Message::MarkerLineFromHandle:
 		return pdoc->LineFromHandle(static_cast<int>(wParam));
@@ -7747,7 +7693,7 @@ sptr_t Editor::WndProc(Message iMessage, uptr_t wParam, sptr_t lParam) {
 
 	case Message::GetMarginSensitiveN:
 		if (ValidMargin(wParam))
-			return vs.ms[wParam].sensitive ? 1 : 0;
+			return vs.ms[wParam].sensitive;
 		else
 			return 0;
 
@@ -7811,7 +7757,6 @@ sptr_t Editor::WndProc(Message iMessage, uptr_t wParam, sptr_t lParam) {
 	case Message::StyleSetVisible:
 	case Message::StyleSetChangeable:
 	case Message::StyleSetHotSpot:
-	// case Message::StyleSetCheckMonospaced:
 	case Message::StyleSetInvisibleRepresentation:
 		StyleSetMessage(iMessage, wParam, lParam);
 		break;
@@ -7833,7 +7778,6 @@ sptr_t Editor::WndProc(Message iMessage, uptr_t wParam, sptr_t lParam) {
 	case Message::StyleGetVisible:
 	case Message::StyleGetChangeable:
 	case Message::StyleGetHotSpot:
-	// case Message::StyleGetCheckMonospaced:
 	case Message::StyleGetInvisibleRepresentation:
 		return StyleGetMessage(iMessage, wParam, lParam);
 
@@ -8513,7 +8457,7 @@ sptr_t Editor::WndProc(Message iMessage, uptr_t wParam, sptr_t lParam) {
 		return 0;
 
 	case Message::SelectionIsRectangle:
-		return sel.selType == Selection::SelTypes::rectangle ? 1 : 0;
+		return sel.selType == Selection::SelTypes::rectangle;
 
 	case Message::SetSelectionMode:
 		SetSelectionMode(wParam, true);
@@ -8552,7 +8496,7 @@ sptr_t Editor::WndProc(Message iMessage, uptr_t wParam, sptr_t lParam) {
 		break;
 
 	case Message::GetOvertype:
-		return inOverstrike ? 1 : 0;
+		return inOverstrike;
 
 	case Message::SetFocus:
 		SetFocusState(wParam != 0);
@@ -8668,7 +8612,7 @@ sptr_t Editor::WndProc(Message iMessage, uptr_t wParam, sptr_t lParam) {
 		break;
 
 	case Message::GetHotspotActiveUnderline:
-		return vs.hotspotUnderline ? 1 : 0;
+		return vs.hotspotUnderline;
 
 	case Message::SetHotspotSingleLine:
 		hotspotSingleLine = wParam != 0;
@@ -8676,14 +8620,14 @@ sptr_t Editor::WndProc(Message iMessage, uptr_t wParam, sptr_t lParam) {
 		break;
 
 	case Message::GetHotspotSingleLine:
-		return hotspotSingleLine ? 1 : 0;
+		return hotspotSingleLine;
 
 	case Message::SetPasteConvertEndings:
 		convertPastes = wParam != 0;
 		break;
 
 	case Message::GetPasteConvertEndings:
-		return convertPastes ? 1 : 0;
+		return convertPastes;
 
 	case Message::GetCharacterPointer:
 		return AsInteger<sptr_t>(pdoc->BufferPointer());

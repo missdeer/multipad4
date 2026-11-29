@@ -26,7 +26,10 @@ Source: https://github.com/zufuliu/notepad4 at commit `3fcfb70fd0d3c8802100c85f7
 
 - Application code/resources: `3rdparty/notepad4/src` and `3rdparty/notepad4/res`.
 - Application license/notices: `3rdparty/notepad4/License.txt` (BSD 3-Clause and component notices).
-- Scintilla: `3rdparty/notepad4-scintilla/scintilla`.
+- Scintilla: `3rdparty/notepad4-scintilla/scintilla`, synchronized separately to
+  `6f0a28c12f9ff298596d8332df90d2780670dc84` (2026-11-29), preserving MultiPad4's
+  completion/calltip extensions and build-time instrumentation. The application,
+  configuration catalogue and baseline exports remain at the original revision.
 - Scintilla/Lexilla license: `3rdparty/notepad4-scintilla/scintilla/License.txt`.
 - Additional upstream notices: `3rdparty/notepad4-scintilla/Notepad4-License.txt`.
 

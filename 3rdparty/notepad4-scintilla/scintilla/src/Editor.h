@@ -453,7 +453,6 @@ protected:	// ScintillaBase subclass needs access to much of Editor
 	void ChangeSize();
 
 	void FilterSelections() noexcept;
-	Sci::Position RealizeVirtualSpace(Sci::Position position, Sci::Position virtualSpace);
 	SelectionPosition RealizeVirtualSpace(SelectionPosition position);
 	void AddChar(char ch);
 	virtual void InsertCharacter(std::string_view sv, Scintilla::CharacterSource charSource);
@@ -479,7 +478,6 @@ protected:	// ScintillaBase subclass needs access to much of Editor
 	void RestoreSelection(Sci::Position newPos, UndoRedo history);
 	virtual void Undo();
 	virtual void Redo();
-	bool BackspaceUnindent(Sci::Position lineCurrentPos, Sci::Position caretPosition, Sci::Position *posSelect);
 	void DelCharBack(bool allowLineStartDeletion);
 	/*virtual*/ void ClaimSelection() const noexcept;
 
@@ -720,13 +718,14 @@ protected:	// ScintillaBase subclass needs access to much of Editor
 	}
 
 public:
-	~Editor() override;
-
 	// Deleted so Editor objects can not be copied.
 	Editor(const Editor &) = delete;
 	Editor(Editor &&) = delete;
 	Editor &operator=(const Editor &) = delete;
 	Editor &operator=(Editor &&) = delete;
+
+	~Editor() override;
+
 	// Public so the COM thunks can access it.
 	bool IsUnicodeMode() const noexcept;
 	// Public so scintilla_send_message can use it.
