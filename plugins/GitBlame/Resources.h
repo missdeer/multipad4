@@ -1,0 +1,13 @@
+#pragma once
+#define IDS_TOGGLE 100
+#define IDS_DETAILS 101
+#define IDS_REFRESH 102
+#define IDS_UNCOMMITTED 103
+#define IDS_COPY 104
+#define IDS_UNAVAILABLE 105
+#define IDS_MINUTES 106
+#define IDS_HOURS 107
+#define IDS_DAYS 108
+#define IDS_WEEKS 109
+#define IDS_YEARS 110
+#define IDS_NOW 111

@@ -424,3 +424,8 @@ option(MULTIPAD4_BUILD_LSP_CLIENT "Build the optional LSP Client plugin" ON)
 if(MULTIPAD4_BUILD_LSP_CLIENT)
   add_subdirectory(plugins/LSPClient)
 endif()
+
+option(MULTIPAD4_BUILD_GIT_BLAME "Build the optional Git Blame plugin" ON)
+if(MULTIPAD4_BUILD_GIT_BLAME)
+  add_subdirectory(plugins/GitBlame)
+endif()
