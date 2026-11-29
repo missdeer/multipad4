@@ -206,6 +206,8 @@ void Show() {
     // Lay out at the final width before measuring wrapped display lines.
     MoveWindow(body, 0, Scale(6), width - 2, maxHeight - Scale(12), TRUE);
     Card(SCI_SETVSCROLLBAR, TRUE);
+    // EnsureVisible completes pending wrapping even while the popup is hidden.
+    Card(SCI_ENSUREVISIBLE, Card(SCI_GETLINECOUNT) - 1);
     int rows = 0;
     const int lineHeight = static_cast<int>(Card(SCI_TEXTHEIGHT, 0));
     const auto lineCount = Card(SCI_GETLINECOUNT);

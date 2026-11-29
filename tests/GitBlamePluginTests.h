@@ -1,5 +1,6 @@
 #pragma once
 #include "QAArtifacts.h"
+#include "../plugins/GitBlame/Blame.h"
 
 inline void RunGitBlamePluginTests(MainFrame& frame, EditorDocument& original) {
     if (frame.plugins.onlyModule != L"__bundled__") return;
@@ -11,7 +12,23 @@ inline void RunGitBlamePluginTests(MainFrame& frame, EditorDocument& original) {
     const auto previousArtifacts = qaArtifactDirectory;
     if (qaArtifactDirectory.empty()) qaArtifactDirectory = std::filesystem::current_path() / L"tmp/git-blame-artifacts";
     struct RestoreArtifacts { std::filesystem::path path; ~RestoreArtifacts() { qaArtifactDirectory = path; } } restore{previousArtifacts};
-    const auto source = std::filesystem::path(__FILE__).parent_path().parent_path() / L"plugins" / L"GitBlame" / L"Blame.h";
+    const auto repository = std::filesystem::temp_directory_path() / (L"multipad-blame-ui-" + std::to_wstring(GetCurrentProcessId()));
+    std::filesystem::create_directories(repository);
+    struct RemoveRepository {
+        std::filesystem::path path;
+        ~RemoveRepository() { std::error_code error; std::filesystem::remove_all(path, error); }
+    } removeRepository{repository};
+    const auto source = repository / L"fixture.h";
+    files::WriteAtomic(source, {"#pragma once\n// Git blame fixture\n"});
+    std::string commitMessage = "Exercise wrapped commit details\n\n";
+    for (int i = 0; i < 600; ++i) commitMessage += "wrapped words ";
+    files::WriteAtomic(repository / L"message.txt", {commitMessage});
+    std::atomic<unsigned> gitGeneration{0};
+    auto git = [&](std::vector<std::wstring> arguments) { return blame::Git(repository, arguments, gitGeneration, 0); };
+    git({L"init", L"-q"});
+    git({L"add", L"--", L"fixture.h"});
+    git({L"-c", L"user.name=BlameTest", L"-c", L"user.email=blame@example.test", L"-c", L"commit.gpgsign=false",
+        L"commit", L"-q", L"-F", L"message.txt"});
     require(frame.Open(source));
     auto* document = frame.Active();
     const auto text = document->Text();
@@ -83,6 +100,9 @@ inline void RunGitBlamePluginTests(MainFrame& frame, EditorDocument& original) {
     require(card.bottom - card.top <= MulDiv(504, GetDpiForWindow(document->hwnd), 96));
     const auto message = FindWindowExW(popup, nullptr, L"Scintilla", nullptr);
     require(message && SendMessageW(message, SCI_GETREADONLY, 0, 0));
+    require(card.bottom - card.top == MulDiv(504, GetDpiForWindow(document->hwnd), 96));
+    require(SendMessageW(message, SCI_GETVSCROLLBAR, 0, 0));
+    require(SendMessageW(message, SCI_WRAPCOUNT, 6, 0) > 1);
     const auto length = SendMessageW(message, SCI_GETLENGTH, 0, 0);
     std::string details(static_cast<size_t>(length) + 1, '\0');
     SendMessageW(message, SCI_GETTEXT, details.size(), reinterpret_cast<LPARAM>(details.data()));
