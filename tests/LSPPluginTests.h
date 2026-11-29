@@ -255,6 +255,20 @@ inline void RunLSPPluginTests(MainFrame& frame, const std::filesystem::path& dir
     CaptureQAWindow(frame,L"LSP-hover-anchor");
     capturePopup(L"CallTip",L"LSP-hover-position");
     document->Send(SCI_CALLTIPCANCEL);
+    // Code fences must not add separator rows around a declaration.
+    auto tipHeight=[&](const char* text) {
+        document->Send(SCI_CALLTIPSHOWRICH,signaturePosition,reinterpret_cast<LPARAM>(text));
+        auto window=tipWindow();require(window!=nullptr);
+        RECT rect{};require(GetWindowRect(window,&rect)!=FALSE);
+        return rect.bottom-rect.top;
+    };
+    const auto plainHeight=tipHeight("Parameters:\nDWORD GetModuleFileNameW();\nDocumentation");
+    require(tipHeight("Parameters:\n```cpp\nDWORD GetModuleFileNameW();\n```\nDocumentation")==plainHeight);
+    const auto ruleHeight=tipHeight("Parameters:\n---\nDWORD GetModuleFileNameW();\nDocumentation");
+    require(ruleHeight>plainHeight);
+    require(tipHeight("Parameters:\n---\n```cpp\nDWORD GetModuleFileNameW();\n```\nDocumentation")==ruleHeight);
+    require(tipHeight("Parameters:\n***\n```cpp\nDWORD GetModuleFileNameW();\n```\nDocumentation")==ruleHeight);
+    capturePopup(L"CallTip",L"LSP-hover-code-fence");document->Send(SCI_CALLTIPCANCEL);
     const auto popupFore=document->Send(SCI_STYLEGETFORE,STYLE_DEFAULT),popupBack=document->Send(SCI_STYLEGETBACK,STYLE_DEFAULT);
     document->Send(SCI_STYLESETFORE,STYLE_DEFAULT,RGB(230,230,230));document->Send(SCI_STYLESETBACK,STYLE_DEFAULT,RGB(32,32,36));
     const char* darkTip="**variable** `port`\n---\nType: `const unsigned short`\n```cpp\nconstexpr unsigned short port = 9222;\n```";

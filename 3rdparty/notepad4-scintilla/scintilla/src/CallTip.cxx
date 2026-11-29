@@ -352,7 +352,6 @@ PRectangle CallTip::CallTipStart(Sci::Position pos, Point pt, int textHeight, co
 			// shortcut: fenced code, inline code, emphasis and rules; add other Markdown constructs when needed.
 			if (text.starts_with("```")) {
 				code = !code;
-				if (!richLines.empty() && start + length + 1 < val.size()) richLines.push_back({start, 0, false, true});
 			}
 			else if (text == "---" || text == "***") richLines.push_back({start, 0, false, true});
 			else {
