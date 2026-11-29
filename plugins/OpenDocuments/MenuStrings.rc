@@ -121,3 +121,5 @@ BEGIN
     IDS_DOCK_BOTTOM           "Zasidraj spodaj"
     IDS_FLOAT                 "Plavajoče okno"
 END
+
+#include "UiTextResources.rc"

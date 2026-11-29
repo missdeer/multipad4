@@ -1,0 +1,87 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include "MenuStrings.h"
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    IDS_UI_MATEPATH_FILE_BROWSER "Matepath — File Browser"
+    IDS_UI_BACK "Back"
+    IDS_UI_FORWARD "Forward"
+    IDS_UI_UP "Up"
+    IDS_UI_REFRESH "Refresh"
+    IDS_UI_GO "Go"
+    IDS_UI_FILTER "Filter"
+    IDS_UI_SELECT_FOLDER "Select Folder"
+    IDS_UI_NAME "Name"
+    IDS_UI_FOLDER_OPEN_ERROR "Cannot open this folder (the path does not exist, is inaccessible, or is too long)."
+    IDS_UI_PROPERTIES "Properties"
+    IDS_UI_LOCATE_ACTIVE_DOCUMENT "Locate Active Document"
+    IDS_UI_SHOW_HIDDEN_FILES "Show Hidden Files"
+    IDS_UI_SORT_BY_NAME "Sort by Name"
+    IDS_UI_SORT_BY_SIZE "Sort by Size"
+    IDS_UI_SORT_BY_TYPE "Sort by Type"
+    IDS_UI_SORT_BY_MODIFIED_TIME "Sort by Modified Time"
+    IDS_UI_REVERSE_SORT "Reverse Sort"
+    IDS_UI_DOCK_LEFT "Dock Left"
+    IDS_UI_DOCK_RIGHT "Dock Right"
+    IDS_UI_DOCK_BOTTOM "Dock Bottom"
+    IDS_UI_FLOAT "Float"
+    IDS_UI_HIDE "Hide"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    IDS_UI_MATEPATH_FILE_BROWSER "Matepath — 文件浏览器"
+    IDS_UI_BACK "后退"
+    IDS_UI_FORWARD "前进"
+    IDS_UI_UP "上一级"
+    IDS_UI_REFRESH "刷新"
+    IDS_UI_GO "转到"
+    IDS_UI_FILTER "筛选"
+    IDS_UI_SELECT_FOLDER "选择文件夹"
+    IDS_UI_NAME "名称"
+    IDS_UI_FOLDER_OPEN_ERROR "无法打开此目录（路径不存在、无法访问或过长）。"
+    IDS_UI_PROPERTIES "属性"
+    IDS_UI_LOCATE_ACTIVE_DOCUMENT "定位活动文档"
+    IDS_UI_SHOW_HIDDEN_FILES "显示隐藏文件"
+    IDS_UI_SORT_BY_NAME "按名称排序"
+    IDS_UI_SORT_BY_SIZE "按大小排序"
+    IDS_UI_SORT_BY_TYPE "按类型排序"
+    IDS_UI_SORT_BY_MODIFIED_TIME "按修改时间排序"
+    IDS_UI_REVERSE_SORT "倒序"
+    IDS_UI_DOCK_LEFT "停靠到左侧"
+    IDS_UI_DOCK_RIGHT "停靠到右侧"
+    IDS_UI_DOCK_BOTTOM "停靠到底部"
+    IDS_UI_FLOAT "浮动"
+    IDS_UI_HIDE "隐藏"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    IDS_UI_MATEPATH_FILE_BROWSER "Matepath — 文件浏览器"
+    IDS_UI_BACK "后退"
+    IDS_UI_FORWARD "前进"
+    IDS_UI_UP "上一级"
+    IDS_UI_REFRESH "刷新"
+    IDS_UI_GO "转到"
+    IDS_UI_FILTER "筛选"
+    IDS_UI_SELECT_FOLDER "选择文件夹"
+    IDS_UI_NAME "名称"
+    IDS_UI_FOLDER_OPEN_ERROR "无法打开此目录（路径不存在、无法访问或过长）。"
+    IDS_UI_PROPERTIES "属性"
+    IDS_UI_LOCATE_ACTIVE_DOCUMENT "定位活动文档"
+    IDS_UI_SHOW_HIDDEN_FILES "显示隐藏文件"
+    IDS_UI_SORT_BY_NAME "按名称排序"
+    IDS_UI_SORT_BY_SIZE "按大小排序"
+    IDS_UI_SORT_BY_TYPE "按类型排序"
+    IDS_UI_SORT_BY_MODIFIED_TIME "按修改时间排序"
+    IDS_UI_REVERSE_SORT "倒序"
+    IDS_UI_DOCK_LEFT "停靠到左侧"
+    IDS_UI_DOCK_RIGHT "停靠到右侧"
+    IDS_UI_DOCK_BOTTOM "停靠到底部"
+    IDS_UI_FLOAT "浮动"
+    IDS_UI_HIDE "隐藏"
+END

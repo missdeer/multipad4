@@ -7,6 +7,9 @@
 #include <cstdio>
 #include <source_location>
 #include "QAArtifacts.h"
+#include "../src/UiText.h"
+#include "../plugins/Matepath/MenuStrings.h"
+#include "../plugins/OpenDocuments/MenuStrings.h"
 namespace filedialogtest {
 inline thread_local std::function<void(HWND)> action;
 inline thread_local std::exception_ptr failure;
@@ -48,10 +51,31 @@ inline void RunFileDialogTests(MainFrame& frame) {
         struct RestoreLanguage { LANGID language = GetThreadUILanguage(); ~RestoreLanguage() { SetThreadUILanguage(language); } } restore;
         const struct { LANGID language; const wchar_t* title; const wchar_t* filter; } locales[] = {
             {MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US), L"Untitled ", L"All Files (*.*)"},
-            {MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED), L"未命名 ", L"所有文件(*.*)"}
+            {MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED), L"未命名 ", L"所有文件(*.*)"},
+            {MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL), L"未命名 ", L"所有檔案 (*.*)"}
         };
         for (const auto& locale : locales) {
             SetThreadUILanguage(locale.language);
+            const struct { HMODULE module; UINT first, last; } resources[] = {
+                {GetModuleHandleW(nullptr), IDS_UI_MULTIPAD4_UPDATE, IDS_UI_MENU_DOCUMENT_TAB_SETTINGS},
+                {GetModuleHandleW(L"Matepath.dll"), IDS_UI_MATEPATH_FILE_BROWSER, IDS_UI_HIDE},
+                {GetModuleHandleW(L"OpenDocuments.dll"), IDS_UI_DOCK_LEFT, IDS_UI_OPEN_DOCUMENTS}
+            };
+            for (const auto& [module, first, last] : resources) {
+                if (!module) continue;
+                for (UINT id = first; id <= last; ++id) {
+                    const wchar_t* text = nullptr;
+                    const int length = LoadStringW(module, id, reinterpret_cast<LPWSTR>(&text), 0);
+                    require(length > 0 && text[0]);
+                    if (PRIMARYLANGID(locale.language) == LANG_ENGLISH)
+                        for (int i = 0; i < length; ++i) require(text[i] < 0x3400 || text[i] > 0x9fff);
+                }
+            }
+            const wchar_t* pluginText = nullptr;
+            require(LoadStringW(GetModuleHandleW(nullptr), IDS_UI_MATEPATH_FILE_BROWSER, reinterpret_cast<LPWSTR>(&pluginText), 0) == 0);
+            require(LoadStringW(GetModuleHandleW(nullptr), IDS_UI_OPEN_DOCUMENTS, reinterpret_cast<LPWSTR>(&pluginText), 0) == 0);
+            require(std::wstring_view(UiText(IDS_UI_CANNOT_CREATE_THE_SCINTILLA_EDITOR)) ==
+                (PRIMARYLANGID(locale.language) == LANG_ENGLISH ? L"Cannot create the Scintilla editor." : L"无法创建 Scintilla 编辑器。"));
             auto* document = frame.NewDocument(); require(document != nullptr);
             require(document->untitled == std::wstring(locale.title) + std::to_wstring(frame.untitledCount));
             CaptureQAWindow(frame, locale.title);

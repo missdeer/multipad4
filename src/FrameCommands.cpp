@@ -1,3 +1,4 @@
+#include "UiText.h"
 #ifdef MULTIPAD4_MODELINE_TEST
 #include "../tests/ModelinePreferenceHooks.h"
 #endif
@@ -19,7 +20,7 @@
 namespace {
 UINT_PTR CALLBACK TabTitleFontHook(HWND dialog, UINT message, WPARAM, LPARAM) {
     if (message == WM_INITDIALOG) {
-        ::SetWindowTextW(dialog, PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE ? L"标签标题字体" : L"Tab Title Font");
+        ::SetWindowTextW(dialog, PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE ? UiText(IDS_UI_TAB_TITLE_FONT) : L"Tab Title Font");
         ::EnableWindow(::GetDlgItem(dialog, cmb2), FALSE);
     }
     return 0;
@@ -65,7 +66,7 @@ void ChooseTabTitleFont(HWND dialog, TabSettingsDialog& context) {
         UpdateTabFontPreview(dialog, context);
     } else if (CommDlgExtendedError()) {
         MessageBoxW(dialog, PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE ?
-            L"无法打开标签标题字体对话框。" : L"Cannot open the tab title font dialog.", L"MultiPad4", MB_OK | MB_ICONERROR);
+            UiText(IDS_UI_CANNOT_OPEN_THE_TAB_TITLE_FONT_DIALOG) : L"Cannot open the tab title font dialog.", L"MultiPad4", MB_OK | MB_ICONERROR);
     }
 }
 void EnableTabWidth(HWND dialog, bool fixed) {
@@ -77,13 +78,13 @@ INT_PTR CALLBACK TabSettingsDialogProc(HWND dialog, UINT message, WPARAM wParam,
         SetWindowLongPtrW(dialog, DWLP_USER, lParam);
         auto& context = *reinterpret_cast<TabSettingsDialog*>(lParam);
         if (PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE) {
-            SetWindowTextW(dialog, L"文档标签设置");
-            SetDlgItemTextW(dialog, IDC_TAB_FONT_LABEL, L"标签标题字体：");
-            SetDlgItemTextW(dialog, IDC_TAB_FONT_RESET, L"使用系统字体(&S)");
-            SetDlgItemTextW(dialog, IDC_TAB_FIXED_WIDTH, L"固定标签宽度(&X)");
-            SetDlgItemTextW(dialog, IDC_TAB_WIDTH_LABEL, L"宽度（逻辑像素）(&W)：");
-            SetDlgItemTextW(dialog, IDOK, L"确定");
-            SetDlgItemTextW(dialog, IDCANCEL, L"取消");
+            SetWindowTextW(dialog, UiText(IDS_UI_DOCUMENT_TAB_SETTINGS));
+            SetDlgItemTextW(dialog, IDC_TAB_FONT_LABEL, UiText(IDS_UI_TAB_TITLE_FONT_9));
+            SetDlgItemTextW(dialog, IDC_TAB_FONT_RESET, UiText(IDS_UI_USE_SYSTEM_FONT));
+            SetDlgItemTextW(dialog, IDC_TAB_FIXED_WIDTH, UiText(IDS_UI_FI_XED_TAB_WIDTH));
+            SetDlgItemTextW(dialog, IDC_TAB_WIDTH_LABEL, UiText(IDS_UI_WIDTH_LOGICAL_PIXELS));
+            SetDlgItemTextW(dialog, IDOK, UiText(IDS_UI_OK));
+            SetDlgItemTextW(dialog, IDCANCEL, UiText(IDS_UI_CANCEL));
         }
         UpdateTabFontPreview(dialog, context);
         CheckDlgButton(dialog, IDC_TAB_FIXED_WIDTH, context.fixed ? BST_CHECKED : BST_UNCHECKED);
@@ -120,7 +121,7 @@ INT_PTR CALLBACK TabSettingsDialogProc(HWND dialog, UINT message, WPARAM wParam,
             width >= DocumentTabStrip::minTabWidth && width <= DocumentTabStrip::maxTabWidth;
         if (fixed && !valid) {
             const auto range = std::to_wstring(DocumentTabStrip::minTabWidth) + L"–" + std::to_wstring(DocumentTabStrip::maxTabWidth);
-            const auto hint = PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE ? L"请输入此范围内的整数：" + range : L"Enter a whole number in this range: " + range;
+            const auto hint = PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE ? UiText(IDS_UI_ENTER_A_WHOLE_NUMBER_IN_THIS_RANGE) + range : L"Enter a whole number in this range: " + range;
             MessageBoxW(dialog, hint.c_str(), L"MultiPad4", MB_OK | MB_ICONWARNING);
             SetFocus(input);
             SendMessageW(input, EM_SETSEL, 0, -1);

@@ -1,3 +1,4 @@
+#include "UiText.h"
 #include "App.h"
 #include "resource.h"
 #include "SystemIntegration.h"
@@ -66,8 +67,7 @@ bool ChangeNotepadReplacement(HWND window, const std::wstring& executable, bool 
     if (status == ERROR_ALREADY_EXISTS) {
         const bool chinese = PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE;
         MessageBoxW(window, chinese
-            ? L"Windows 记事本已被其他程序替换。要改用 MultiPad4，请先在原程序中取消替换。\n\n"
-              L"如果只想设置右键菜单或任务栏跳转列表，请取消勾选“通过注册表替换 Windows 记事本”后再保存。"
+            ? (std::wstring(UiText(IDS_UI_NOTEPAD_REPLACEMENT_CONFLICT)) + UiText(IDS_UI_NOTEPAD_REPLACEMENT_SETTINGS_HINT)).c_str()
             : L"Another application is registered as the Windows Notepad replacement. Turn off the replacement in that application first.\n\n"
               L"To save only the Explorer context menu or Jump List settings, clear the Notepad replacement checkbox and try again.",
             L"MultiPad4", MB_ICONERROR);

@@ -1,3 +1,4 @@
+#include "UiText.h"
 #include "ThemeDialog.h"
 #include "StyleManager.h"
 #include "LanguageConfiguration.h"
@@ -131,8 +132,8 @@ void ShowAppearance(HWND window,Context& context,bool updateFields) {
         for(int control:{IDC_THEME_BOLD,IDC_THEME_ITALIC,IDC_THEME_UNDERLINE}){CheckDlgButton(window,control,*appearance.decorations&bit?BST_CHECKED:BST_UNCHECKED);bit<<=1;}
         context.displayedDecorations=*appearance.decorations;
     }
-    auto foreground=std::wstring(Text(L"Foreground colour ",L"前景色 "))+HexColor(appearance.foreground,false);
-    auto background=std::wstring(Text(L"Background colour ",L"背景色 "))+HexColor(appearance.background,false);
+    auto foreground=std::wstring(Text(L"Foreground colour ",UiText(IDS_UI_FOREGROUND_COLOUR)))+HexColor(appearance.foreground,false);
+    auto background=std::wstring(Text(L"Background colour ",UiText(IDS_UI_BACKGROUND_COLOUR)))+HexColor(appearance.background,false);
     SetDlgItemTextW(window,IDC_THEME_PICK_FORE,foreground.c_str());SetDlgItemTextW(window,IDC_THEME_PICK_BACK,background.c_str());
     for(int control:{IDC_THEME_PICK_FORE,IDC_THEME_PICK_BACK,IDC_THEME_SAMPLE})InvalidateRect(GetDlgItem(window,control),nullptr,TRUE);
 }
@@ -172,7 +173,7 @@ void ShowAdvanced(HWND window,Context& context) {
     for(int id:controls)ShowWindow(GetDlgItem(window,id),context.advanced?SW_SHOW:SW_HIDE);
     RECT outer{};GetWindowRect(window,&outer);
     SetWindowPos(window,nullptr,0,0,outer.right-outer.left,outer.bottom-outer.top+shift,SWP_NOMOVE|SWP_NOZORDER);
-    SetDlgItemTextW(window,IDC_THEME_ADVANCED,context.advanced?Text(L"Advanced <<",L"收起设置 <<"):Text(L"Advanced >>",L"更多设置 >>"));
+    SetDlgItemTextW(window,IDC_THEME_ADVANCED,context.advanced?Text(L"Advanced <<",UiText(IDS_UI_ADVANCED)):Text(L"Advanced >>",UiText(IDS_UI_ADVANCED_66)));
     // Keep the expanded window within the monitor's work area.
     MONITORINFO monitor{sizeof(monitor)};GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&monitor);GetWindowRect(window,&outer);
     if(outer.bottom>monitor.rcWork.bottom)SetWindowPos(window,nullptr,outer.left,std::max(monitor.rcWork.top,monitor.rcWork.bottom-(outer.bottom-outer.top)),0,0,SWP_NOSIZE|SWP_NOZORDER);
@@ -185,9 +186,9 @@ int CALLBACK AddFont(const LOGFONTW* font,const TEXTMETRICW*,DWORD,LPARAM data) 
 void InitializeFonts(HWND window) {
     std::set<std::wstring> fonts;LOGFONTW filter{};filter.lfCharSet=DEFAULT_CHARSET;auto dc=GetDC(window);
     EnumFontFamiliesExW(dc,&filter,AddFont,reinterpret_cast<LPARAM>(&fonts),0);ReleaseDC(window,dc);
-    SendDlgItemMessageW(window,IDC_THEME_FONT_NAME,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(Text(L"(Inherit)",L"（继承默认）")));
+    SendDlgItemMessageW(window,IDC_THEME_FONT_NAME,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(Text(L"(Inherit)",UiText(IDS_UI_INHERIT))));
     for(const auto& font:fonts)SendDlgItemMessageW(window,IDC_THEME_FONT_NAME,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(font.c_str()));
-    SendDlgItemMessageW(window,IDC_THEME_FONT_SIZE,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(Text(L"(Inherit)",L"（继承）")));
+    SendDlgItemMessageW(window,IDC_THEME_FONT_SIZE,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(Text(L"(Inherit)",UiText(IDS_UI_INHERIT_68))));
     for(int size:{8,9,10,11,12,14,16,18,20,22,24,26,28,36,48,72}){auto text=std::to_wstring(size);SendDlgItemMessageW(window,IDC_THEME_FONT_SIZE,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));}
 }
 void ApplyPreview(HWND window,Context& context){
@@ -204,7 +205,7 @@ void ShowFields(HWND window,Context& context){
     const auto& id=context.styleIds.at(context.style);
     StylePatch patch;
     if(context.candidate){auto found=context.candidate->styles.find(id);if(found!=context.candidate->styles.end())patch=found->second;}
-    auto heading=(context.language?Label(language.rid,language.name):std::wstring(Text(L"Global Styles",L"全局样式")))+L": "+context.styleLabels.at(context.style);
+    auto heading=(context.language?Label(language.rid,language.name):std::wstring(Text(L"Global Styles",UiText(IDS_UI_GLOBAL_STYLES))))+L": "+context.styleLabels.at(context.style);
     SetDlgItemTextW(window,IDC_THEME_STYLE_INFO,heading.c_str());
     SetDlgItemTextW(window,IDC_THEME_FOREGROUND,HexColor(patch.foreground,patch.clearForeground).c_str());
     SetDlgItemTextW(window,IDC_THEME_BACKGROUND,HexColor(patch.background,patch.clearBackground).c_str());
@@ -234,12 +235,12 @@ void ShowLanguage(HWND window,Context& context){
     auto list=GetDlgItem(window,IDC_THEME_STYLES);SendMessageW(list,LB_RESETCONTENT,0,0);context.styleIds.clear();context.styleLabels.clear();
     auto add=[&](const std::string& id,const std::wstring& label){if(std::find(context.styleIds.begin(),context.styleIds.end(),id)!=context.styleIds.end())return;context.styleIds.push_back(id);context.styleLabels.push_back(label);SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));};
     if(context.language==0){
-        add("editor.default",Text(L"Default Style",L"默认样式"));
-        add("editor.selection",Text(L"Selected text",L"选中文本"));
-        add("editor.selection.additional",Text(L"Additional selections",L"附加选区"));
-        add("editor.caret",Text(L"Caret",L"光标"));
-        add("editor.caret.additional",Text(L"Additional carets",L"附加光标"));
-        add("editor.fold.margin",Text(L"Fold margin",L"折叠边栏"));
+        add("editor.default",Text(L"Default Style",UiText(IDS_UI_DEFAULT_STYLE)));
+        add("editor.selection",Text(L"Selected text",UiText(IDS_UI_SELECTED_TEXT)));
+        add("editor.selection.additional",Text(L"Additional selections",UiText(IDS_UI_ADDITIONAL_SELECTIONS)));
+        add("editor.caret",Text(L"Caret",UiText(IDS_UI_CARET)));
+        add("editor.caret.additional",Text(L"Additional carets",UiText(IDS_UI_ADDITIONAL_CARETS)));
+        add("editor.fold.margin",Text(L"Fold margin",UiText(IDS_UI_FOLD_MARGIN)));
     }
     for(const auto& style:language.Styles){
         // The editor roles above also cover the legacy selection/caret aliases.
@@ -266,11 +267,11 @@ void ReadFields(HWND window,Context& context,bool resetStyle=false){
         if(edited(IDC_THEME_FOREGROUND)){ReadColor(Field(window,IDC_THEME_FOREGROUND),patch.foreground,patch.clearForeground);changed=true;}
         if(edited(IDC_THEME_BACKGROUND)){ReadColor(Field(window,IDC_THEME_BACKGROUND),patch.background,patch.clearBackground);changed=true;}
         if(edited(IDC_THEME_FONT_NAME)){
-            auto font=Field(window,IDC_THEME_FONT_NAME);if(font==Text(L"(Inherit)",L"（继承默认）"))font.clear();if(font.size()>128||font.find_first_of(L";\r\n")!=std::wstring::npos)throw std::runtime_error("Invalid font name.");
+            auto font=Field(window,IDC_THEME_FONT_NAME);if(font==Text(L"(Inherit)",UiText(IDS_UI_INHERIT)))font.clear();if(font.size()>128||font.find_first_of(L";\r\n")!=std::wstring::npos)throw std::runtime_error("Invalid font name.");
             if(font.empty())patch.font.reset();else patch.font=font;changed=true;
         }
         if(edited(IDC_THEME_FONT_SIZE)){
-            auto size=Field(window,IDC_THEME_FONT_SIZE);if(size==Text(L"(Inherit)",L"（继承）"))size.clear();patch.size.reset();
+            auto size=Field(window,IDC_THEME_FONT_SIZE);if(size==Text(L"(Inherit)",UiText(IDS_UI_INHERIT_68)))size.clear();patch.size.reset();
             if(!size.empty()){if(size.find_first_not_of(L"0123456789")!=std::wstring::npos||size.size()>3)throw std::runtime_error("Font size must be 2 to 512.");auto value=std::stoi(size);if(value<2||value>512)throw std::runtime_error("Font size must be 2 to 512.");patch.size=value;}changed=true;
         }
         unsigned flags=0,bit=1;
@@ -306,7 +307,7 @@ INT_PTR CALLBACK ThemeProcedure(HWND window,UINT message,WPARAM w,LPARAM l) {
         if(message==WM_INITDIALOG){
             context=reinterpret_cast<Context*>(l);SetWindowLongPtrW(window,DWLP_USER,l);
             auto combo=GetDlgItem(window,IDC_THEME_LIST);
-            SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(Text(L"Default",L"默认主题")));
+            SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(Text(L"Default",UiText(IDS_UI_DEFAULT))));
             const auto enumerationStarted = std::chrono::steady_clock::now();
             auto add=[&](const std::filesystem::path& directory){std::error_code error;if(!std::filesystem::is_directory(directory,error))return;for(const auto& entry:std::filesystem::directory_iterator(directory))if(entry.path().extension()==L".xml"){context->files.push_back(entry.path());auto label=entry.path().stem().wstring();try{auto xml=
 #ifdef MULTIPAD4_THEME_ENUM_TEST
@@ -324,12 +325,12 @@ INT_PTR CALLBACK ThemeProcedure(HWND window,UINT message,WPARAM w,LPARAM l) {
             SetDlgItemTextW(window,IDC_THEME_REPORT,Report(context->saved.get()).c_str());
             context->changing=true;InitializeFonts(window);
             for(auto language:LanguageCatalog()){
-                auto label=language->id=="global"?std::wstring(Text(L"Global Styles",L"全局样式")):Label(language->rid,language->name);
+                auto label=language->id=="global"?std::wstring(Text(L"Global Styles",UiText(IDS_UI_GLOBAL_STYLES))):Label(language->rid,language->name);
                 SendDlgItemMessageW(window,IDC_THEME_LANGUAGE,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));
             }
             context->language=std::max(0,LanguageIndex(context->document.style.languageId));
             SendDlgItemMessageW(window,IDC_THEME_LANGUAGE,CB_SETCURSEL,context->language,0);
-            for(const wchar_t* mode:{Text(L"Inherit",L"继承默认"),Text(L"Append",L"追加"),Text(L"Replace",L"替换")})SendDlgItemMessageW(window,IDC_THEME_KEYWORD_MODE,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(mode));
+            for(const wchar_t* mode:{Text(L"Inherit",UiText(IDS_UI_INHERIT_77)),Text(L"Append",UiText(IDS_UI_APPEND)),Text(L"Replace",UiText(IDS_UI_REPLACE))})SendDlgItemMessageW(window,IDC_THEME_KEYWORD_MODE,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(mode));
             context->changing=false;ShowLanguage(window,*context);EnableWindow(GetDlgItem(window,IDOK),FALSE);
             CenterWindow(window, GetParent(window));return TRUE;
         }
@@ -345,9 +346,9 @@ INT_PTR CALLBACK ThemeProcedure(HWND window,UINT message,WPARAM w,LPARAM l) {
         if(context->changing)return FALSE;
         if(id==IDC_THEME_ALL){context->scopeChanged=true;EnableWindow(GetDlgItem(window,IDOK),TRUE);return TRUE;}
         if(id==IDC_THEME_ADVANCED){ShowAdvanced(window,*context);return TRUE;}
-        if(id==IDC_THEME_REPORT_BUTTON){auto report=Field(window,IDC_THEME_REPORT);if(report.empty())report=Text(L"No theme warnings.",L"没有主题警告。");DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_THEME_REPORT),window,ReportProcedure,reinterpret_cast<LPARAM>(report.c_str()));return TRUE;}
+        if(id==IDC_THEME_REPORT_BUTTON){auto report=Field(window,IDC_THEME_REPORT);if(report.empty())report=Text(L"No theme warnings.",UiText(IDS_UI_NO_THEME_WARNINGS));DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_THEME_REPORT),window,ReportProcedure,reinterpret_cast<LPARAM>(report.c_str()));return TRUE;}
         if(id==IDC_THEME_ACTIONS){
-            auto menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,IDC_THEME_RELOAD,Text(L"Reload theme",L"重新加载主题"));AppendMenuW(menu,MF_STRING,IDC_THEME_RESET,Text(L"Reset theme",L"恢复默认主题"));AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,IDC_THEME_REPORT_BUTTON,Text(L"Theme report...",L"主题报告..."));
+            auto menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,IDC_THEME_RELOAD,Text(L"Reload theme",UiText(IDS_UI_RELOAD_THEME)));AppendMenuW(menu,MF_STRING,IDC_THEME_RESET,Text(L"Reset theme",UiText(IDS_UI_RESET_THEME)));AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,IDC_THEME_REPORT_BUTTON,Text(L"Theme report...",UiText(IDS_UI_THEME_REPORT)));
             RECT r{};GetWindowRect(GetDlgItem(window,id),&r);auto command=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTALIGN,r.right,r.bottom,0,window,nullptr);DestroyMenu(menu);if(command)SendMessageW(window,WM_COMMAND,command,0);return TRUE;
         }
         if(id==IDC_THEME_DETAILS){

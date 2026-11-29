@@ -1,3 +1,5 @@
+#include "MenuStrings.h"
+#include "../../src/UiText.h"
 #include "MatepathPane.h"
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -16,7 +18,7 @@ std::wstring ControlText(HWND window) {
 void MatepathPane::CreatePane(HWND frame, HINSTANCE instance) {
     owner = frame;
     RECT rect{100, 100, 460, 650};
-    Create(frame, rect, L"Matepath — 文件浏览器", instance);
+    Create(frame, rect, UiText(IDS_UI_MATEPATH_FILE_BROWSER), instance);
 }
 void MatepathPane::DestroyPane() {
     if (IsWindow()) DestroyWindow();
@@ -61,9 +63,9 @@ LRESULT MatepathPane::OnCreate(UINT, WPARAM, LPARAM, BOOL& handled) {
         info.lpszText = const_cast<LPWSTR>(text);
         ::SendMessageW(tooltips, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
     };
-    button(back, Back, L"后退"); button(forward, Forward, L"前进"); button(up, Up, L"上一级"); button(reload, Reload, L"刷新");
-    button(go, Go, L"转到"); button(apply, Filter, L"筛选");
-    button(browse, Browse, L"选择文件夹");
+    button(back, Back, UiText(IDS_UI_BACK)); button(forward, Forward, UiText(IDS_UI_FORWARD)); button(up, Up, UiText(IDS_UI_UP)); button(reload, Reload, UiText(IDS_UI_REFRESH));
+    button(go, Go, UiText(IDS_UI_GO)); button(apply, Filter, UiText(IDS_UI_FILTER));
+    button(browse, Browse, UiText(IDS_UI_SELECT_FOLDER));
     if (!richEditLibrary) return -1;
     auto edit = [&](int id) {
         HWND field = create(MSFTEDIT_CLASS, nullptr, WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, id);
@@ -81,8 +83,8 @@ LRESULT MatepathPane::OnCreate(UINT, WPARAM, LPARAM, BOOL& handled) {
     list = create(WC_LISTVIEWW, nullptr, WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHAREIMAGELISTS | LVS_NOCOLUMNHEADER, WS_EX_CLIENTEDGE, 200);
     if (!list || !address || !pattern) { handled = TRUE; return -1; }
     ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
-    wchar_t columnName[] = L"名称";
-    LVCOLUMNW column{LVCF_TEXT | LVCF_WIDTH | LVCF_FMT, LVCFMT_LEFT, 280, columnName};
+    std::wstring columnName = UiText(IDS_UI_NAME);
+    LVCOLUMNW column{LVCF_TEXT | LVCF_WIDTH | LVCF_FMT, LVCFMT_LEFT, 280, columnName.data()};
     ListView_InsertColumn(list, 0, &column);
     DirList_Init(list);
     wchar_t path[MAX_PATH]{};
@@ -260,11 +262,11 @@ LRESULT MatepathPane::OnCommand(WORD code, WORD id, HWND, BOOL&) {
     }
     case Up: if (!Navigate(directory.parent_path())) MessageBeep(MB_ICONWARNING); break;
     case Reload: RefreshItems(); break;
-    case Go: if (!Navigate(ControlText(address))) MessageBox(L"无法打开此目录（路径不存在、无法访问或过长）。", L"Matepath", MB_ICONWARNING); break;
+    case Go: if (!Navigate(ControlText(address))) MessageBox(UiText(IDS_UI_FOLDER_OPEN_ERROR), L"Matepath", MB_ICONWARNING); break;
     case Browse: {
         BROWSEINFOW info{};
         info.hwndOwner = m_hWnd;
-        info.lpszTitle = L"选择文件夹";
+        info.lpszTitle = UiText(IDS_UI_SELECT_FOLDER);
         info.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
         info.lParam = reinterpret_cast<LPARAM>(directory.c_str());
         info.lpfn = [](HWND dialog, UINT message, LPARAM, LPARAM initial) -> int {
@@ -275,7 +277,7 @@ LRESULT MatepathPane::OnCommand(WORD code, WORD id, HWND, BOOL&) {
             wchar_t path[MAX_PATH]{};
             const bool valid = SHGetPathFromIDListW(item, path) != FALSE;
             CoTaskMemFree(item);
-            if (!valid || !Navigate(path)) MessageBox(L"无法打开此目录（路径不存在、无法访问或过长）。", L"Matepath", MB_ICONWARNING);
+            if (!valid || !Navigate(path)) MessageBox(UiText(IDS_UI_FOLDER_OPEN_ERROR), L"Matepath", MB_ICONWARNING);
         }
         break;
     }
@@ -303,18 +305,18 @@ LRESULT MatepathPane::OnNotify(UINT, WPARAM, LPARAM l, BOOL& handled) {
 LRESULT MatepathPane::OnContext(UINT, WPARAM source, LPARAM l, BOOL&) {
     HMENU menu = CreatePopupMenu();
     if (reinterpret_cast<HWND>(source) == list) {
-        AppendMenuW(menu, MF_STRING, Properties, L"属性");
+        AppendMenuW(menu, MF_STRING, Properties, UiText(IDS_UI_PROPERTIES));
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     }
-    AppendMenuW(menu, MF_STRING, Follow, L"定位活动文档");
-    AppendMenuW(menu, MF_STRING | (showHidden ? MF_CHECKED : 0), Hidden, L"显示隐藏文件");
-    const wchar_t* names[]{L"按名称排序", L"按大小排序", L"按类型排序", L"按修改时间排序"};
+    AppendMenuW(menu, MF_STRING, Follow, UiText(IDS_UI_LOCATE_ACTIVE_DOCUMENT));
+    AppendMenuW(menu, MF_STRING | (showHidden ? MF_CHECKED : 0), Hidden, UiText(IDS_UI_SHOW_HIDDEN_FILES));
+    const wchar_t* names[]{UiText(IDS_UI_SORT_BY_NAME), UiText(IDS_UI_SORT_BY_SIZE), UiText(IDS_UI_SORT_BY_TYPE), UiText(IDS_UI_SORT_BY_MODIFIED_TIME)};
     for (int i = 0; i < 4; ++i) AppendMenuW(menu, MF_STRING | (sort == i ? MF_CHECKED : 0), SortName + i, names[i]);
-    AppendMenuW(menu, MF_STRING | (reverse ? MF_CHECKED : 0), Reverse, L"倒序");
+    AppendMenuW(menu, MF_STRING | (reverse ? MF_CHECKED : 0), Reverse, UiText(IDS_UI_REVERSE_SORT));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, 1001, L"停靠到左侧"); AppendMenuW(menu, MF_STRING, 1002, L"停靠到右侧");
-    AppendMenuW(menu, MF_STRING, 1003, L"停靠到底部"); AppendMenuW(menu, MF_STRING, 1004, L"浮动");
-    AppendMenuW(menu, MF_STRING, 1000, L"隐藏");
+    AppendMenuW(menu, MF_STRING, 1001, UiText(IDS_UI_DOCK_LEFT)); AppendMenuW(menu, MF_STRING, 1002, UiText(IDS_UI_DOCK_RIGHT));
+    AppendMenuW(menu, MF_STRING, 1003, UiText(IDS_UI_DOCK_BOTTOM)); AppendMenuW(menu, MF_STRING, 1004, UiText(IDS_UI_FLOAT));
+    AppendMenuW(menu, MF_STRING, 1000, UiText(IDS_UI_HIDE));
     POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
     if (p.x == -1 && p.y == -1) { p = {10, 10}; ClientToScreen(&p); }
     const int id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, m_hWnd, nullptr);

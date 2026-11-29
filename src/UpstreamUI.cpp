@@ -1,3 +1,4 @@
+#include "UiText.h"
 #include "SimdGraphics.h"
 #include "MainFrame.h"
 #include "UpstreamUI.h"
@@ -148,16 +149,16 @@ void MainFrame::CreateUpstreamUI() {
     const bool chinese = PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE;
     if (appUpdater.enabled) {
         InsertMenuW(GetMenu(), IDM_HELP_LATEST_RELEASE, MF_BYCOMMAND | MF_STRING,
-            ID_CHECK_UPDATES, chinese ? L"检查更新(&U)..." : L"Check for &Updates...");
+            ID_CHECK_UPDATES, chinese ? UiText(IDS_UI_CHECK_FOR_UPDATES) : L"Check for &Updates...");
         InsertMenuW(GetMenu(), IDM_HELP_LATEST_RELEASE, MF_BYCOMMAND | MF_STRING,
-            ID_AUTO_CHECK_UPDATES, chinese ? L"自动检查更新" : L"Check for Updates Automatically");
+            ID_AUTO_CHECK_UPDATES, chinese ? UiText(IDS_UI_CHECK_FOR_UPDATES_AUTOMATICALLY) : L"Check for Updates Automatically");
     }
     InsertMenuW(GetMenu(), IDM_VIEW_SAVESETTINGS, MF_BYCOMMAND | MF_STRING,
-        ID_RESTORE_EXIT_SESSION, chinese ? L"启动时恢复上次会话" : L"Restore Previous Session on Startup");
+        ID_RESTORE_EXIT_SESSION, chinese ? UiText(IDS_UI_RESTORE_PREVIOUS_SESSION_ON_STARTUP) : L"Restore Previous Session on Startup");
     InsertMenuW(GetMenu(), IDM_VIEW_SAVESETTINGS, MF_BYCOMMAND | MF_STRING,
-        ID_FILE_ASSOCIATIONS, chinese ? L"文件关联(&F)..." : L"&File Associations...");
+        ID_FILE_ASSOCIATIONS, chinese ? UiText(IDS_UI_FILE_ASSOCIATIONS) : L"&File Associations...");
     InsertMenuW(GetMenu(), IDM_VIEW_SAVESETTINGS, MF_BYCOMMAND | MF_STRING,
-        ID_TAB_SETTINGS, chinese ? L"文档标签设置(&D)..." : L"&Document Tab Settings...");
+        ID_TAB_SETTINGS, chinese ? UiText(IDS_UI_MENU_DOCUMENT_TAB_SETTINGS) : L"&Document Tab Settings...");
     mdiAccelerators = LoadAcceleratorsW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDR_MDIACCEL));
 }
 CommandState MainFrame::State(UINT input) {
