@@ -147,7 +147,7 @@ struct Completion {
     uint64_t revision = 0;
     LRESULT start = 0;
     std::map<std::string, Json> items;
-    LRESULT separator = ' ', typeSeparator = '?', order = 0, chooseSingle = 0;
+    LRESULT separator = ' ', typeSeparator = '?', order = 0, chooseSingle = 0, popupOptions = 0;
 } completion;
 std::vector<Json> signatures;
 size_t signatureIndex = 0;
@@ -162,6 +162,7 @@ void ClearCompletion(bool cancel = true) {
         Sci(h, SCI_AUTOCSETTYPESEPARATOR, previous.typeSeparator);
         Sci(h, SCI_AUTOCSETORDER, previous.order);
         Sci(h, SCI_AUTOCSETCHOOSESINGLE, previous.chooseSingle);
+        Sci(h, SCI_AUTOCSETOPTIONS, previous.popupOptions);
     }
 }
 void ClearDiagnostics(Document& d) {
@@ -243,8 +244,8 @@ void Attach(UINT_PTR id = Active()) {
                 {"initializationOptions",entry.value("initializationOptions",Json(nullptr))},
                 {"capabilities",{{"general",{{"positionEncodings",Json::array({"utf-16"})}}},
                     {"workspace",{{"configuration",true},{"workspaceFolders",true},{"applyEdit",false}}},
-                    {"textDocument",{{"completion",{{"completionItem",{{"snippetSupport",false},{"insertReplaceSupport",true}}}}},
-                        {"hover",{{"contentFormat",Json::array({"plaintext"})}}},
+                    {"textDocument",{{"completion",{{"completionItem",{{"snippetSupport",false},{"insertReplaceSupport",true},{"labelDetailsSupport",true}}}}},
+                        {"hover",{{"contentFormat",Json::array({"markdown","plaintext"})}}},
                         {"signatureHelp",{{"signatureInformation",{{"documentationFormat",Json::array({"plaintext"})},{"parameterInformation",{{"labelOffsetSupport",true}}}}}}},
                         {"publishDiagnostics",{{"versionSupport",true}}}}}}}
             }}});
@@ -316,7 +317,10 @@ void Request(const std::string& method, LRESULT position = -1, ULONGLONG retrySt
 std::string Content(const Json& content) {
     if (content.is_null()) return {};
     if (content.is_string()) return content.get<std::string>();
-    if (content.is_object()) return content.value("value", "");
+    if (content.is_object()) {
+        const auto value = content.value("value", "");
+        return content.contains("language") ? "```" + content.value("language", "") + "\n" + value + "\n```" : value;
+    }
     if (content.is_array()) { std::string text; for (const auto& c : content) { if (!text.empty()) text += "\n"; text += Content(c); } return text; }
     return {};
 }
@@ -327,7 +331,7 @@ void Tip(HWND h, LRESULT anchor, std::string text) {
     std::replace(text.begin(),text.end(),'\r',' ');
     // Scintilla reserves these control bytes for clickable overload arrows.
     std::replace(text.begin(),text.end(),'\1',' '); std::replace(text.begin(),text.end(),'\2',' ');
-    if (!text.empty()) Sci(h, SCI_CALLTIPSHOW, anchor, reinterpret_cast<LPARAM>(text.c_str()));
+    if (!text.empty()) Sci(h, SCI_CALLTIPSHOWRICH, anchor, reinterpret_cast<LPARAM>(text.c_str()));
 }
 void Signature() {
     auto h = Editor(signatureBuffer); if (!h || signatures.empty()) return;
@@ -335,9 +339,10 @@ void Signature() {
     auto label = signature.at("label").get<std::string>();
     auto tip = label;
     if (signatures.size() > 1) tip = "\1\2 " + std::to_string(signatureIndex + 1) + "/" + std::to_string(signatures.size()) + " " + label;
+    tip = "```\n" + tip;
     const auto prefix = tip.size() - label.size();
-    tip += "\n" + Content(signature.value("documentation",Json()));
-    Sci(h, SCI_CALLTIPSHOW, signatureAnchor, reinterpret_cast<LPARAM>(tip.c_str()));
+    tip += "\n```\n" + Content(signature.value("documentation",Json()));
+    Sci(h, SCI_CALLTIPSHOWRICH, signatureAnchor, reinterpret_cast<LPARAM>(tip.c_str()));
     const auto parameters = signature.value("parameters",Json::array());
     auto active = signature.contains("activeParameter") && !signature["activeParameter"].is_null() ? signature["activeParameter"].get<unsigned>() : 0u;
     if (active < parameters.size()) {
@@ -357,6 +362,7 @@ void ShowCompletion(Document& d, const Json& result) {
     if (!items.is_array()) return;
     auto h = Editor(d.id); ClearCompletion(); completion.buffer = d.id; completion.revision = d.revision;
     completion.separator = Sci(h,SCI_AUTOCGETSEPARATOR); completion.typeSeparator = Sci(h,SCI_AUTOCGETTYPESEPARATOR); completion.order = Sci(h,SCI_AUTOCGETORDER); completion.chooseSingle = Sci(h,SCI_AUTOCGETCHOOSESINGLE);
+    completion.popupOptions = Sci(h,SCI_AUTOCGETOPTIONS);
     std::vector<std::pair<std::string,Json>> sorted;
     for (const auto& item : items) {
         if (!item.is_object() || !item.contains("label") || item.value("insertTextFormat",1) == 2) continue;
@@ -369,6 +375,11 @@ void ShowCompletion(Document& d, const Json& result) {
     std::string list;
     for (const auto& [sort,item] : sorted) {
         auto label = item.at("label").get<std::string>();
+        const auto details = item.value("labelDetails", Json::object());
+        if (details.is_object()) label += details.value("detail", "") + (details.value("description", "").empty() ? "" : "  " + details.value("description", ""));
+        const auto detail = item.value("detail", "");
+        if (!item.contains("labelDetails") && detail.find('(') != std::string::npos && detail.find('\n') == std::string::npos)
+            label = detail.find(label) != std::string::npos ? detail : label + "  " + detail;
         for (auto& c : label) if (static_cast<unsigned char>(c)<32 || c=='\x7f') c=' ';
         const auto first=label.find_first_not_of(' '),last=label.find_last_not_of(' ');
         if(first==std::string::npos)continue;
@@ -379,6 +390,7 @@ void ShowCompletion(Document& d, const Json& result) {
     if (list.empty()) { ClearCompletion(); return; }
     // Single-choice insertion bypasses SCN_AUTOCSELECTION and loses LSP TextEdits.
     Sci(h,SCI_AUTOCSETCHOOSESINGLE,FALSE);
+    Sci(h,SCI_AUTOCSETOPTIONS,completion.popupOptions | SC_AUTOCOMPLETE_RICH_TEXT);
     Sci(h,SCI_AUTOCSETSEPARATOR,'\n'); Sci(h,SCI_AUTOCSETTYPESEPARATOR,0x1f); Sci(h,SCI_AUTOCSETORDER,SC_ORDER_CUSTOM);
     const auto caret = Sci(h,SCI_GETCURRENTPOS);
     completion.start = Sci(h,SCI_WORDSTARTPOSITION,caret,TRUE);

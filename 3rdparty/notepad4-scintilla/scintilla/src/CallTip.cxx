@@ -29,6 +29,7 @@
 
 #include "Position.h"
 #include "CallTip.h"
+#include "PopupText.h"
 
 using namespace Scintilla;
 using namespace Scintilla::Internal;
@@ -211,12 +212,17 @@ int CallTip::PaintContents(Surface *surfaceWindow, bool draw) {
 	std::string_view remaining(val);
 	int maxWidth = 0;
 
-	size_t lineStart = 0;
-	while (!remaining.empty()) {
-		const std::string_view chunkVal = remaining.substr(0, remaining.find_first_of('\n'));
-		remaining.remove_prefix(chunkVal.length());
-		if (!remaining.empty()) {
-			remaining.remove_prefix(1);	// Skip \n
+	size_t lineStart = 0, richIndex = 0;
+	bool inlineCode = false, strong = false;
+	while (richText ? richIndex < richLines.size() : !remaining.empty()) {
+		const auto chunkVal = richText ? std::string_view(val).substr(richLines[richIndex].start, richLines[richIndex].length)
+			: remaining.substr(0, remaining.find_first_of('\n'));
+		if (richText) lineStart = richLines[richIndex].start;
+		if (!richText) {
+			remaining.remove_prefix(chunkVal.length());
+			if (!remaining.empty()) {
+				remaining.remove_prefix(1);	// Skip \n
+			}
 		}
 
 		const Chunk chunkLine(lineStart, lineStart + chunkVal.length());
@@ -231,6 +237,32 @@ int CallTip::PaintContents(Surface *surfaceWindow, bool draw) {
 		rcClient.top = top;
 
 		int x = offsetText;     // start each line at this inset
+		if (richText) {
+			const auto &line = richLines[richIndex];
+			if (draw && line.rule) {
+				surfaceWindow->FillRectangle(PRectangle(x, top + lineHeight / 2, rcClientSize.right - insetX - innerMarginX, top + lineHeight / 2 + 1), colourUnSel.MixedWith(colourBG).MixedWith(colourBG));
+			} else if (!line.rule) {
+				if (richIndex == 0 || richLines[richIndex - 1].start + richLines[richIndex - 1].length != line.start)
+					inlineCode = strong = false;
+				for (size_t at = 0; at < chunkVal.size();) {
+					if (!line.code && chunkVal[at] == '`') { inlineCode = !inlineCode; ++at; continue; }
+					if (!line.code && chunkVal.substr(at).starts_with("**")) { strong = !strong; at += 2; continue; }
+					const auto token = PopupText::Next(chunkVal.substr(at));
+					const auto text = chunkVal.substr(at, token.length);
+					const auto saved = colourUnSel;
+					const bool selected = lineStart + at < highlight.end && lineStart + at + token.length > highlight.start;
+					if (richColours && (line.code || inlineCode)) colourUnSel = PopupText::Ink(token.kind, saved, colourBG);
+					const auto regular = font;
+					if (strong && boldFont) font = boldFont;
+					const int right = x + static_cast<int>(std::lround(surfaceWindow->WidthText(font.get(), text)));
+					if (draw && (inlineCode || selected)) surfaceWindow->FillRectangle(PRectangle(x, top, right, top + lineHeight), saved.MixedWith(colourBG).MixedWith(colourBG).MixedWith(colourBG));
+					x = DrawChunk(surfaceWindow, x, text, ytext, rcClient, false, draw);
+					font = regular;
+					colourUnSel = saved;
+					at += token.length;
+				}
+			}
+		} else {
 
 		x = DrawChunk(surfaceWindow, x,
 			chunkVal.substr(0, chunkHighlight.start),
@@ -241,11 +273,13 @@ int CallTip::PaintContents(Surface *surfaceWindow, bool draw) {
 		x = DrawChunk(surfaceWindow, x,
 			chunkVal.substr(chunkHighlight.end),
 			ytext, rcClient, false, draw);
+		}
 
 		ytext += lineHeight;
 		rcClient.bottom += lineHeight;
 		maxWidth = std::max(maxWidth, x);
 		lineStart += chunkVal.length() + 1;
+		++richIndex;
 	}
 	return maxWidth;
 }
@@ -268,6 +302,12 @@ void CallTip::PaintCT(Surface *surfaceWindow) {
 	// OSX doesn't put borders on "help tags"
 	// Draw a raised border around the edges of the window
 	constexpr XYPOSITION border = 1.0f;
+	if (richText) {
+		const auto edge = colourUnSel.MixedWith(colourBG).MixedWith(colourBG).MixedWith(colourBG);
+		for (const auto side : {Edge::left, Edge::right, Edge::top, Edge::bottom})
+			surfaceWindow->FillRectangle(Side(rcClientSize, side, border), edge);
+		return;
+	}
 	surfaceWindow->FillRectangle(Side(rcClientSize, Edge::left, border), colourLight);
 	surfaceWindow->FillRectangle(Side(rcClientSize, Edge::right, border), colourShade);
 	surfaceWindow->FillRectangle(Side(rcClientSize, Edge::bottom, border), colourShade);
@@ -294,12 +334,50 @@ PRectangle CallTip::CallTipStart(Sci::Position pos, Point pt, int textHeight, co
 	const FontMetrics metrics = surfaceMeasure->Metrics(font.get());
 	// Look for multiple lines in the text
 	// Only support \n here - simply means container must avoid \r!
-	const int numLines = 1 + static_cast<int>(std::count(val.begin(), val.end(), '\n'));
+	int numLines = 1 + static_cast<int>(std::count(val.begin(), val.end(), '\n'));
 	rectUp = PRectangle(0, 0, 0, 0);
 	rectDown = PRectangle(0, 0, 0, 0);
 	offsetMain = insetX;            // changed to right edge of any arrows
 	offsetText = insetX + innerMarginX;
 	lineHeight = static_cast<int>(std::lround(metrics.height));
+	richLines.clear();
+	if (richText) {
+		lineHeight += std::max(2, lineHeight / 6);
+		const auto maxWidth = std::min(wrapWidth, static_cast<int>(surfaceMeasure->WidthText(font.get(), "M") * 88));
+		bool code = false;
+		for (size_t start = 0; start < val.size();) {
+			const auto end = val.find('\n', start);
+			const auto length = (end == std::string::npos ? val.size() : end) - start;
+			auto text = std::string_view(val).substr(start, length);
+			// shortcut: fenced code, inline code, emphasis and rules; add other Markdown constructs when needed.
+			if (text.starts_with("```")) {
+				code = !code;
+				if (!richLines.empty() && start + length + 1 < val.size()) richLines.push_back({start, 0, false, true});
+			}
+			else if (text == "---" || text == "***") richLines.push_back({start, 0, false, true});
+			else {
+				if (text.empty()) richLines.push_back({start, 0, code, false});
+				std::vector<XYPOSITION> positions(text.size());
+				if (!text.empty()) surfaceMeasure->MeasureWidths(font.get(), text, positions.data());
+				while (!text.empty()) {
+					const auto offset = length - text.size();
+					const auto limit = maxWidth + (offset ? positions[offset - 1] : 0);
+					size_t count = static_cast<size_t>(std::upper_bound(positions.begin() + offset, positions.end(), limit) - positions.begin()) - offset;
+					if (count < text.size()) {
+						while (count > 0 && count < text.size() && (static_cast<unsigned char>(text[count]) & 0xc0) == 0x80) --count;
+						if (!count) { count = 1; while (count < text.size() && (static_cast<unsigned char>(text[count]) & 0xc0) == 0x80) ++count; }
+						const auto space = text.rfind(' ', count - 1);
+						if (space != std::string_view::npos) count = space + 1;
+						if (count > 1 && count < text.size() && text[count - 1] == '*' && text[count] == '*') --count;
+					}
+					richLines.push_back({static_cast<size_t>(text.data() - val.data()), count, code, false});
+					text.remove_prefix(count);
+				}
+			}
+			start += length + 1;
+		}
+		numLines = static_cast<int>(richLines.size());
+	}
 #if !PLAT_CURSES
 	widthArrow = lineHeight * 9 / 10;
 #endif

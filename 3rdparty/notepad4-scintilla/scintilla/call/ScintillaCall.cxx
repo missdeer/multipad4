@@ -1474,6 +1474,10 @@ void ScintillaCall::CallTipShow(Position pos, const char *definition) {
 	CallString(Message::CallTipShow, pos, definition);
 }
 
+void ScintillaCall::CallTipShowRich(Position pos, const char *definition) {
+	CallString(Message::CallTipShowRich, pos, definition);
+}
+
 void ScintillaCall::CallTipCancel() {
 	Call(Message::CallTipCancel);
 }

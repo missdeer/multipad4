@@ -415,6 +415,7 @@ public:
 	void SetSearchFlags(Scintilla::FindOption searchFlags);
 	Scintilla::FindOption SearchFlags();
 	void CallTipShow(Position pos, const char *definition);
+	void CallTipShowRich(Position pos, const char *definition);
 	void CallTipCancel();
 	bool CallTipActive();
 	Position CallTipPosStart();

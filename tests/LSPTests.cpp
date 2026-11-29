@@ -5,6 +5,8 @@
 #include <io.h>
 #include <fcntl.h>
 #include <fstream>
+#include "../3rdparty/notepad4-scintilla/scintilla/src/Geometry.h"
+#include "../3rdparty/notepad4-scintilla/scintilla/src/PopupText.h"
 using namespace lsp;
 void Require(bool value, std::source_location where=std::source_location::current()) {if(!value)throw std::runtime_error("LSP test failed at line "+std::to_string(where.line()));}
 int main(int argc,char** argv) {
@@ -63,15 +65,21 @@ int main(int argc,char** argv) {
                         const auto& current=documents.at(value["params"]["textDocument"]["uri"].get<std::string>());
                         if(current=="fb")result=Json::array({{{"label","fooBar"}}});
                         else if(current=="alias")result=Json::array({{{"label","Pretty Display"},{"filterText","alias"},{"insertText","resolvedText"}}});
+                        result[0]["labelDetails"]={{"detail","(int value)"},{"description","void"}};
                         if(current=="he2") {
                             result[0]["label"]="he2Result";
                             result[0]["textEdit"]["range"]["end"]["character"]=3;
                             result[0]["additionalTextEdits"][0]["range"]["start"]["character"]=3;
                             result[0]["additionalTextEdits"][0]["range"]["end"]["character"]=3;
                         }
+                        if(current=="he") {
+                            for(const auto label : {"const QChar * constData() const", "QString::const_iterator constEnd() const", "bool endsWith(const QString &s) const", "bool startsWith(QLatin1StringView s) const"})
+                                result.push_back({{"label",label},{"sortText","z"}});
+                        }
                     }else if(method=="textDocument/hover") {
                         send({{"jsonrpc","2.0"},{"method","window/logMessage"},{"params",{{"message",7}}}});
-                        result={{"contents",{{"kind","plaintext"},{"value","Mock hover documentation"}}}};
+                        result={{"contents",{{"kind","markdown"},{"value","**variable** `kDevToolsPortFirst`\n\n---\nType: `const quint16 (aka const unsigned short)`\n\nValue = `9222 (0x2406)`\n\nChromium's DevTools listener captures the verification overlay screenshot. A run that was force-killed can leave that listening socket behind; the next launch chooses a free port instead. Unicode: 中文 / café / 😀.\n\n```cpp\nconstexpr quint16 kDevToolsPortFirst = 9222;\n```"}}}};
+                        Require(value.at("params").contains("position"));
                     }
                     else if(method=="textDocument/signatureHelp")result=Json::parse(R"json({"signatures":[{"label":"hello(int value)","parameters":[{"label":[6,15]}]},{"label":"hello(double value)","parameters":[{"label":[6,18]}]}],"activeSignature":null,"activeParameter":null})json");
                     else if(method=="textDocument/onTypeFormatting") {
@@ -102,6 +110,12 @@ int main(int argc,char** argv) {
             }
             return 0;
         }
+        namespace popup=Scintilla::Internal::PopupText;
+        Require(popup::Next("signed value").kind==popup::Kind::Keyword);
+        Require(popup::Next("unsignedValue").kind==popup::Kind::Type);
+        Require(popup::Next("method (int)").kind==popup::Kind::Function);
+        Require(popup::Next("\"a\\\"b\" next").length==6);
+        Require(popup::Next("中文😀").length==std::string_view("中文😀").size());
         const std::string text="a\xf0\x9f\x98\x80\xe4\xb8\xad\r\nnext\rlast\n";
         Require(Position(text,5)==Json({{"line",0},{"character",3}}));
         Require(Offset(text,{{"line",0},{"character",4}})==8);

@@ -153,6 +153,10 @@ inline void RunLSPPluginTests(MainFrame& frame, const std::filesystem::path& dir
     require(pump([&]{return document->Send(SCI_AUTOCACTIVE)!=0;}));
     const auto separator=document->Send(SCI_AUTOCGETSEPARATOR);require(separator=='\n');
     require(!document->Send(SCI_AUTOCGETCHOOSESINGLE));
+    require(document->Send(SCI_AUTOCGETOPTIONS)&SC_AUTOCOMPLETE_RICH_TEXT);
+    char richLabel[512]{};
+    document->Send(SCI_AUTOCGETCURRENTTEXT,0,reinterpret_cast<LPARAM>(richLabel));
+    require(std::string_view(richLabel)=="hello(int value)  void");
     CaptureQAWindow(frame,L"LSP-completion");
     auto capturePopup=[](const wchar_t* type,const wchar_t* label) {
         struct Capture {const wchar_t* type;const wchar_t* label;} capture{type,label};
@@ -168,6 +172,7 @@ inline void RunLSPPluginTests(MainFrame& frame, const std::filesystem::path& dir
     document->Send(SCI_AUTOCCOMPLETE);
     require(document->Text()=="hello;");
     require(document->Send(SCI_AUTOCGETCHOOSESINGLE));
+    require(!(document->Send(SCI_AUTOCGETOPTIONS)&SC_AUTOCOMPLETE_RICH_TEXT));
     require(document->Send(SCI_INDICATORVALUEAT,frame.plugins.nextIndicator-1,0)==0); // Native handler must not insert a second time.
     document->Send(SCI_UNDO);require(document->Text()=="he");
     require(pump([&]{return !document->style.completionPending;}));
@@ -249,6 +254,17 @@ inline void RunLSPPluginTests(MainFrame& frame, const std::filesystem::path& dir
     checkPosition(dwell.position);
     CaptureQAWindow(frame,L"LSP-hover-anchor");
     capturePopup(L"CallTip",L"LSP-hover-position");
+    document->Send(SCI_CALLTIPCANCEL);
+    const auto popupFore=document->Send(SCI_STYLEGETFORE,STYLE_DEFAULT),popupBack=document->Send(SCI_STYLEGETBACK,STYLE_DEFAULT);
+    document->Send(SCI_STYLESETFORE,STYLE_DEFAULT,RGB(230,230,230));document->Send(SCI_STYLESETBACK,STYLE_DEFAULT,RGB(32,32,36));
+    const char* darkTip="**variable** `port`\n---\nType: `const unsigned short`\n```cpp\nconstexpr unsigned short port = 9222;\n```";
+    document->Send(SCI_CALLTIPSHOWRICH,signaturePosition,reinterpret_cast<LPARAM>(darkTip));
+    capturePopup(L"CallTip",L"LSP-hover-dark");document->Send(SCI_CALLTIPCANCEL);
+    document->Send(SCI_STYLESETFORE,STYLE_DEFAULT,popupFore);document->Send(SCI_STYLESETBACK,STYLE_DEFAULT,popupBack);
+    const auto longTip=std::string(2000,'x')+"中文😀";
+    document->Send(SCI_CALLTIPSHOWRICH,signaturePosition,reinterpret_cast<LPARAM>(longTip.c_str()));
+    RECT wrapped{},editorClient{};GetWindowRect(tipWindow(),&wrapped);GetClientRect(document->hwnd,&editorClient);
+    require(wrapped.right-wrapped.left<=editorClient.right && wrapped.bottom-wrapped.top>100);
     document->Send(SCI_CALLTIPCANCEL);
     dwell.position=signaturePosition;
     frame.plugins.ScintillaNotification(dwell);

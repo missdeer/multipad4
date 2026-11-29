@@ -357,6 +357,17 @@ public:
 };
 
 // Manage the lifetime of a memory HBITMAP and its HDC so there are no leaks.
+// Windows 11 rounds the compositor frame; older Windows keeps the native frame.
+inline void RoundPopupWindow(HWND window) noexcept {
+	static const HMODULE dwm = ::LoadLibraryExW(L"dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+	using SetAttribute = HRESULT(WINAPI *)(HWND, DWORD, LPCVOID, DWORD);
+	static const auto setAttribute = dwm ? reinterpret_cast<SetAttribute>(::GetProcAddress(dwm, "DwmSetWindowAttribute")) : nullptr;
+	if (setAttribute) {
+		const DWORD round = 2; // DWMWCP_ROUND
+		setAttribute(window, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
+	}
+}
+
 class GDIBitMap {
 	HDC hdc{};
 	HBITMAP hbm{};

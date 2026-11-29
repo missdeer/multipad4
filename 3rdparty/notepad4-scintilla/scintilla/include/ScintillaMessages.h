@@ -336,6 +336,7 @@ enum class Message {
 	SetSearchFlags = 2198,
 	GetSearchFlags = 2199,
 	CallTipShow = 2200,
+	CallTipShowRich = 2900,
 	CallTipCancel = 2201,
 	CallTipActive = 2202,
 	CallTipPosStart = 2203,

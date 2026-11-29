@@ -56,6 +56,16 @@ public:
 	int verticalOffset; // pixel offset up or down of the calltip with respect to the line
 	int innerMarginX;
 	int innerMarginY;
+	bool richText = false;
+	bool richColours = true;
+	std::shared_ptr<Font> boldFont;
+	std::shared_ptr<Font> boldBase;
+	int wrapWidth = 720;
+	struct RichLine {
+		size_t start, length;
+		bool code, rule;
+	};
+	std::vector<RichLine> richLines;
 
 	CallTip() noexcept;
 	// Deleted so CallTip objects can not be copied.

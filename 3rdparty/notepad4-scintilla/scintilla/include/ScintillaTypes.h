@@ -267,6 +267,7 @@ enum class AutoCompleteOption {
 	Normal = 0,
 	FixedSize = 1,
 	SelectFirstItem = 2,
+	RichText = 4,
 };
 
 enum class IndentView {

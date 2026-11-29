@@ -47,6 +47,7 @@
 #include "WinTypes.h"
 #include "PlatWin.h"
 #include "SurfaceD2D.h"
+#include "PopupText.h"
 
 using namespace Scintilla;
 using namespace Scintilla::Internal;
@@ -143,6 +144,7 @@ class ListBoxX final : public ListBox {
 	ColourRGBA colorBackground;
 	ColourRGBA colorHighlightText;
 	ColourRGBA colorHighlightBack;
+	bool richText = false;
 	Window *parent = nullptr;
 	int ctrlID = 0;
 	UINT dpi = USER_DEFAULT_SCREEN_DPI;
@@ -233,6 +235,7 @@ void ListBoxX::Create(Window &parent_, int ctrlID_, Point location_, int lineHei
 	technology = technology_;
 	HWND hwndParent = HwndFromWindow(*parent);
 	HINSTANCE hinstanceParent = GetWindowInstance(hwndParent);
+	dpi = GetWindowDPI(hwndParent);
 	// Window created as popup so not clipped within parent client area
 	constexpr int startPosition = 100;	// Arbitrary as will be moved immediately
 	wid = ::CreateWindowEx(
@@ -242,8 +245,8 @@ void ListBoxX::Create(Window &parent_, int ctrlID_, Point location_, int lineHei
 		{},
 		hinstanceParent,
 		this);
+	if (richText) RoundPopupWindow(GetHWND());
 
-	dpi = GetWindowDPI(hwndParent);
 	POINT locationw = POINTFromPointEx(location);
 	::MapWindowPoints(hwndParent, {}, &locationw, 1);
 	location = PointFromPOINTEx(locationw);
@@ -320,7 +323,7 @@ PRectangle ListBoxX::GetDesiredRect() {
 	width = std::max(width, textSize);
 	width = std::max<int>(width, (maxItemCharacters + 1) * aveCharWidth);
 
-	rcDesired.right = rcDesired.left + TextOffset() + width + (TextInset.x * 2);
+	rcDesired.right = rcDesired.left + TextOffset() + width + (TextInset.x * 2) + (richText ? MulDiv(12, dpi, 96) : 0);
 	if (Length() > rows) {
 		rcDesired.right += SystemMetricsForDpi(SM_CXVSCROLL, dpi);
 	}
@@ -422,6 +425,10 @@ void ListBoxX::Draw(const DRAWITEMSTRUCT *pDrawItem) {
 		graphics.pixmapLine->FillRectangle(rcImage, colorBackground);
 		colourBack = colorHighlightBack;
 		graphics.pixmapLine->FillRectangle(rcBox, colourBack);
+		if (richText) {
+			graphics.pixmapLine->FillRectangle(rcItem, colorBackground);
+			graphics.pixmapLine->AlphaRectangle(rcItem.Inset(2), 4, FillStroke(colourBack));
+		}
 		colourFore = colorHighlightText;
 	} else {
 		colourBack = colorBackground;
@@ -434,9 +441,23 @@ void ListBoxX::Draw(const DRAWITEMSTRUCT *pDrawItem) {
 	const char *text = item.text;
 	const unsigned int len = item.len;
 
-	const PRectangle rcText = rcBox.Inset(Point(TextInset.x, TextInset.y));
+	const PRectangle rcText = rcBox.Inset(Point(TextInset.x + (richText ? MulDiv(6, dpi, 96) : 0), TextInset.y + (richText ? MulDiv(3, dpi, 96) : 0)));
 
-	graphics.pixmapLine->DrawTextClipped(rcText, fontWin.get(), rcText.top + yAscent, std::string_view(text, len), colourFore, colourBack);
+	if (richText) {
+		PRectangle run = rcText;
+		graphics.pixmapLine->SetClip(rcText);
+		auto remaining = std::string_view(text, len);
+		while (!remaining.empty() && run.left < rcText.right) {
+			const auto token = PopupText::Next(remaining);
+			const auto part = remaining.substr(0, token.length);
+			const auto width = graphics.pixmapLine->WidthText(fontWin.get(), part);
+			run.right = std::min(rcText.right, run.left + width);
+			graphics.pixmapLine->DrawTextTransparent(run, fontWin.get(), rcText.top + yAscent, part, PopupText::Ink(token.kind, colourFore, colourBack));
+			run.left += width;
+			remaining.remove_prefix(token.length);
+		}
+		graphics.pixmapLine->PopClip();
+	} else graphics.pixmapLine->DrawTextClipped(rcText, fontWin.get(), rcText.top + yAscent, std::string_view(text, len), colourFore, colourBack);
 
 	// Draw the image, if any
 	const RGBAImage *pimage = images.Get(pixId);
@@ -533,6 +554,13 @@ void ListBoxX::SetOptions(const ListOptions &options_) noexcept {
 	colorBackground = ColourElement(options_.back, COLOR_WINDOW);
 	colorHighlightText = ColourElement(options_.foreSelected, COLOR_HIGHLIGHTTEXT);
 	colorHighlightBack = ColourElement(options_.backSelected, COLOR_HIGHLIGHT);
+	richText = FlagSet(options_.options, AutoCompleteOption::RichText);
+	HIGHCONTRAST highContrast{sizeof(highContrast)};
+	if (SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(highContrast), &highContrast, 0) && (highContrast.dwFlags & HCF_HIGHCONTRASTON)) richText = false;
+	if (richText) {
+		colorHighlightBack = colorText.MixedWith(colorBackground).MixedWith(colorBackground).MixedWith(colorBackground);
+		colorHighlightText = colorText;
+	}
 	frameStyle = FlagSet(options_.options, AutoCompleteOption::FixedSize) ? WS_BORDER : WS_THICKFRAME;
 }
 
@@ -546,7 +574,7 @@ void ListBoxX::AdjustWindowRect(PRectangle *rc) const noexcept {
 }
 
 int ListBoxX::ItemHeight() const noexcept {
-	const int itemHeight = lineHeight + (TextInset.y * 2);
+	const int itemHeight = lineHeight + (TextInset.y * 2) + (richText ? MulDiv(6, dpi, 96) : 0);
 	const int pixHeight = images.GetHeight() + (ImageInset.y * 2);
 	return std::max(itemHeight, pixHeight);
 }
@@ -1039,7 +1067,7 @@ bool ListBoxX_Register() noexcept {
 	// We need CS_HREDRAW and CS_VREDRAW because of the ellipsis that might be drawn for
 	// truncated items in the list and the appearance/disappearance of the vertical scroll bar.
 	// The list repaint is double-buffered to avoid the flicker this would otherwise cause.
-	wndclassc.style = CS_GLOBALCLASS | CS_HREDRAW | CS_VREDRAW;
+	wndclassc.style = CS_GLOBALCLASS | CS_HREDRAW | CS_VREDRAW | CS_DROPSHADOW;
 	wndclassc.cbWndExtra = sizeof(LONG_PTR);
 	wndclassc.hInstance = hinstPlatformRes;
 	wndclassc.lpfnWndProc = ListBoxX::StaticWndProc;

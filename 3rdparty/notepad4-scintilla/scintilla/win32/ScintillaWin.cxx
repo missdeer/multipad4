@@ -3516,6 +3516,11 @@ void ScintillaWin::Paste(bool asBinary) {
 }
 
 void ScintillaWin::CreateCallTipWindow(PRectangle) noexcept {
+	if (ct.richText) {
+		HIGHCONTRAST highContrast{sizeof(highContrast)};
+		ct.richColours = !(::SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(highContrast), &highContrast, 0) && (highContrast.dwFlags & HCF_HIGHCONTRASTON));
+		if (!ct.richColours) ct.SetForeBack(ColourFromSys(COLOR_WINDOWTEXT), ColourFromSys(COLOR_WINDOW));
+	}
 	if (!ct.wCallTip.Created()) {
 		HWND wnd = ::CreateWindow(callClassName, callClassName,
 			WS_POPUP, 100, 100, 150, 20,
@@ -3524,6 +3529,7 @@ void ScintillaWin::CreateCallTipWindow(PRectangle) noexcept {
 			this);
 		ct.wCallTip = wnd;
 		ct.wDraw = wnd;
+		if (ct.richText) RoundPopupWindow(wnd);
 	}
 }
 
@@ -4458,7 +4464,7 @@ void ScintillaWin::PrepareOnce() noexcept
 	// Register the CallTip class
 	WNDCLASSEX wndclassc {};
 	wndclassc.cbSize = sizeof(wndclassc);
-	wndclassc.style = CS_GLOBALCLASS | CS_HREDRAW | CS_VREDRAW;
+	wndclassc.style = CS_GLOBALCLASS | CS_HREDRAW | CS_VREDRAW | CS_DROPSHADOW;
 	wndclassc.cbWndExtra = sizeof(LONG_PTR);
 	wndclassc.hInstance = hInstance;
 	wndclassc.lpfnWndProc = ScintillaWin::CTWndProc;

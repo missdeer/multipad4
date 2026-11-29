@@ -1158,6 +1158,7 @@ val SC_AUTOCOMPLETE_NORMAL=0
 val SC_AUTOCOMPLETE_FIXED_SIZE=1
 # Always select the first item in the autocompletion list:
 val SC_AUTOCOMPLETE_SELECT_FIRST_ITEM=2
+val SC_AUTOCOMPLETE_RICH_TEXT=4
 
 # Set autocompletion options.
 set void AutoCSetOptions=2638(AutoCompleteOption options,)
@@ -1609,6 +1610,9 @@ get FindOption GetSearchFlags=2199(,)
 
 # Show a call tip containing a definition near position pos.
 fun void CallTipShow=2200(position pos, string definition)
+
+# Display a calltip with fenced code, inline code, bold text, rules and wrapping.
+fun void CallTipShowRich=2900(position pos, string definition)
 
 # Remove the call tip from the screen.
 fun void CallTipCancel=2201(,)

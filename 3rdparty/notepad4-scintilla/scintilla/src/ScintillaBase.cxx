@@ -531,6 +531,7 @@ int ScintillaBase::AutoCompleteGetCurrentText(char *buffer) const {
 
 void ScintillaBase::CallTipShow(Point pt, NotificationPosition notifyPos, const char *defn) {
 	ac.Cancel();
+	const AutoSurface surfaceMeasure(this);
 	// If container knows about StyleCallTip then use it in place of the
 	// StyleDefault for the face name, size and character set. Also use it
 	// for the foreground and background colour.
@@ -538,6 +539,16 @@ void ScintillaBase::CallTipShow(Point pt, NotificationPosition notifyPos, const 
 	const Style &style = vs.styles[ctStyle];
 	if (ct.UseStyleCallTip()) {
 		ct.SetForeBack(style.fore, style.back);
+	}
+	if (ct.richText) {
+		const auto &base = vs.styles[StyleDefault];
+		ct.SetForeBack(base.fore, base.back.MixedWith(base.fore).MixedWith(base.back).MixedWith(base.back).MixedWith(base.back));
+		if (ct.boldBase != style.font) {
+			const auto deviceHeight = surfaceMeasure->DeviceHeightFont(style.sizeZoomed);
+			ct.boldFont = Font::Allocate(FontParameters(style.fontName, static_cast<XYPOSITION>(deviceHeight) / FontSizeMultiplier,
+				FontWeight::Bold, style.stretch, style.italic, style.extraFontFlag, technology, style.characterSet));
+			ct.boldBase = style.font;
+		}
 	}
 	ct.innerMarginX = 0;
 	ct.innerMarginY = 0;
@@ -551,7 +562,6 @@ void ScintillaBase::CallTipShow(Point pt, NotificationPosition notifyPos, const 
 	if (wMargin.Created()) {
 		pt = pt + GetVisibleOriginInMain();
 	}
-	const AutoSurface surfaceMeasure(this);
 	PRectangle rc = ct.CallTipStart(sel.MainCaret(), pt,
 		vs.lineHeight,
 		defn,
@@ -1067,11 +1077,15 @@ sptr_t ScintillaBase::WndProc(Message iMessage, uptr_t wParam, sptr_t lParam) {
 		return ac.GetTypesep();
 
 	case Message::CallTipShow:
+	case Message::CallTipShowRich:
+		ct.richText = iMessage == Message::CallTipShowRich;
+		ct.wrapWidth = std::max(120, static_cast<int>(GetClientRectangle().Width()) - 40);
 		CallTipShow(LocationFromPosition(wParam), NotificationPosition::Default,
 			ConstCharPtrFromSPtr(lParam));
 		break;
 
 	case Message::ShowNotification:
+		ct.richText = false;
 		CallTipShow(LocationFromPosition(wParam >> 2), static_cast<NotificationPosition>(wParam & 3),
 			ConstCharPtrFromSPtr(lParam));
 		break;
