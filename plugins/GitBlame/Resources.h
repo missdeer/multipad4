@@ -11,3 +11,4 @@
 #define IDS_WEEKS 109
 #define IDS_YEARS 110
 #define IDS_NOW 111
+#define IDS_OPEN 112

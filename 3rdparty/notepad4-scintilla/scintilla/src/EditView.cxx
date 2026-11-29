@@ -1471,7 +1471,7 @@ void EditView::DrawEOLAnnotationText(Surface *surface, const EditModel &model, c
 
 	// For single phase drawing, draw the text then any box over it
 	if (FlagSet(phase, DrawPhase::text)) {
-		if (phasesDraw == PhasesDraw::One) {
+		if (phasesDraw == PhasesDraw::One && vsDraw.eolAnnotationVisible != EOLAnnotationVisible::Standard) {
 			surface->DrawTextNoClipUTF8(rcText, fontText,
 			rcText.top + vsDraw.maxAscent, eolAnnotationText,
 			textFore, textBack);
@@ -1484,18 +1484,7 @@ void EditView::DrawEOLAnnotationText(Surface *surface, const EditModel &model, c
 
 		switch (vsDraw.eolAnnotationVisible) {
 		case EOLAnnotationVisible::Standard:
-			if (phasesDraw != PhasesDraw::One) {
-				PRectangle rcBackground = rcBox;
-				// The base-layer caret frame was already drawn in the background phase.
-				if (vsDraw.IsLineFrameOpaque(model.caret.active, ll->containsCaret)) {
-					const int frameWidth = vsDraw.GetFrameWidth();
-					if (subLine == 0 || vsDraw.caretLine.subLine) {
-						rcBackground.top += frameWidth;
-					}
-					rcBackground.bottom -= frameWidth;
-				}
-				surface->FillRectangle(rcBackground, textBack);
-			}
+			// Its background is already filled before the under-text caret frame.
 			break;
 
 		case EOLAnnotationVisible::Boxed:
@@ -1520,9 +1509,9 @@ void EditView::DrawEOLAnnotationText(Surface *surface, const EditModel &model, c
 		}
 	}
 
-	// For multi-phase drawing draw the text last as transparent over any box
+	// Draw transparent text last to preserve under-text highlights and any box.
 	if (FlagSet(phase, DrawPhase::text)) {
-		if (phasesDraw != PhasesDraw::One) {
+		if (phasesDraw != PhasesDraw::One || vsDraw.eolAnnotationVisible == EOLAnnotationVisible::Standard) {
 			surface->DrawTextTransparentUTF8(rcText, fontText,
 				rcText.top + vsDraw.maxAscent, eolAnnotationText,
 				textFore);
@@ -2614,6 +2603,11 @@ void EditView::DrawLine(Surface *surface, const EditModel &model, const ViewStyl
 	}
 	const int xStart = xOrigin + ((subLine > 0) ? static_cast<int>(ll->wrapIndent) : 0);
 
+	const bool standardEOLAnnotation = vsDraw.eolAnnotationVisible == EOLAnnotationVisible::Standard;
+	if (phasesDraw == PhasesDraw::One && standardEOLAnnotation && FlagSet(phase, DrawPhase::back)) {
+		DrawEOLAnnotationText(surface, model, vsDraw, ll, line, xStart, rcLine, subLine, subLineStart, DrawPhase::back);
+	}
+
 	if (phasesDraw != PhasesDraw::One) {
 		if (FlagSet(phase, DrawPhase::back)) {
 			DrawBackground(surface, model, vsDraw, ll,
@@ -2657,7 +2651,9 @@ void EditView::DrawLine(Surface *surface, const EditModel &model, const ViewStyl
 	}
 
 	DrawFoldDisplayText(surface, model, vsDraw, ll, line, xStart, rcLine, subLine, subLineStart, phase);
-	DrawEOLAnnotationText(surface, model, vsDraw, ll, line, xStart, rcLine, subLine, subLineStart, phase);
+	const DrawPhase annotationPhase = standardEOLAnnotation ?
+		static_cast<DrawPhase>(static_cast<int>(phase) & ~static_cast<int>(DrawPhase::back)) : phase;
+	DrawEOLAnnotationText(surface, model, vsDraw, ll, line, xStart, rcLine, subLine, subLineStart, annotationPhase);
 
 	if (phasesDraw == PhasesDraw::One) {
 		DrawEOL(surface, model, vsDraw, ll,

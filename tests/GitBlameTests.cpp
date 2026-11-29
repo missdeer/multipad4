@@ -33,6 +33,13 @@ int main() {
         require(loaded.lines.size() == 2 && loaded.commits.size() == 1);
         const auto committed = loaded.lines[0];
         require(loaded.commits.at(committed).author == files::ToUtf8(L"Blame 测试"));
+        const auto details = blame::LoadDetails(directory, committed, generation, 0);
+        require(details.date.find('+') != std::string::npos || details.date.find('-') != std::string::npos);
+        require(details.message == "Subject\n\nFull commit body.");
+        require(details.stats.find("2\t0\t" + files::ToUtf8(path.filename().wstring())) != std::string::npos);
+        rejected = false;
+        try { blame::LoadDetails(directory, "--help", generation, 0); } catch (...) { rejected = true; }
+        require(rejected);
         require(git({L"show", L"-s", L"--format=%B", std::wstring(committed.begin(), committed.end())}).find("Full commit body.") != std::string::npos);
         loaded = blame::Load(path, {"new\nfirst\nchanged\n"}, generation, 0);
         require(loaded.lines.size() == 3 && loaded.lines[1] == committed);

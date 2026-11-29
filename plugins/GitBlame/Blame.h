@@ -17,6 +17,11 @@ struct Data {
     std::vector<std::string> lines;
 };
 Data Parse(std::string_view text);
+struct Details {
+    std::string date, message, stats;
+};
+Details LoadDetails(const std::filesystem::path& directory, const std::string& hash,
+    const std::atomic<unsigned>& generation, unsigned expected);
 bool IsHash(std::string_view hash);
 // No shell, bounded output and runtime; cancellation also terminates Git.
 std::string Git(const std::filesystem::path& directory, const std::vector<std::wstring>& arguments,
