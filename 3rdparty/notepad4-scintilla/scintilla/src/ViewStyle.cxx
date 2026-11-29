@@ -498,15 +498,14 @@ void ViewStyle::ReleaseAllExtendedStyles() noexcept {
 	nextExtendedStyle = startExtendedStyles;
 }
 
-int ViewStyle::AllocateExtendedStyles(int numberStyles) noexcept {
+int ViewStyle::AllocateExtendedStyles(int numberStyles) {
 	const int startRange = nextExtendedStyle;
 	nextExtendedStyle += numberStyles;
 	EnsureStyle(nextExtendedStyle);
 	return startRange;
 }
 
-void ViewStyle::EnsureStyle([[maybe_unused]] size_t index) const noexcept {
-#if 0 // we don't use extended style
+void ViewStyle::EnsureStyle(size_t index) {
 	const size_t i = styles.size();
 	if (index >= i) {
 		fontsValid = false;
@@ -517,7 +516,6 @@ void ViewStyle::EnsureStyle([[maybe_unused]] size_t index) const noexcept {
 			*it = source;
 		}
 	}
-#endif
 }
 
 void ViewStyle::ResetDefaultStyle() {

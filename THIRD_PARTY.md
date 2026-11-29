@@ -201,3 +201,11 @@ Reference author: Mark Nauwelaerts, copyright 2019, MIT license.
 See `plugins/LSPClient/Kate.License.txt` and `docs/LSP_CLIENT.md` for the native
 implementation scope and differences. Uses the existing bundled nlohmann JSON;
 no additional runtime library is introduced.
+
+## Kate Git Blame reference
+
+`plugins/GitBlame` is a native Win32 implementation informed by Kate's
+`addons/git-blame`, copyright 2021/2025 Kåre Särs <kare.sars@iki.fi>,
+LGPL-2.0-or-later. No Qt/KDE runtime or source files are bundled.
+The reference license is preserved as `plugins/GitBlame/Kate.License.txt`.
+See `docs/GIT_BLAME.md` for behavior and limits. Git is an external prerequisite.

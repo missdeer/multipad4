@@ -1,0 +1,59 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include "Resources.h"
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+ IDS_TOGGLE "Show Inline Git Blame"
+ IDS_DETAILS "Show Commit Details"
+ IDS_REFRESH "Refresh Git Blame"
+ IDS_UNCOMMITTED "Not Committed Yet"
+ IDS_COPY "Copy Hash"
+ IDS_UNAVAILABLE "Git blame unavailable"
+ IDS_MINUTES "%lld minutes ago"
+ IDS_HOURS "%lld hours ago"
+ IDS_DAYS "%lld days ago"
+ IDS_WEEKS "%lld weeks ago"
+ IDS_YEARS "%lld years ago"
+ IDS_NOW "just now"
+END
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+ IDS_TOGGLE "显示行尾 Git Blame"
+ IDS_DETAILS "显示提交详情"
+ IDS_REFRESH "刷新 Git Blame"
+ IDS_UNCOMMITTED "尚未提交"
+ IDS_COPY "复制哈希"
+ IDS_UNAVAILABLE "Git blame 不可用"
+ IDS_MINUTES "%lld 分钟前"
+ IDS_HOURS "%lld 小时前"
+ IDS_DAYS "%lld 天前"
+ IDS_WEEKS "%lld 周前"
+ IDS_YEARS "%lld 年前"
+ IDS_NOW "刚刚"
+END
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "PluginName", "GitBlame"
+            VALUE "FileDescription", "MultiPad4 Git Blame"
+            VALUE "Comments", "Current-line Git blame and commit details."
+            VALUE "Author", "MultiPad4 contributors"
+            VALUE "FileVersion", "0.1.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
