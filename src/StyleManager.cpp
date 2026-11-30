@@ -1105,8 +1105,8 @@ void ConfigureDocumentStyle(EditorDocument& d) {
     GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH);
     auto fontLocale = files::ToUtf8(locale);
     d.Send(SCI_SETFONTLOCALE, 0, reinterpret_cast<LPARAM>(fontLocale.c_str()));
-    d.Send(SCI_STYLESETFORE, STYLE_DEFAULT, d.style.paletteDark ? RGB(220, 220, 220) : RGB(32, 36, 42));
-    d.Send(SCI_STYLESETBACK, STYLE_DEFAULT, d.style.paletteDark ? RGB(30, 30, 30) : RGB(255, 255, 255));
+    d.Send(SCI_STYLESETFORE, STYLE_DEFAULT, d.style.paletteDark ? RGB(220, 220, 220) : GetSysColor(COLOR_WINDOWTEXT));
+    d.Send(SCI_STYLESETBACK, STYLE_DEFAULT, d.style.paletteDark ? RGB(30, 30, 30) : GetSysColor(COLOR_WINDOW));
     unsigned rootIndex = d.style.fontKind < 0 ? (lexer.bUseDefaultCodeStyle ? 0 : 1) : d.style.fontKind;
     const auto& global = *lexerCatalog[0];
     ApplyStyle(d, STYLE_DEFAULT, ThemeStyleValue(*DefaultTheme(d.style.paletteDark), "editor.default"));
@@ -1135,7 +1135,7 @@ void ConfigureDocumentStyle(EditorDocument& d) {
         d.Send(SCI_STYLESETSIZE, STYLE_DEFAULT, codeFont ? d.style.codeFontSize : d.style.textFontSize);
     }
     d.Send(SCI_STYLECLEARALL);
-    for (unsigned index : {2u, 5u, 6u, 16u, 19u})
+    for (unsigned index : {2u, 5u, 6u, 16u, 19u, 20u})
         ApplyStyle(d, lexerCatalog[0]->Styles[index].iStyle, Value(d, *lexerCatalog[0], index));
     auto applyAll = [&](const LanguageDefinition& styles, unsigned offset, unsigned limit = 0) {
         for (unsigned i = 1; i < styles.iStyleCount; ++i) {
@@ -1195,34 +1195,52 @@ void ConfigureDocumentStyle(EditorDocument& d) {
         }
         return static_cast<unsigned>(wcstoul(first, nullptr, 10));
     };
-    auto element = [&](int elementId, unsigned index, const wchar_t* key, unsigned fallback) {
-        unsigned color = property(index, key, fallback);
-        unsigned alpha = std::min(property(index, L"alpha:", 255), 255u);
-        d.Send(SCI_SETELEMENTCOLOUR, elementId, (color & 0xFFFFFF) | (alpha << 24));
-    };
-    element(SC_ELEMENT_WHITE_SPACE, 8, L"fore:", RGB(255, 64, 0));
+    for (auto item : {std::pair{SC_ELEMENT_WHITE_SPACE, L"fore:"}, std::pair{SC_ELEMENT_WHITE_SPACE_BACK, L"back:"}}) {
+        auto color = property(8, item.second, 0x1000000);
+        if (color == 0x1000000) d.Send(SCI_RESETELEMENTCOLOUR, item.first);
+        else d.Send(SCI_SETELEMENTCOLOUR, item.first, color |
+                    (std::min(item.first == SC_ELEMENT_WHITE_SPACE_BACK ? 255u : property(8, L"alpha:", 255), 255u) << 24));
+    }
     d.Send(SCI_SETSELECTIONLAYER, SC_LAYER_OVER_TEXT);
-    element(SC_ELEMENT_SELECTION_BACK, 7, L"back:", GetSysColor(COLOR_HIGHLIGHT));
-    element(SC_ELEMENT_SELECTION_ADDITIONAL_BACK, 7, L"fore:", GetSysColor(COLOR_HIGHLIGHT));
-    auto caret = property(10, L"fore:", d.style.paletteDark ? RGB(220, 220, 220) : RGB(0, 0, 0));
+    auto selectionColor = property(7, L"back:", GetSysColor(COLOR_HIGHLIGHT));
+    auto selectionAlpha = std::min(property(7, L"alpha:", 95), 255u);
+    d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_LIST_SELECTED_BACK, selectionColor);
+    d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_BACK, selectionColor | (selectionAlpha << 24));
+    auto additionalColor = property(7, L"fore:", selectionColor) |
+                           (std::min(property(7, L"outline:", selectionAlpha), 255u) << 24);
+    for (int target : {SC_ELEMENT_SELECTION_ADDITIONAL_BACK, SC_ELEMENT_SELECTION_SECONDARY_BACK, SC_ELEMENT_SELECTION_INACTIVE_BACK})
+        d.Send(SCI_SETELEMENTCOLOUR, target, additionalColor);
+    d.Send(SCI_SETSELEOLFILLED, Value(d, *lexerCatalog[0], 7).find(L"eolfilled") != std::wstring::npos);
+    d.Send(SCI_SETEOLSELECTEDWIDTH, property(7, L"size:", 100));
+    auto caret = property(10, L"fore:", GetSysColor(COLOR_WINDOWTEXT));
     auto background = static_cast<COLORREF>(d.Send(SCI_STYLEGETBACK, STYLE_DEFAULT));
     if (!simd::VerifyContrast(caret, background))
         caret = static_cast<COLORREF>(d.Send(SCI_STYLEGETFORE, STYLE_DEFAULT));
     d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET, caret | 0xff000000U);
+    auto additionalCaret = property(10, L"back:", caret);
+    if (!simd::VerifyContrast(additionalCaret, background)) additionalCaret = caret;
+    d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET_ADDITIONAL, additionalCaret | 0xff000000U);
+    d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_LIST, d.Send(SCI_STYLEGETFORE, STYLE_DEFAULT));
+    d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_LIST_BACK, background);
+    for (int indicator = INDICATOR_IME; indicator <= INDICATOR_IME_MAX; ++indicator)
+        d.Send(SCI_INDICSETFORE, indicator, property(11, L"fore:", RGB(0x10, 0x80, 0x10)));
     d.Send(SCI_SETWHITESPACESIZE, std::clamp(property(8, L"size:", 2), 1u, 16u));
-    d.Send(SCI_SETEDGECOLOUR, property(12, L"fore:", RGB(255, 192, 0)));
+    d.Send(SCI_SETEDGECOLOUR, property(12, d.Send(SCI_GETEDGEMODE) == EDGE_LINE ? L"fore:" : L"back:", GetSysColor(COLOR_3DLIGHT)));
     auto spacing = std::clamp(property(13, L"size:", 2), 0u, 32u);
     d.Send(SCI_SETEXTRAASCENT, spacing / 2);
     d.Send(SCI_SETEXTRADESCENT, spacing - spacing / 2);
     for (auto indicator : {std::pair{9, 3u}, std::pair{10, 4u}, std::pair{8, 17u}}) {
         d.Send(SCI_INDICSETSTYLE, indicator.first, INDIC_ROUNDBOX);
-        d.Send(SCI_INDICSETFORE, indicator.first, property(indicator.second, L"fore:", RGB(0, 150, 100)));
-        d.Send(SCI_INDICSETALPHA, indicator.first, property(indicator.second, L"alpha:", 50));
-        d.Send(SCI_INDICSETOUTLINEALPHA, indicator.first, property(indicator.second, L"outline:", 150));
+        d.Send(SCI_INDICSETFORE, indicator.first,
+               property(indicator.second, L"fore:", indicator.first == 8 ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0, 0, 0)));
+        d.Send(SCI_INDICSETALPHA, indicator.first, property(indicator.second, L"alpha:", indicator.first == 8 ? 25 : 30));
+        d.Send(SCI_INDICSETOUTLINEALPHA, indicator.first, property(indicator.second, L"outline:", 50));
     }
     d.Send(SCI_BRACEHIGHLIGHTINDICATOR, TRUE, 9);
     d.Send(SCI_BRACEBADLIGHTINDICATOR, TRUE, 10);
-    unsigned bookmark = property(18, L"back:", RGB(0, 255, 0)) | (std::min(property(18, L"alpha:", 255), 255u) << 24);
+    auto bookmark = property(18, L"fore:", RGB(0x40, 0x80, 0x40)) | 0xff000000u;
+    d.Send(SCI_MARKERDEFINE, 0, SC_MARK_VERTICALBOOKMARK);
+    d.Send(SCI_MARKERSETFORETRANSLUCENT, 0, bookmark);
     d.Send(SCI_MARKERSETBACKTRANSLUCENT, 0, bookmark);
     d.Send(SCI_SETMARGINSENSITIVEN, 1, TRUE);
     d.Send(SCI_SETMARGINWIDTHN, 2, (d.style.folding && !d.LargeFile()) ? MulDiv(16, GetDpiForWindow(d.hwnd), 96) : 0);

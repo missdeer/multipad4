@@ -5316,55 +5316,61 @@
           ]
         },
         {
-          "line": 1349,
+          "line": 1213,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1469,
+          "line": 1367,
+          "symbols": [
+            "lexerCatalog"
+          ]
+        },
+        {
+          "line": 1487,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 1477,
+          "line": 1495,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 1510,
+          "line": 1528,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1934,
+          "line": 1952,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 1942,
+          "line": 1960,
           "symbols": [
             "GetCompletionCache"
           ]
         },
         {
-          "line": 2107,
+          "line": 2125,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 2111,
+          "line": 2129,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 2153,
+          "line": 2171,
           "symbols": [
             "GetDocumentLexer"
           ]
@@ -5485,7 +5491,7 @@
   "applicationBindings": [
     {
       "path": "src/StyleManager.cpp",
-      "sha256": "d1388cce776a6d7831fccd8cc685fc2c89bff3d6c38262270b61a6e318767c70",
+      "sha256": "97baec78fddeb2fde27aa0bb3c44d6f8176ff60791c0c6772ced354174ae046c",
       "rules": [
         {
           "line": 168,
@@ -5588,27 +5594,27 @@
           "text": "                        previousDialect != effective ||"
         },
         {
-          "line": 1474,
+          "line": 1492,
           "text": "    int scheme = SchemeForCommand(id);"
         },
         {
-          "line": 1476,
+          "line": 1494,
           "text": "        UINT selected = d ? static_cast<UINT>(d->style.dialect ? d->style.dialect : d->style.resolvedDialect) : 0;"
         },
         {
-          "line": 1552,
+          "line": 1570,
           "text": "    if (int scheme = SchemeForCommand(id)) {"
         },
         {
-          "line": 2017,
+          "line": 2035,
           "text": "void LoadStylePreferences(const std::filesystem::path& path) {"
         },
         {
-          "line": 2088,
+          "line": 2106,
           "text": "void SaveStylePreferences(const std::filesystem::path& path) {"
         },
         {
-          "line": 2153,
+          "line": 2171,
           "text": "               GetDocumentLexer(d) == d.style.completionLexer && d.style.resolvedDialect == d.style.completionDialect &&"
         }
       ]
