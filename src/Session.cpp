@@ -7,6 +7,7 @@
 #include "MainFrame.h"
 #include "FrameCommands.h"
 #include "ThemeDialog.h"
+#include "StyleManager.h"
 #include <algorithm>
 #include <stdexcept>
 #include <sstream>
@@ -394,7 +395,7 @@ void RestoreRelaunchSession(MainFrame& frame, const std::filesystem::path& path)
         if (eol >= SC_EOL_CRLF && eol <= SC_EOL_LF) d->Send(SCI_SETEOLMODE, eol);
         d->edgeMode = read(L"EdgeMode", EDGE_LINE) == EDGE_BACKGROUND ? EDGE_BACKGROUND : EDGE_LINE;
         d->Send(SCI_SETEDGECOLUMN, std::clamp(read(L"EdgeColumn", 80), 0LL, 1000000LL));
-        d->Send(SCI_SETEDGEMODE, read(L"EdgeVisible", 0) ? d->edgeMode : EDGE_NONE);
+        SetDocumentEdgeMode(*d, read(L"EdgeVisible", 0) ? d->edgeMode : EDGE_NONE);
         d->runtime.monitorMode = static_cast<int>(std::clamp(read(L"MonitorMode", d->runtime.monitorMode), 0LL, 2LL));
         d->runtime.monitorLog = read(L"MonitorLog", 0) != 0;
         d->runtime.lineSelectionMode = static_cast<int>(std::clamp(read(L"LineSelectionMode", 1), 0LL, 2LL));

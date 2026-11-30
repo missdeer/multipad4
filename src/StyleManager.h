@@ -15,6 +15,7 @@ void ApplyDocumentWrapSettings(EditorDocument& document);
 void SetDefaultTabsAsSpaces(bool spaces);
 void DetectDocumentIndentation(EditorDocument& document);
 void ConfigureDocumentStyle(EditorDocument& document);
+void SetDocumentEdgeMode(EditorDocument& document, int mode);
 CommandState StyleCommandState(const EditorDocument* document, UINT id);
 bool ExecuteStyleCommand(HWND owner, EditorDocument& document, UINT id);
 void HandleStyleNotification(EditorDocument& document, const SCNotification& notification);

@@ -957,7 +957,7 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
             other->edgeMode = style.longLineMode;
             other->style.longLineMode = style.longLineMode;
             other->style.longLineEnabled = style.longLineEnabled;
-            other->Send(SCI_SETEDGEMODE, style.longLineEnabled ? style.longLineMode : EDGE_NONE);
+            SetDocumentEdgeMode(*other, style.longLineEnabled ? style.longLineMode : EDGE_NONE);
         }
     }
     if (command == IDM_VIEW_ZOOMIN || command == IDM_VIEW_ZOOMOUT || command == IDM_VIEW_ZOOM_LEVEL ||

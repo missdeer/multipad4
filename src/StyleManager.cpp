@@ -958,6 +958,12 @@ void ForgetDocumentStyle(EditorDocument& d) {
     d.Send(SCI_CALLTIPCANCEL);
 }
 void ApplyStyleTabSettings(EditorDocument&, int, int, int, bool, bool);
+void SetDocumentEdgeMode(EditorDocument& d, int mode) {
+    d.Send(SCI_SETEDGEMODE, mode);
+    const auto value = Value(d, *lexerCatalog[0], 12);
+    const bool line = (mode == EDGE_NONE ? d.edgeMode : mode) == EDGE_LINE;
+    d.Send(SCI_SETEDGECOLOUR, StyleProperty(value, line ? L"fore:" : L"back:", GetSysColor(COLOR_3DLIGHT)));
+}
 void ConfigureDocumentStyle(EditorDocument& d) {
     d.style.fontKind = std::clamp(d.style.fontKind, -1, 1);
     d.style.paletteDark = d.style.dark;
@@ -1061,7 +1067,7 @@ void ConfigureDocumentStyle(EditorDocument& d) {
     if (initializeAppearance) {
         d.edgeMode = std::clamp(d.style.longLineMode, EDGE_LINE, EDGE_BACKGROUND);
         d.Send(SCI_SETEDGECOLUMN, std::clamp(d.style.longLineColumn, 0, 1000000));
-        d.Send(SCI_SETEDGEMODE, d.style.longLineEnabled ? d.edgeMode : EDGE_NONE);
+        SetDocumentEdgeMode(d, d.style.longLineEnabled ? d.edgeMode : EDGE_NONE);
     }
     ApplyDocumentWrapSettings(d);
     if (d.LargeFile()) d.Send(SCI_SETWRAPMODE, SC_WRAP_NONE);
@@ -1225,7 +1231,7 @@ void ConfigureDocumentStyle(EditorDocument& d) {
     for (int indicator = INDICATOR_IME; indicator <= INDICATOR_IME_MAX; ++indicator)
         d.Send(SCI_INDICSETFORE, indicator, property(11, L"fore:", RGB(0x10, 0x80, 0x10)));
     d.Send(SCI_SETWHITESPACESIZE, std::clamp(property(8, L"size:", 2), 1u, 16u));
-    d.Send(SCI_SETEDGECOLOUR, property(12, d.Send(SCI_GETEDGEMODE) == EDGE_LINE ? L"fore:" : L"back:", GetSysColor(COLOR_3DLIGHT)));
+    SetDocumentEdgeMode(d, static_cast<int>(d.Send(SCI_GETEDGEMODE)));
     auto spacing = std::clamp(property(13, L"size:", 2), 0u, 32u);
     d.Send(SCI_SETEXTRAASCENT, spacing / 2);
     d.Send(SCI_SETEXTRADESCENT, spacing - spacing / 2);
@@ -1663,7 +1669,7 @@ bool ExecuteStyleCommand(HWND owner, EditorDocument& d, UINT id) {
         break;
     case IDM_VIEW_LONGLINEMARKER:
         d.style.longLineEnabled = !d.Send(SCI_GETEDGEMODE);
-        d.Send(SCI_SETEDGEMODE, d.style.longLineEnabled ? d.edgeMode : EDGE_NONE);
+        SetDocumentEdgeMode(d, d.style.longLineEnabled ? d.edgeMode : EDGE_NONE);
         break;
     case IDM_VIEW_WORDWRAP:
         d.Send(SCI_SETWRAPMODE, d.Send(SCI_GETWRAPMODE) ? SC_WRAP_NONE : d.style.wrapMode);

@@ -1,6 +1,7 @@
 // MDI adaptations of Goto, Zoom and Long Lines callbacks from the pinned
 // notepad4 Edit.cpp / Dialogs.cpp. Upstream copyright/license: THIRD_PARTY.md.
 #include "EditorDialogs.h"
+#include "StyleManager.h"
 #include "resource.h"
 #include <cerrno>
 namespace {
@@ -130,7 +131,7 @@ INT_PTR CALLBACK EditorProcedure(HWND window, UINT message, WPARAM w, LPARAM l) 
             d.style.longLineColumn = static_cast<int>(value);
             d.style.longLineMode = d.edgeMode;
             d.style.longLineEnabled = true;
-            d.Send(SCI_SETEDGEMODE, d.edgeMode);
+            SetDocumentEdgeMode(d, d.edgeMode);
             break;
         }
         if (LOWORD(w) == IDOK) EndDialog(window, IDOK);

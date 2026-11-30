@@ -54,6 +54,15 @@ inline void RunStyleFeatureTests(EditorDocument& d) {
     require(d.Send(SCI_GETELEMENTCOLOUR,SC_ELEMENT_CARET_ADDITIONAL)==(RGB(255,0,0)|0xff000000u));
     require(d.Send(SCI_INDICGETFORE,INDICATOR_IME)==RGB(0x10,0x80,0x10));
     require(d.Send(SCI_MARKERSYMBOLDEFINED,0)==SC_MARK_VERTICALBOOKMARK);
+    const auto edgeStyle=(static_cast<unsigned>(lexerCatalog[0]->rid)<<8)|12u;
+    d.style.overrides[edgeStyle]=L"fore:#123456; back:#ABCDEF";ConfigureDocumentStyle(d);
+    d.edgeMode=EDGE_LINE;SetDocumentEdgeMode(d,EDGE_NONE);
+    require(d.Send(SCI_GETEDGECOLOUR)==RGB(0x12,0x34,0x56));
+    ExecuteStyleCommand(d.hwnd,d,IDM_VIEW_LONGLINEMARKER);
+    require(d.Send(SCI_GETEDGECOLOUR)==RGB(0x12,0x34,0x56));
+    d.edgeMode=EDGE_BACKGROUND;SetDocumentEdgeMode(d,EDGE_BACKGROUND);
+    require(d.Send(SCI_GETEDGECOLOUR)==RGB(0xAB,0xCD,0xEF));
+    d.style.overrides.erase(edgeStyle);ConfigureDocumentStyle(d);d.edgeMode=EDGE_LINE;SetDocumentEdgeMode(d,EDGE_NONE);
     d.Send(SCI_SETCHANGEHISTORY,0);
     d.Send(SCI_APPENDTEXT,1,reinterpret_cast<LPARAM>(" "));
     require(!StyleCommandState(&d,IDM_VIEW_CHANGE_HISTORY_MARKER).enabled);
