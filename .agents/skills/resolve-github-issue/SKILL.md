@@ -11,6 +11,8 @@ description: 端到端解决 GitHub issue：两个子代理各自实现、编译
 
 ## 范围与授权
 
+- Before implementation, assess whether the issue is valid and reasonable based on the reported behavior, relevant code, and project scope. If the requested change is not justified or more information is needed, explain the evidence and next step instead of implementing it blindly.
+- After processing each issue, use `gh issue comment` to reply to its creator, mentioning their GitHub handle. Summarize the outcome and rationale, link any PR, and report validation results or remaining blockers. Post this reply even when no code change is made.
 - 指定 issue 时只解决指定任务；要求清空队列时，持续领取当前仓库的开放 issue，直到分页复查为零。PR 不算 issue。
 - 用户请求执行本流程时，在指定仓库和任务范围内完成代码修改、提交、推送、PR 创建、必要讨论回复、合并及合并后的远程分支/本地 worktree/本地分支清理，无需逐步重复确认。仅查看或规划的请求不授权这些操作。
 - 不把“清空”理解为直接关闭未解决的 issue，也不顺带合并无关的机器人 PR。
