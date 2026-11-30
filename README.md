@@ -16,10 +16,10 @@ Behavioral parity with notepad4 is still being verified. See [project scope](doc
 
 - **Multiple documents and docking.** Real MDI child windows, tab switching and drag reordering, independent undo stacks, Ctrl+Tab, and cascading/tiling. Tabs have individual close buttons. Right-click a tab to close it, close tabs to one side, close other tabs, or close all tabs. Tabs backed by an existing file also offer Windows Shell commands. Search results and plugin panes can dock, float, or hide. Use **Settings → Document Tab Settings** to choose the tab title font, size, and variable or fixed width. Maximized documents show the file type icon beside the menu bar.
 - **Files and encodings.** Open multiple files, drag and drop, use command-line arguments or single-instance reuse, and use Save, Save As, Save Copy, or Save All. The editor detects and converts UTF-8, UTF-16, and code pages, preserves BOMs and line endings, and supports file variables, backups, history, and favorites. If automatic decoding fails, ISO-8859-1 (Latin-1) lets the editor open the file as text and preserve the original bytes when saved without edits in that encoding. Explicitly selected UTF-8 still requires valid UTF-8. Windows file change notifications can prompt for reload or automatically reload unmodified documents, depending on the monitoring mode.
-- **Editing and languages.** Advanced selection and line operations, conversion, sorting, alignment, and insertion. The editor supports language detection, folding, bookmarks, occurrence highlighting, completion, auto-indent, auto-pairing, and LaTeX input. **View → Change History Marker** shows unsaved edits in blue and saved edits in green. Tracking must start before editing; it is unavailable in on-demand large-file mode.
+- **Editing and languages.** Advanced selection and line operations, conversion, sorting, alignment, and insertion. The editor supports language detection, folding, bookmarks, occurrence highlighting, completion, auto-indent, auto-pairing, and LaTeX input. URLs and common ASCII email addresses are underlined; Ctrl+click opens them with the default application, with HTTPS used for `www.` addresses. Link detection is disabled in on-demand large-file mode and above the upstream 256 MiB highlighting threshold. **View → Change History Marker** shows unsaved edits in blue and saved edits in green. Tracking must start before editing; it is unavailable in on-demand large-file mode.
 - **Find and replace.** A modeless Find/Replace/Find in Files/Mark dialog supports plain text, extended escapes, regular expressions, counting, and search/replace in the current or all open documents. Ctrl+F focuses the Find field. Ctrl+H, Ctrl+Shift+F, and Ctrl+M open the other tabs. F7 shows results with folding, match highlighting, and navigation. The search dialog has English and Simplified Chinese labels. [Search UI](docs/SEARCH_MIGRATION.md)
 - **Directory search and replacement.** Windows thread pools run up to eight search workers with file filters, recursion, hidden-directory options, cancellation, and error counts. Open files are searched using their current buffers, including unsaved edits. Large decoded snapshots and dense match lists spill to temporary files, and the results pane displays matches in pages. Eligible case-sensitive literal searches stream decoded text and avoid retaining snapshots for files without matches. Directory searches use the dialog's filters and traverse independently of `.gitignore`. Replacement handles one file at a time: closed-file matching and saving run in the background with version checks before commit; ordinary open buffers use revision-checked snapshots and apply prepared edits on the UI thread as one undo action. Open mapped documents retain their owner-thread matcher. [File search](docs/FILE_SEARCH.md) · [Streaming search](docs/FILE_STREAM_PERFORMANCE.md) · [Replacement behavior and checks](docs/FILE_REPLACEMENT_PERFORMANCE.md)
-- **Sessions and Windows integration.** Enable **Settings → Restore Previous Session on Startup** to reopen tabs in order after a normal exit, including unsaved drafts and edits. Restored drafts and edits remain marked as modified. The editor offers a configurable toolbar, a 13-part status bar, INI settings, autosave history, run commands, and printing. The Window and Plugins menus and Plugins Admin use localized resources. **Settings → File Associations** registers extensions and embedded file type icons for the current user. Select MultiPad4 as the default handler in Windows Default Apps. [File type icons](res/icons/README.md)
+- **Sessions and Windows integration.** Enable **Settings → Restore Previous Session on Startup** to reopen tabs in order after a normal exit, including unsaved drafts and edits. Restored drafts and edits remain marked as modified. The editor offers a configurable toolbar, a 13-part status bar, INI settings, autosave history, run commands, and printing. English and Simplified Chinese resources cover untitled document titles, save filters, search and style dialogs, system integration, and the Matepath and OpenDocuments panes. **Settings → File Associations** registers extensions and embedded file type icons for the current user. Select MultiPad4 as the default handler in Windows Default Apps. [File type icons](res/icons/README.md)
 
 The system integration dialog also configures the Explorer context menu, taskbar Jump List, and optional registry-based Windows Notepad replacement. Enabling or disabling Notepad replacement requests administrator access through the bundled `multipad4-registry.exe`; an existing replacement owned by another application must be disabled there first. Disable MultiPad4's replacement before moving or deleting its installation.
 
@@ -49,20 +49,31 @@ See [On-demand editable documents](docs/MAPPED_EDITING.md) and [Parallel large-f
 
 ### Bundled plugins
 
-The default build includes eight plugin DLLs. Set a plugin's CMake option to `OFF` to omit it.
+The default build includes nine plugin DLLs. Set a plugin's CMake option to `OFF` to omit it.
 
 | Plugin | Features | CMake option |
 | --- | --- | --- |
-| Matepath | **Plugins → Matepath → File Browser** opens the Windows Shell browser. Navigate folders, filter or sort files, show hidden files, refresh, or locate the active document. Paths are subject to the upstream `MAX_PATH` limit, and icon loading can pause navigation in large folders. [Matepath plugin](docs/MATEPATH_MIGRATION.md) | `MULTIPAD4_BUILD_MATEPATH` |
+| Matepath | **Plugins → Matepath → File Browser** opens the Windows Shell browser. Navigate folders with an address field or folder picker, use common file-type filter presets or a custom pattern, sort files, show hidden files, refresh, or locate the active document. Paths are subject to the upstream `MAX_PATH` limit, and icon loading can pause navigation in large folders. [Matepath plugin](docs/MATEPATH_MIGRATION.md) | `MULTIPAD4_BUILD_MATEPATH` |
 | OpenDocuments | **Plugins → OpenDocuments → Open Documents** shows the tab order, active document, and unsaved changes in a dockable list. Double-click an entry or press Enter to switch to it. [OpenDocuments plugin](docs/OPEN_DOCUMENTS_PLUGIN.md) | `MULTIPAD4_BUILD_OPEN_DOCUMENTS` |
 | Project | **Project → Edit Projects…** groups files and folders into projects. **Project → Project Pane** opens a dockable list for switching projects and opening members. Loading a folder opens its immediate files. [Project plugin](docs/PLUGINS.md#project-插件) | `MULTIPAD4_BUILD_PROJECT` |
-| LSP Client | Configure and start external language servers for completion, signature help, hover, definitions and diagnostics. [Setup and scope](docs/LSP_CLIENT.md) | `MULTIPAD4_BUILD_LSP_CLIENT` |
+| LSP Client | External language servers provide completion, signature help, hover, code navigation, references, workspace symbols, formatting, and diagnostics. Configured servers start automatically for matching files. [Setup and scope](docs/LSP_CLIENT.md) | `MULTIPAD4_BUILD_LSP_CLIENT` |
+| Git Blame | Current-line author, date and commit summary, a commit details card, and read-only commit diffs. Requires `git.exe` on PATH. [Git Blame](docs/GIT_BLAME.md) | `MULTIPAD4_BUILD_GIT_BLAME` |
 | Base64 | Encode and decode selections, including URL-safe encoding, hex output, and HTML-embedded images. | `MULTIPAD4_BUILD_BASE64` |
 | Action on Selection | Open selected paths or links, evaluate expressions, search online, and run custom actions. | `MULTIPAD4_BUILD_SELECTION_ACTIONS` |
 | Text Transliteration | Convert full-width and half-width text, Simplified and Traditional Chinese, Japanese kana, and other scripts. | `MULTIPAD4_BUILD_TEXT_TRANSLITERATION` |
 | Web Tools | Format or minify code, evaluate JavaScript expressions, and convert HTML entities and URL escapes. | `MULTIPAD4_BUILD_WEB_TOOLS` |
 
 Matepath and OpenDocuments restore pane visibility, dock position and size, and floating coordinates from `plugins/Config/Matepath.ini` and `plugins/Config/OpenDocuments.ini`.
+
+### Language servers and Git history
+
+Install language servers separately. **LSP Client → More Options → Configure Servers** creates `plugins/Config/LSPClient.json` from the bundled example. After editing and saving it, use **Restart All LSP Servers**; later launches automatically start configured servers when matching files are opened or activated. Completion lists show signature details, and hover/signature popups use code coloring, overload arrows, and active-parameter highlighting. Ctrl+Alt+Space requests completion, Ctrl+Alt+Shift+Space requests signature help, and Alt+F12 opens a definition. The LSP Client menu also exposes navigation, references, workspace symbols, and formatting, including optional format on save.
+
+LSP attaches only to documents with a saved path, using UTF-8 Scintilla buffers up to 8 MiB; untitled and on-demand documents are skipped. Snippet insertion, rename/workspace edits, semantic tokens, and inlay hints are not implemented. [Configuration and limits](docs/LSP_CLIENT.md)
+
+**Plugins → GitBlame** toggles inline annotations, refreshes attribution, or opens commit details. Hover over the note for details, click to keep the card open, and use **Open Commit** to open the full diff in a read-only tab. Blame includes unsaved edits without changing the saved file. Queries run in the background and require a tracked file in a Git repository with an existing HEAD. UTF-16, CR-only line endings, and snapshots above 16 MiB are excluded; external commits or checkouts may require a refresh. [Behavior and limits](docs/GIT_BLAME.md)
+
+![Current-line Git blame](docs/screenshots/git-blame-inline.png)
 
 ### Notepad++ plugins and plugin management
 
@@ -81,7 +92,7 @@ The compatibility layer implements only part of the Notepad++ API. **A plugin's 
 
 The main frame and document windows use the native MDI API. A Windows common control provides document tabs. The host lays out docked and floating panes with Win32 windows and restores the existing plugin layout settings.
 
-`cmake/Matepath.cmake` generates the host-compatible Matepath source in the build directory. The notepad4 baseline is `3fcfb70fd0d3c8802100c85f7293ccb326aa8b64`. See [THIRD_PARTY.md](THIRD_PARTY.md) for provenance, pinned revisions, and licenses.
+`cmake/Matepath.cmake` generates the host-compatible Matepath source in the build directory. The notepad4 application/configuration baseline is `3fcfb70fd0d3c8802100c85f7293ccb326aa8b64`; its Scintilla fork is separately synchronized to `6f0a28c12f9ff298596d8332df90d2780670dc84` (2026-11-29), retaining MultiPad4's completion and calltip extensions. LSP Client and Git Blame are native Win32 implementations informed by Kate, with no Qt/KDE runtime dependency. See [THIRD_PARTY.md](THIRD_PARTY.md) for provenance, pinned revisions, and licenses.
 
 ## License
 
@@ -104,7 +115,7 @@ ctest --preset msvc-x64
 
 The `msvc-release` preset enables link-time optimization in Release builds. The local development wrappers and their setup are documented in [AGENTS.md](AGENTS.md).
 
-The Windows Build workflow runs on pushes, pull requests, and manual dispatch. It builds 24 x64 Release variants on Windows Server 2022 across eight toolchains (MSVC, Clang-CL, Intel oneAPI, MINGW64 GCC/Clang, UCRT64 GCC/Clang, and CLANG64) and three SIMD targets (SSE4.2, AVX2, and AVX512). Each artifact contains `multipad4.exe`, its `multipad4-registry.exe` helper, `config/`, all eight bundled plugin DLLs, license notices, and toolchain runtime DLLs where needed. On a tag push, the workflow publishes `multipad4-<toolchain>-x64-<SIMD>.zip` packages and generates release notes from commit messages. [Windows Build workflow](.github/workflows/msvc-build.yml)
+The Windows Build workflow runs on pushes, pull requests, and manual dispatch. It builds 24 x64 Release variants on Windows Server 2022 across eight toolchains (MSVC, Clang-CL, Intel oneAPI, MINGW64 GCC/Clang, UCRT64 GCC/Clang, and CLANG64) and three SIMD targets (SSE4.2, AVX2, and AVX512). Each artifact contains `multipad4.exe`, its `multipad4-registry.exe` helper, `config/`, all nine bundled plugin DLLs, the LSP server configuration example, license notices, and toolchain runtime DLLs where needed. On a tag push, the workflow publishes `multipad4-<toolchain>-x64-<SIMD>.zip` packages and generates release notes from commit messages. [Windows Build workflow](.github/workflows/msvc-build.yml)
 
 ### MinGW-w64
 
@@ -140,7 +151,7 @@ Application-side SIMD is used for UTF-8/UTF-16/ASCII detection, line-ending stat
 
 Integration tests and QA/benchmark commands run in `multipad4-tests.exe` (built with `BUILD_TESTING=ON`). The shipped editor excludes these test entry points.
 
-With `BUILD_TESTING=ON`, CMake currently registers 46 unconditional tests and up to five more: three require Python, one requires Matepath and OpenDocuments, and one requires all five third-party plugin DLLs at configure time. This is a coverage inventory, not a claim that the current checkout has passed every test. CI builds with `BUILD_TESTING=OFF` and verifies build artifacts and runtime configuration. Run CTest locally for the application and plugin checks.
+With `BUILD_TESTING=ON`, CMake currently registers 46 unconditional tests and up to eight more: three require Python, one requires Matepath and OpenDocuments, two require LSP Client, one requires Git Blame, and one requires all five third-party plugin DLLs at configure time. This is a coverage inventory, not a claim that the current checkout has passed every test. CI builds with `BUILD_TESTING=OFF` and verifies build artifacts and runtime configuration. Run CTest locally for the application and plugin checks.
 
 | CTest name | Main coverage |
 |---|---|
@@ -168,6 +179,8 @@ With `BUILD_TESTING=ON`, CMake currently registers 46 unconditional tests and up
 | `printing_separator`, `deferred_queue`, `plugin_index`, `app_update` | Print layout, deferred work, plugin routing indexes, and application update validation |
 | `configuration_data_equivalence`, `lexer_inventory_coverage`, `lexer_inventory_hashes` (Python) | XML data, lexer inventory coverage, and hashes normalized for checkout line endings |
 | `bundled_pane_restart` (Matepath and OpenDocuments enabled) | Docked, floating, and hidden pane layouts across process restarts |
+| `lsp_protocol_transport`, `lsp_editor_integration` (LSP Client enabled) | Protocol framing, UTF-16 positions, server lifecycle, completion/undo, navigation, formatting, popup presentation, and stale-response rejection; optional real-server checks |
+| `git_blame` (Git Blame enabled) | Real temporary repositories, Unicode paths, unsaved edits, encoding restrictions, parsing, and cancellation; annotation/card/diff behavior is covered by editor integration |
 | `notepadpp_plugins` (five DLLs present at configure time) | Commands, panes, exports, and document routing for five real plugins |
 
 Generate the resource inventory, command-routing report, and rendered windows with:

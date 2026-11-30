@@ -16,10 +16,10 @@
 
 - **多文档与停靠。** 支持真实 MDI 子窗口、标签切换和拖动排序、独立撤销栈、Ctrl+Tab、层叠和平铺，每个标签提供关闭按钮。右键单击标签可关闭当前、左侧、右侧、其他或全部标签。已有磁盘文件的标签还提供 Windows Shell 命令。搜索结果和插件面板可停靠、浮动或隐藏。通过**设置 → 文档标签设置**调整标签标题字体、字号和宽度，可启用固定宽度。文档最大化时，菜单栏旁显示文件类型图标。
 - **文件与编码。** 支持多文件打开、拖放、命令行参数、单实例复用、保存、另存为、保存副本和全部保存。支持 UTF-8、UTF-16 和代码页检测与转换，保留 BOM 和换行符，并支持文件变量、备份、历史和收藏夹。自动解码失败时，编辑器使用 ISO-8859-1（Latin-1）将文件作为文本打开，未编辑的内容以该编码保存时保留原始字节。显式选择 UTF-8 时仍会严格校验。文件在外部发生变化时，可根据监视模式提示重载，或自动重载未修改的文档。
-- **编辑与语言。** 支持高级选择与行操作、转换、排序、对齐、插入、语言检测、折叠、书签、匹配项高亮、自动补全、自动缩进、自动配对及 LaTeX 输入。**查看 → 修改历史标记**以蓝色显示未保存修改、绿色显示已保存修改；须在编辑前启动追踪，按需大文件模式不提供此功能。
+- **编辑与语言。** 支持高级选择与行操作、转换、排序、对齐、插入、语言检测、折叠、书签、匹配项高亮、自动补全、自动缩进、自动配对及 LaTeX 输入。网址和常见 ASCII 邮箱显示下划线，Ctrl+单击使用系统默认程序打开，`www.` 地址使用 HTTPS；按需大文件模式及超过上游 256 MiB 高亮阈值的文档不启用链接识别。**查看 → 修改历史标记**以蓝色显示未保存修改、绿色显示已保存修改；须在编辑前启动追踪，按需大文件模式不提供此功能。
 - **查找与替换。** 无模式对话框提供查找、替换、文件中查找和标记，支持普通文本、扩展转义、正则表达式、计数，以及在当前文档或全部打开文档中查找和替换。Ctrl+F 聚焦查找输入框，Ctrl+H、Ctrl+Shift+F 和 Ctrl+M 打开其他对应页。F7 显示结果，支持折叠、命中高亮和跳转。查找对话框提供英文和简体中文界面。[查找界面](docs/SEARCH_MIGRATION.md)
 - **目录搜索与替换。** 通过 Windows 线程池运行最多 8 个搜索任务，支持文件过滤、递归、隐藏目录选项、取消和错误统计。已打开的文件按当前缓冲区搜索，包含未保存的修改。大型解码快照和密集匹配列表会写入临时文件，结果分页显示。符合条件的区分大小写字面量搜索流式处理解码文本，不为未命中的文件保留快照。目录遍历使用对话框中的筛选条件，独立于 `.gitignore` 规则。替换逐文件处理：未打开文件在后台匹配和保存，提交前校验文件版本；已打开的普通文档使用修订号校验快照，在 UI 线程将准备好的修改应用为一次撤销操作。已打开的映射文档仍在所属线程执行匹配。[文件搜索](docs/FILE_SEARCH.md) · [流式搜索](docs/FILE_STREAM_PERFORMANCE.md) · [替换行为与检查](docs/FILE_REPLACEMENT_PERFORMANCE.md)
-- **会话与 Windows 集成。** 启用**设置 → 启动时恢复上次会话**后，正常退出时会保存标签顺序、未保存的草稿和修改。下次启动时按原顺序恢复，草稿和修改仍标记为未保存。支持可定制工具栏、13 段状态栏、INI 设置、自动保存历史、运行命令和打印。“窗口”“插件”菜单及“插件管理”使用本地化资源。通过**设置 → 文件关联**为当前用户注册扩展名和内嵌文件类型图标，再在 Windows 的“默认应用”中选择 MultiPad4。[文件类型图标](res/icons/README.md)
+- **会话与 Windows 集成。** 启用**设置 → 启动时恢复上次会话**后，正常退出时会保存标签顺序、未保存的草稿和修改。下次启动时按原顺序恢复，草稿和修改仍标记为未保存。支持可定制工具栏、13 段状态栏、INI 设置、自动保存历史、运行命令和打印。英文与简体中文资源覆盖未命名文档标题、保存筛选项、查找与样式对话框、系统集成及 Matepath、OpenDocuments 面板。通过**设置 → 文件关联**为当前用户注册扩展名和内嵌文件类型图标，再在 Windows 的“默认应用”中选择 MultiPad4。[文件类型图标](res/icons/README.md)
 
 系统集成对话框还可设置资源管理器右键菜单、任务栏跳转列表，以及通过注册表替换 Windows 记事本。启用或取消记事本替换时，随附的 `multipad4-registry.exe` 会请求管理员权限；如果其他程序已注册替换，须先在该程序中取消。移动或删除 MultiPad4 安装目录前，请先取消记事本替换。
 
@@ -49,20 +49,31 @@
 
 ### 随附插件
 
-默认构建八个插件 DLL。将相应的 CMake 选项设为 `OFF` 即可跳过该插件。
+默认构建九个插件 DLL。将相应的 CMake 选项设为 `OFF` 即可跳过该插件。
 
 | 插件 | 功能 | CMake 选项 |
 | --- | --- | --- |
-| Matepath | 通过**插件 → Matepath → 文件浏览器**打开 Windows Shell 文件浏览器，可浏览目录、筛选或排序文件、显示隐藏文件、手动刷新并定位活动文档。路径长度受上游 `MAX_PATH` 限制，大目录加载图标时可能暂停导航。[Matepath 插件](docs/MATEPATH_MIGRATION.md) | `MULTIPAD4_BUILD_MATEPATH` |
+| Matepath | 通过**插件 → Matepath → 文件浏览器**打开 Windows Shell 文件浏览器，可使用地址栏或文件夹选择器浏览目录，使用常见文件类型预设或自定义模式筛选，排序文件、显示隐藏文件、手动刷新并定位活动文档。路径长度受上游 `MAX_PATH` 限制，大目录加载图标时可能暂停导航。[Matepath 插件](docs/MATEPATH_MIGRATION.md) | `MULTIPAD4_BUILD_MATEPATH` |
 | OpenDocuments | 通过**插件 → OpenDocuments → 打开的文档**打开可停靠的文档列表，查看标签顺序、活动文档和未保存标记。双击列表项或按 Enter 切换文档。[OpenDocuments 插件](docs/OPEN_DOCUMENTS_PLUGIN.md) | `MULTIPAD4_BUILD_OPEN_DOCUMENTS` |
 | Project | 在 **Project → Edit Projects…** 中将文件和文件夹组织成项目，通过 **Project → Project Pane** 打开可停靠面板，切换项目或打开成员。加载文件夹时会打开其中的直属文件。[Project 插件](docs/PLUGINS.md#project-插件) | `MULTIPAD4_BUILD_PROJECT` |
-| LSP Client | 配置并启动语言服务器，提供补全、参数提示、悬停、定义跳转和诊断。[配置与移植范围](docs/LSP_CLIENT.md) | `MULTIPAD4_BUILD_LSP_CLIENT` |
+| LSP Client | 通过外部语言服务器提供补全、参数提示、悬停、代码导航、引用、工作区符号、格式化和诊断；匹配文件自动启动已配置的服务器。[配置与移植范围](docs/LSP_CLIENT.md) | `MULTIPAD4_BUILD_LSP_CLIENT` |
+| Git Blame | 显示当前行作者、日期和提交摘要，提供提交详情卡片及只读提交差异。需要 PATH 中有 `git.exe`。[Git Blame](docs/GIT_BLAME.md) | `MULTIPAD4_BUILD_GIT_BLAME` |
 | Base64 | 对选区进行 Base64 编解码，支持 URL 安全编码、十六进制输出和生成 HTML 内嵌图片。 | `MULTIPAD4_BUILD_BASE64` |
 | Action on Selection | 打开选中的路径或链接、计算表达式、在线搜索和执行自定义操作。 | `MULTIPAD4_BUILD_SELECTION_ACTIONS` |
 | Text Transliteration | 支持全角与半角、简体与繁体中文、日文假名及其他文字的转换。 | `MULTIPAD4_BUILD_TEXT_TRANSLITERATION` |
 | Web Tools | 格式化或压缩代码、计算 JavaScript 表达式、转换 HTML 实体和 URL 转义。 | `MULTIPAD4_BUILD_WEB_TOOLS` |
 
 Matepath 和 OpenDocuments 分别通过 `plugins/Config/Matepath.ini` 和 `plugins/Config/OpenDocuments.ini` 恢复面板显隐、停靠位置和尺寸以及浮动窗口坐标。
+
+### 语言服务器与 Git 历史
+
+语言服务器需要单独安装。通过 **LSP Client → More Options → Configure Servers** 从随附示例创建 `plugins/Config/LSPClient.json`，修改并保存后选择 **Restart All LSP Servers**；之后启动编辑器时，打开或激活匹配文件会自动启动已配置的服务器。补全列表显示签名详情，悬停和参数提示弹窗提供代码着色、重载切换箭头及当前参数高亮。Ctrl+Alt+Space 请求补全，Ctrl+Alt+Shift+Space 请求参数提示，Alt+F12 跳转定义。LSP Client 菜单还提供导航、引用、工作区符号和格式化，可选启用保存时格式化。
+
+LSP 仅接入已有保存路径、使用 UTF-8 Scintilla 缓冲区且不超过 8 MiB 的文档；跳过未命名文档和按需大文件文档。尚未实现 snippet 插入、重命名/工作区编辑、语义标记和内联提示。[配置与限制](docs/LSP_CLIENT.md)
+
+通过**插件 → GitBlame**切换行尾注释、刷新归属或打开提交详情。悬停注释查看详情，单击将卡片保持打开，再通过 **Open Commit** 在只读标签中查看完整提交差异。Blame 包含未保存修改，不改动磁盘文件。查询在后台执行，需要文件已由 Git 跟踪且仓库存在 HEAD。UTF-16、仅 CR 换行和超过 16 MiB 的快照不提供注释；外部提交或切换版本后可能需要手动刷新。[行为与限制](docs/GIT_BLAME.md)
+
+![当前行 Git Blame](docs/screenshots/git-blame-inline.png)
 
 ### Notepad++ 插件与插件管理
 
@@ -81,7 +92,7 @@ Matepath 和 OpenDocuments 分别通过 `plugins/Config/Matepath.ini` 和 `plugi
 
 主窗口和文档窗口使用 Windows 原生 MDI API，文档标签使用 Windows 通用控件。停靠和浮动面板使用 Win32 窗口布局，并沿用插件原有的布局设置。
 
-`cmake/Matepath.cmake` 在构建目录中生成适配宿主的 Matepath 源码。notepad4 基线为 `3fcfb70fd0d3c8802100c85f7293ccb326aa8b64`。来源、版本和许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+`cmake/Matepath.cmake` 在构建目录中生成适配宿主的 Matepath 源码。notepad4 应用与配置基线为 `3fcfb70fd0d3c8802100c85f7293ccb326aa8b64`；Scintilla 分支单独同步至 `6f0a28c12f9ff298596d8332df90d2780670dc84`（2026-11-29），保留 MultiPad4 的补全与参数提示扩展。LSP Client 和 Git Blame 参考 Kate，以原生 Win32 实现，无需 Qt/KDE 运行库。来源、版本和许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。
 
 ## 许可证
 
@@ -104,7 +115,7 @@ ctest --preset msvc-x64
 
 `msvc-release` 预设为 Release 构建启用链接时优化。本地开发包装脚本及用法见 [AGENTS.md](AGENTS.md)。
 
-Windows Build 工作流在 push、PR 或手动触发时运行。它在 Windows Server 2022 上用 8 套工具链（MSVC、Clang-CL、Intel oneAPI、MINGW64 GCC/Clang、UCRT64 GCC/Clang 和 CLANG64）和 3 档 SIMD（SSE4.2、AVX2 和 AVX512）构建 24 种 x64 Release 产物。每份产物包含 `multipad4.exe`、`multipad4-registry.exe` 辅助程序、`config/`、八个随附插件 DLL 和许可声明，并按需附带工具链运行库 DLL。推送 Git 标签后，工作流发布 `multipad4-<toolchain>-x64-<SIMD>.zip`，并根据提交信息生成发布说明。[Windows Build 工作流](.github/workflows/msvc-build.yml)
+Windows Build 工作流在 push、PR 或手动触发时运行。它在 Windows Server 2022 上用 8 套工具链（MSVC、Clang-CL、Intel oneAPI、MINGW64 GCC/Clang、UCRT64 GCC/Clang 和 CLANG64）和 3 档 SIMD（SSE4.2、AVX2 和 AVX512）构建 24 种 x64 Release 产物。每份产物包含 `multipad4.exe`、`multipad4-registry.exe` 辅助程序、`config/`、九个随附插件 DLL、LSP 服务器配置示例和许可声明，并按需附带工具链运行库 DLL。推送 Git 标签后，工作流发布 `multipad4-<toolchain>-x64-<SIMD>.zip`，并根据提交信息生成发布说明。[Windows Build 工作流](.github/workflows/msvc-build.yml)
 
 ### MinGW-w64
 
@@ -138,7 +149,7 @@ ctest --test-dir cmake-mingw64-build --output-on-failure
 
 集成测试和 QA/性能测试命令改由 `multipad4-tests.exe` 执行（`BUILD_TESTING=ON` 时构建），正式编辑器不包含这些测试入口。
 
-启用 `BUILD_TESTING=ON` 时，CMake 当前无条件注册 46 项测试，最多再注册 5 项：3 项需要 Python，1 项需要启用 Matepath 和 OpenDocuments，1 项需要配置时已有五个第三方插件 DLL。这是测试覆盖清单，不表示当前检出版本已通过全部测试。CI 使用 `BUILD_TESTING=OFF`，检查构建产物和运行时配置；应用及插件测试可在本地通过 CTest 执行。
+启用 `BUILD_TESTING=ON` 时，CMake 当前无条件注册 46 项测试，最多再注册 8 项：3 项需要 Python，1 项需要启用 Matepath 和 OpenDocuments，2 项需要启用 LSP Client，1 项需要启用 Git Blame，1 项需要配置时已有五个第三方插件 DLL。这是测试覆盖清单，不表示当前检出版本已通过全部测试。CI 使用 `BUILD_TESTING=OFF`，检查构建产物和运行时配置；应用及插件测试可在本地通过 CTest 执行。
 
 | CTest 名称 | 主要范围 |
 |---|---|
@@ -166,6 +177,8 @@ ctest --test-dir cmake-mingw64-build --output-on-failure
 | `printing_separator`、`deferred_queue`、`plugin_index`、`app_update` | 打印布局、延后任务、插件路由索引和应用更新校验 |
 | `configuration_data_equivalence`、`lexer_inventory_coverage`、`lexer_inventory_hashes`（需 Python） | XML 数据、lexer 清单覆盖及按检出换行符规范化的哈希 |
 | `bundled_pane_restart`（启用 Matepath 和 OpenDocuments） | 跨进程重启恢复停靠、浮动及隐藏的面板布局 |
+| `lsp_protocol_transport`、`lsp_editor_integration`（启用 LSP Client） | 协议分帧、UTF-16 位置、服务器生命周期、补全/撤销、导航、格式化、弹窗呈现及拒绝过期响应；可选真实服务器检查 |
+| `git_blame`（启用 Git Blame） | 真实临时仓库、Unicode 路径、未保存修改、编码限制、解析和取消；注释/卡片/差异行为由编辑器集成测试覆盖 |
 | `notepadpp_plugins`（配置时具备五个 DLL） | 五个真实插件的命令、面板、导出及文档路由 |
 
 资源清单、命令路由与窗口渲染可分别生成：
