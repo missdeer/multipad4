@@ -4973,25 +4973,25 @@
       "path": "src/Session.cpp",
       "references": [
         {
-          "line": 74,
+          "line": 75,
           "symbols": [
             "LanguageCatalog"
           ]
         },
         {
-          "line": 77,
+          "line": 78,
           "symbols": [
             "LanguageCatalog"
           ]
         },
         {
-          "line": 131,
+          "line": 132,
           "symbols": [
             "LanguageCatalog"
           ]
         },
         {
-          "line": 148,
+          "line": 149,
           "symbols": [
             "LanguageCatalog"
           ]
@@ -5192,7 +5192,13 @@
           ]
         },
         {
-          "line": 1006,
+          "line": 963,
+          "symbols": [
+            "lexerCatalog"
+          ]
+        },
+        {
+          "line": 1012,
           "symbols": [
             "NP2LEX_HTML",
             "NP2LEX_MARKDOWN",
@@ -5201,37 +5207,37 @@
           ]
         },
         {
-          "line": 1056,
+          "line": 1062,
           "symbols": [
             "NP2LEX_CPP"
           ]
         },
         {
-          "line": 1057,
+          "line": 1063,
           "symbols": [
             "NP2LEX_PYTHON"
           ]
         },
         {
-          "line": 1058,
+          "line": 1064,
           "symbols": [
             "NP2LEX_JSON"
           ]
         },
         {
-          "line": 1059,
+          "line": 1065,
           "symbols": [
             "NP2LEX_TEXTFILE"
           ]
         },
         {
-          "line": 1069,
+          "line": 1075,
           "symbols": [
             "NP2LEX_CSV"
           ]
         },
         {
-          "line": 1079,
+          "line": 1085,
           "symbols": [
             "NP2LEX_CSV",
             "NP2LEX_HTML",
@@ -5239,37 +5245,37 @@
           ]
         },
         {
-          "line": 1111,
+          "line": 1117,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1124,
+          "line": 1130,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 1139,
+          "line": 1145,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1140,
+          "line": 1146,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 1151,
+          "line": 1157,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1154,
+          "line": 1160,
           "symbols": [
             "NP2LEX_HTML",
             "NP2LEX_MARKDOWN",
@@ -5277,32 +5283,32 @@
           ]
         },
         {
-          "line": 1155,
+          "line": 1161,
           "symbols": [
-            "NP2LEX_PHP"
-          ]
-        },
-        {
-          "line": 1156,
-          "symbols": [
-            "NP2LEX_MARKDOWN"
-          ]
-        },
-        {
-          "line": 1160,
-          "symbols": [
-            "NP2LEX_MARKDOWN",
             "NP2LEX_PHP"
           ]
         },
         {
           "line": 1162,
           "symbols": [
+            "NP2LEX_MARKDOWN"
+          ]
+        },
+        {
+          "line": 1166,
+          "symbols": [
+            "NP2LEX_MARKDOWN",
+            "NP2LEX_PHP"
+          ]
+        },
+        {
+          "line": 1168,
+          "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 1181,
+          "line": 1187,
           "symbols": [
             "NP2LEX_HTML",
             "NP2LEX_PHP",
@@ -5310,61 +5316,67 @@
           ]
         },
         {
-          "line": 1186,
+          "line": 1192,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1349,
+          "line": 1219,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1469,
+          "line": 1373,
+          "symbols": [
+            "lexerCatalog"
+          ]
+        },
+        {
+          "line": 1493,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 1477,
+          "line": 1501,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 1510,
+          "line": 1534,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1934,
+          "line": 1958,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 1942,
+          "line": 1966,
           "symbols": [
             "GetCompletionCache"
           ]
         },
         {
-          "line": 2107,
+          "line": 2131,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 2111,
+          "line": 2135,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 2153,
+          "line": 2177,
           "symbols": [
             "GetDocumentLexer"
           ]
@@ -5485,7 +5497,7 @@
   "applicationBindings": [
     {
       "path": "src/StyleManager.cpp",
-      "sha256": "d1388cce776a6d7831fccd8cc685fc2c89bff3d6c38262270b61a6e318767c70",
+      "sha256": "6b437069fd2b6f7a6aba198f733fb9edc69a5ad222929224d547119990cb74af",
       "rules": [
         {
           "line": 168,
@@ -5564,173 +5576,177 @@
           "text": "bool SelectDocumentScheme(EditorDocument& document, const std::wstring& name) {"
         },
         {
-          "line": 982,
+          "line": 988,
           "text": "    const auto selected = d.LargeFile() ? 1 : ResolveScheme(d);"
         },
         {
-          "line": 1068,
+          "line": 1074,
           "text": "    const auto previousDialect = d.style.resolvedDialect;"
         },
         {
-          "line": 1070,
+          "line": 1076,
           "text": "        auto ext = SchemeFilename(d).extension().wstring();"
         },
         {
-          "line": 1075,
+          "line": 1081,
           "text": "    unsigned dialect = static_cast<unsigned>(Dialect(d, lexer, &effective));"
         },
         {
-          "line": 1076,
+          "line": 1082,
           "text": "    d.style.resolvedDialect = effective;"
         },
         {
-          "line": 1083,
+          "line": 1089,
           "text": "                        previousDialect != effective ||"
         },
         {
-          "line": 1474,
+          "line": 1498,
           "text": "    int scheme = SchemeForCommand(id);"
         },
         {
-          "line": 1476,
+          "line": 1500,
           "text": "        UINT selected = d ? static_cast<UINT>(d->style.dialect ? d->style.dialect : d->style.resolvedDialect) : 0;"
         },
         {
-          "line": 1552,
+          "line": 1576,
           "text": "    if (int scheme = SchemeForCommand(id)) {"
         },
         {
-          "line": 2017,
+          "line": 2041,
           "text": "void LoadStylePreferences(const std::filesystem::path& path) {"
         },
         {
-          "line": 2088,
+          "line": 2112,
           "text": "void SaveStylePreferences(const std::filesystem::path& path) {"
         },
         {
-          "line": 2153,
+          "line": 2177,
           "text": "               GetDocumentLexer(d) == d.style.completionLexer && d.style.resolvedDialect == d.style.completionDialect &&"
         }
       ]
     },
     {
       "path": "src/Session.cpp",
-      "sha256": "a8a1f8214dd74e6f2716c73ab0574f2439b867f63fc2bb1eb1c964451e624cb8",
+      "sha256": "85f6c9d228dc2fbe1ab2e2c02f9bd39b811d85a73106c77f2fccd311225399bc",
       "rules": [
         {
-          "line": 43,
+          "line": 10,
+          "text": "#include \"StyleManager.h\""
+        },
+        {
+          "line": 44,
           "text": "    X(useSchemeTabs)                                                                                                   \\"
         },
         {
-          "line": 59,
+          "line": 60,
           "text": "void SaveStyle(AppSettings& profile, const std::wstring& section, const DocumentStyleState& style) {"
         },
         {
-          "line": 61,
+          "line": 62,
           "text": "    profile.WriteString(section.c_str(), L\"Style.\" SESSION_WIDEN(#field), std::to_wstring(style.field));"
         },
         {
-          "line": 64,
+          "line": 65,
           "text": "#define WRITE_STRING(field) profile.WriteString(section.c_str(), L\"Style.\" SESSION_WIDEN(#field), style.field);"
         },
         {
-          "line": 70,
+          "line": 71,
           "text": "            profile.WriteString(section.c_str(), L\"Style.themePath\", relative.generic_wstring());"
         },
         {
-          "line": 84,
+          "line": 85,
           "text": "        profile.WriteString(section.c_str(), (L\"Style.Semantic.\" + ConfigurationWide(id)).c_str(), value);"
         },
         {
-          "line": 86,
+          "line": 87,
           "text": "    profile.WriteString(section.c_str(), L\"Style.SemanticKeys\", keys);"
         },
         {
-          "line": 90,
+          "line": 91,
           "text": "        profile.WriteString(section.c_str(), (L\"Style.Override.\" + std::to_wstring(key)).c_str(), value);"
         },
         {
-          "line": 92,
+          "line": 93,
           "text": "    profile.WriteString(section.c_str(), L\"Style.OverrideKeys\", keys);"
         },
         {
-          "line": 96,
+          "line": 97,
           "text": "    profile.WriteString(section.c_str(), L\"Style.CompletionOptions\", keys);"
         },
         {
-          "line": 98,
+          "line": 99,
           "text": "void RestoreStyle(const AppSettings& profile, const std::wstring& section, DocumentStyleState& style) {"
         },
         {
-          "line": 101,
+          "line": 102,
           "text": "        std::clamp(Number(profile, section, L\"Style.\" SESSION_WIDEN(#field), style.field),                             \\"
         },
         {
-          "line": 106,
+          "line": 107,
           "text": "    style.field = profile.ReadString(section.c_str(), L\"Style.\" SESSION_WIDEN(#field), style.field.c_str());"
         },
         {
-          "line": 111,
+          "line": 112,
           "text": "    std::wistringstream overrides(profile.ReadString(section.c_str(), L\"Style.OverrideKeys\"));"
         },
         {
-          "line": 114,
+          "line": 115,
           "text": "        auto value = profile.ReadString(section.c_str(), (L\"Style.Override.\" + std::to_wstring(key)).c_str());"
         },
         {
-          "line": 116,
+          "line": 117,
           "text": "            ValidateLegacyStyle(value);"
         },
         {
-          "line": 122,
+          "line": 123,
           "text": "    std::wistringstream options(profile.ReadString(section.c_str(), L\"Style.CompletionOptions\"));"
         },
         {
-          "line": 136,
+          "line": 137,
           "text": "    std::wistringstream semantic(profile.ReadString(section.c_str(), L\"Style.SemanticKeys\"));"
         },
         {
-          "line": 139,
+          "line": 140,
           "text": "        auto value = profile.ReadString(section.c_str(), (L\"Style.Semantic.\" + id).c_str());"
         },
         {
-          "line": 141,
+          "line": 142,
           "text": "            ValidateLegacyStyle(value);"
         },
         {
-          "line": 151,
+          "line": 152,
           "text": "                if (index < language->iStyleCount)"
         },
         {
-          "line": 153,
+          "line": 154,
           "text": "                        if (category.group == ConfigurationUtf8(language->Styles[index].id))"
         },
         {
-          "line": 163,
+          "line": 164,
           "text": "    style.appliedTabScheme = -1;"
         },
         {
-          "line": 201,
+          "line": 202,
           "text": "        SaveStyle(profile, section, d->style);"
         },
         {
-          "line": 251,
+          "line": 252,
           "text": "        write(L\"Scheme\", d->style.scheme);"
         },
         {
-          "line": 252,
+          "line": 253,
           "text": "        write(L\"Dialect\", d->style.dialect);"
         },
         {
-          "line": 370,
+          "line": 371,
           "text": "        d->style.scheme = static_cast<int>(read(L\"Scheme\", 0));"
         },
         {
-          "line": 371,
+          "line": 372,
           "text": "        d->style.dialect = static_cast<int>(read(L\"Dialect\", 0));"
         },
         {
-          "line": 375,
+          "line": 376,
           "text": "        RestoreStyle(profile, section, d->style);"
         }
       ]

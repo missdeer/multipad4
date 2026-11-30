@@ -2,6 +2,7 @@
 #include "EditAdvanced.h"
 #include "EditCommandRequirements.h"
 #include "EditExtra.h"
+#include "StyleManager.h"
 #include "resource.h"
 namespace {
 struct DirectCommand {
@@ -183,7 +184,7 @@ bool ExecuteEditorCommand(EditorDocument& d, UINT id, const std::function<bool(b
         d.Send(SCI_SETMARGINWIDTHN, 1, state.checked ? 0 : MulDiv(16, GetDpiForWindow(d.hwnd), 96));
         break;
     case IDM_VIEW_LONGLINEMARKER:
-        d.Send(SCI_SETEDGEMODE, state.checked ? EDGE_NONE : d.edgeMode);
+        SetDocumentEdgeMode(d, state.checked ? EDGE_NONE : d.edgeMode);
         break;
     case IDM_VIEW_HIGHLIGHTCURRENTLINE_NONE:
         d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET_LINE_BACK, 0);
