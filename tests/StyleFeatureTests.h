@@ -152,6 +152,27 @@ inline void RunStyleFeatureTests(EditorDocument& d) {
     require(!d.style.occurrencePending && d.style.occurrences==2);require(d.Send(SCI_INDICATORVALUEAT,8,large.size()-5)!=0);
     ExecuteStyleCommand(d.hwnd,d,IDM_VIEW_MARKOCCURRENCES_OFF);HandleStyleNotification(d,update);
     require(d.Send(SCI_INDICATORVALUEAT,8,0)==0);
+    // Disabling occurrence marks also clears the word under an unselected caret.
+    ExecuteStyleCommand(d.hwnd,d,IDM_VIEW_MARKOCCURRENCES_OFF);
+    d.Load({"alpha alpha"});d.Send(SCI_GOTOPOS,2);HandleStyleNotification(d,update);ProcessStyleBackground(d);
+    require(d.Send(SCI_INDICATORVALUEAT,8,0)!=0);
+    ExecuteStyleCommand(d.hwnd,d,IDM_VIEW_MARKOCCURRENCES_OFF);HandleStyleNotification(d,update);
+    require(StyleCommandState(&d,IDM_VIEW_MARKOCCURRENCES_OFF).checked);
+    require(!d.style.occurrencePending && d.Send(SCI_INDICATORVALUEAT,8,0)==0 && d.Send(SCI_INDICATORVALUEAT,8,6)==0);
+    d.Send(SCI_AUTOCSHOW,0,reinterpret_cast<LPARAM>("alpha\nalphabet"));
+    HWND popup=nullptr;
+    EnumThreadWindows(GetCurrentThreadId(),[](HWND window,LPARAM result)->BOOL {
+        wchar_t name[32]{};GetClassNameW(window,name,32);
+        if(wcscmp(name,L"ListBoxX")==0 && IsWindowVisible(window)){*reinterpret_cast<HWND*>(result)=window;return FALSE;}
+        return TRUE;
+    },reinterpret_cast<LPARAM>(&popup));
+    require(popup && !(GetClassLongPtrW(popup,GCL_STYLE)&CS_DROPSHADOW));
+    require((GetWindowLongPtrW(popup,GWL_STYLE)&WS_THICKFRAME)!=0);
+    const auto previousArtifacts=qaArtifactDirectory;
+    qaArtifactDirectory=std::filesystem::path(__FILE__).parent_path().parent_path()/L"tmp/issue126-artifacts";
+    CaptureQAWindow(popup,L"completion-single-shadow");
+    qaArtifactDirectory=previousArtifacts;
+    d.Send(SCI_AUTOCCANCEL);
     d.Load({"ab    "});d.Send(SCI_SETINDENT,4);d.Send(SCI_SETBACKSPACEUNINDENTS,2);d.Send(SCI_GOTOPOS,6);d.Send(SCI_DELETEBACK);require(d.Text()=="ab  ");
     d.Load({"ab    "});d.Send(SCI_SETBACKSPACEUNINDENTS,1);d.Send(SCI_GOTOPOS,6);d.Send(SCI_DELETEBACK);require(d.Text()=="ab   ");
     ExecuteStyleCommand(d.hwnd,d,IDM_VIEW_HIGHLIGHTCURRENTLINE_NONE);require(StyleCommandState(&d,IDM_VIEW_HIGHLIGHTCURRENTLINE_NONE).checked && !d.Send(SCI_GETELEMENTISSET,SC_ELEMENT_CARET_LINE_BACK));
