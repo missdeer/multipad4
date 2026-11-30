@@ -51,12 +51,12 @@ std::optional<AppRelease> SelectRelease(std::string_view metadata, Version curre
     if (ReleaseVersion(tag) <= current) return {};
     for (const auto& asset : release.at("assets")) {
         if (asset.at("name").get_ref<const std::string&>() != assetName ||
-            asset.at("state").get_ref<const std::string&>() != "uploaded") continue;
+            asset.at("state").get_ref<const std::string&>() != "uploaded")
+            continue;
         const auto url = asset.at("browser_download_url").get<std::string>();
         const auto digest = asset.at("digest").get<std::string>();
-        if (url != ReleaseDownload + tag + '/' + std::string(assetName) ||
-            !digest.starts_with("sha256:") || digest.size() != 71 ||
-            digest.find_first_not_of("0123456789abcdefABCDEF", 7) != digest.npos)
+        if (url != ReleaseDownload + tag + '/' + std::string(assetName) || !digest.starts_with("sha256:") ||
+            digest.size() != 71 || digest.find_first_not_of("0123456789abcdefABCDEF", 7) != digest.npos)
             throw std::runtime_error("Invalid update package metadata.");
         return AppRelease{files::FromUtf8(tag), files::FromUtf8(url), files::FromUtf8(digest.substr(7))};
     }
@@ -77,8 +77,8 @@ Version FileVersion(const fs::path& path) {
     VS_FIXEDFILEINFO* info = nullptr;
     UINT length = 0;
     if (!size || !GetFileVersionInfoW(path.c_str(), 0, size, data.data()) ||
-        !VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &length) ||
-        length < sizeof(*info) || info->dwSignature != VS_FFI_SIGNATURE)
+        !VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &length) || length < sizeof(*info) ||
+        info->dwSignature != VS_FFI_SIGNATURE)
         throw std::runtime_error("Cannot read the MultiPad4 executable version.");
     return {HIWORD(info->dwFileVersionMS), LOWORD(info->dwFileVersionMS), HIWORD(info->dwFileVersionLS)};
 }
@@ -103,7 +103,7 @@ bool ValidStageName(std::wstring_view name) {
     if (!name.starts_with(StagePrefix)) return false;
     name.remove_prefix(std::size(StagePrefix) - 1);
     return name.size() == 38 && name.front() == L'{' && name.back() == L'}' &&
-        name.substr(1, 36).find_first_not_of(L"0123456789abcdefABCDEF-") == name.npos;
+           name.substr(1, 36).find_first_not_of(L"0123456789abcdefABCDEF-") == name.npos;
 }
 
 void RemoveStage(const fs::path& directory) {
@@ -112,7 +112,8 @@ void RemoveStage(const fs::path& directory) {
 }
 
 std::unique_ptr<StagedAppUpdate> StageUpdate(const AppRelease& release, const fs::path& exe, std::string_view bytes) {
-    if (exe.filename() != AppFilename) throw std::runtime_error("The updater requires the original multipad4.exe filename.");
+    if (exe.filename() != AppFilename)
+        throw std::runtime_error("The updater requires the original multipad4.exe filename.");
     const auto root = exe.parent_path();
     // Keep staged files and the installation on the same volume.
     packages::DirectoryExists(root);
@@ -147,8 +148,8 @@ void ApplyUpdate(const fs::path& root, const fs::path& directory, bool& keepStag
         if (relative.has_parent_path()) {
             if (first != L"config" && first != L"plugins")
                 throw std::runtime_error("Unexpected update package directory.");
-        } else if (first != AppFilename && first != RegistryHelperFilename &&
-            first != L"Miniz.License.txt" && !ExtensionIs(first, L".dll")) {
+        } else if (first != AppFilename && first != RegistryHelperFilename && first != L"Miniz.License.txt" &&
+                   !ExtensionIs(first, L".dll")) {
             throw std::runtime_error("Unexpected update package file.");
         }
         auto destination = root;
@@ -162,7 +163,8 @@ void ApplyUpdate(const fs::path& root, const fs::path& directory, bool& keepStag
                 throw std::runtime_error("Unexpected update plugin path.");
             const auto disabled = root / L"plugins" / L"disabled";
             if (packages::DirectoryExists(disabled) && packages::DirectoryExists(disabled / folder))
-                destination = disabled / folder / relative.parent_path().lexically_relative(fs::path(L"plugins") / folder);
+                destination =
+                    disabled / folder / relative.parent_path().lexically_relative(fs::path(L"plugins") / folder);
             // The redirected destination's parent chain needs the same reparse checks.
             auto parent = root;
             for (const auto& part : destination.lexically_relative(root))
@@ -175,13 +177,13 @@ void ApplyUpdate(const fs::path& root, const fs::path& directory, bool& keepStag
     packages::CommitMoves(moves, directory, keepStaging);
 }
 
-void StartProcess(const fs::path& exe, std::wstring arguments) {
+void StartProcess(const fs::path& exe, const std::wstring& arguments) {
     auto command = L"\"" + exe.wstring() + L"\" " + arguments;
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
-    if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
-        nullptr, exe.parent_path().c_str(), &startup, &process))
+    if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, exe.parent_path().c_str(),
+                        &startup, &process))
         throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "Cannot start MultiPad4");
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
@@ -207,21 +209,29 @@ void WaitForProcess(const wchar_t* processId) {
 
 void ShowUpdateError(const std::exception& error) {
     std::wstring message;
-    try { message = files::FromUtf8(error.what()); } catch (const std::exception&) { message = L"MultiPad4 could not apply the update."; }
+    try {
+        message = files::FromUtf8(error.what());
+    } catch (const std::exception&) {
+        message = L"MultiPad4 could not apply the update.";
+    }
     MessageBoxW(nullptr, message.c_str(), L"MultiPad4 Update", MB_OK | MB_ICONERROR);
 }
-}
+} // namespace
 
 StagedAppUpdate::~StagedAppUpdate() {
     if (!handedOff && !directory.empty()) RemoveStage(directory);
 }
 
 void AppUpdater::Check(bool userRequested) {
-    if (check.valid()) { manual = manual || userRequested; return; }
+    if (check.valid()) {
+        manual = manual || userRequested;
+        return;
+    }
     if (!enabled || Busy()) return;
     check = StartBackgroundRequest([] {
         constexpr auto url = L"https://api.github.com/repos/missdeer/multipad4/releases/latest";
-        return SelectRelease(DownloadPackageBytes(url, 1024 * 1024), FileVersion(ExecutablePath()), MULTIPAD4_UPDATE_ASSET);
+        return SelectRelease(DownloadPackageBytes(url, 1024 * 1024), FileVersion(ExecutablePath()),
+                             MULTIPAD4_UPDATE_ASSET);
     });
     manual = userRequested;
     nextCheck = std::chrono::steady_clock::now() + std::chrono::hours(24);
@@ -231,20 +241,22 @@ void AppUpdater::Poll(MainFrame& frame) {
     const bool chinese = PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE;
     const auto title = chinese ? UiText(IDS_UI_MULTIPAD4_UPDATE) : L"MultiPad4 Update";
     try {
-        if (frame.settings.Get(ID_AUTO_CHECK_UPDATES, 1) && !Busy() &&
-            std::chrono::steady_clock::now() >= nextCheck) Check(false);
+        if (frame.settings.Get(ID_AUTO_CHECK_UPDATES, 1) && !Busy() && std::chrono::steady_clock::now() >= nextCheck)
+            Check(false);
         const bool automatic = frame.settings.Get(ID_AUTO_CHECK_UPDATES, 1) != 0;
         if (check.valid() && (manual || !automatic || GetForegroundWindow() == frame.m_hWnd) &&
             check.wait_for(NoWait) == std::future_status::ready) {
             auto release = check.get();
             if (!manual && !automatic) return;
             if (!release) {
-                if (manual) frame.MessageBox(chinese ? UiText(IDS_UI_MULTIPAD4_IS_UP_TO_DATE) : L"MultiPad4 is up to date.", title, MB_OK | MB_ICONINFORMATION);
+                if (manual)
+                    frame.MessageBox(chinese ? UiText(IDS_UI_MULTIPAD4_IS_UP_TO_DATE) : L"MultiPad4 is up to date.",
+                                     title, MB_OK | MB_ICONINFORMATION);
                 return;
             }
-            const auto prompt = chinese
-                ? L"MultiPad4 " + release->tag + UiText(IDS_UI_IS_AVAILABLE_DOWNLOAD_INSTALL_AND_RESTART)
-                : L"MultiPad4 " + release->tag + L" is available. Download, install, and restart?";
+            const auto prompt =
+                chinese ? L"MultiPad4 " + release->tag + UiText(IDS_UI_IS_AVAILABLE_DOWNLOAD_INSTALL_AND_RESTART)
+                        : L"MultiPad4 " + release->tag + L" is available. Download, install, and restart?";
             if (frame.MessageBox(prompt.c_str(), title, MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return;
             manual = true;
             // Keep the download in memory so closing the editor leaves no partial package on disk.
@@ -252,7 +264,8 @@ void AppUpdater::Poll(MainFrame& frame) {
                 auto bytes = DownloadPackageBytes(release.url, 64 * 1024 * 1024);
                 return std::pair{std::move(release), std::move(bytes)};
             });
-            SetWindowTextW(frame.m_hWnd, chinese ? UiText(IDS_UI_MULTIPAD4_DOWNLOADING_UPDATE) : L"MultiPad4 — Downloading update");
+            SetWindowTextW(frame.m_hWnd,
+                           chinese ? UiText(IDS_UI_MULTIPAD4_DOWNLOADING_UPDATE) : L"MultiPad4 — Downloading update");
         }
         if (download.valid() && download.wait_for(NoWait) == std::future_status::ready) {
             frame.Refresh();
@@ -278,11 +291,15 @@ void AppUpdater::Poll(MainFrame& frame) {
 void LaunchAppUpdateWorker(StagedAppUpdate& update, const fs::path& settingsPath) {
     try {
         StartProcess(update.directory / L"runner" / AppFilename, L"--apply-update " +
-            std::to_wstring(GetCurrentProcessId()) + L" \"" + settingsPath.native() + L"\"");
+                                                                     std::to_wstring(GetCurrentProcessId()) + L" \"" +
+                                                                     settingsPath.native() + L"\"");
     } catch (const std::exception& error) {
         ShowUpdateError(error);
-        try { RestartAfterUpdate(update.directory, settingsPath); }
-        catch (const std::exception& restartError) { ShowUpdateError(restartError); }
+        try {
+            RestartAfterUpdate(update.directory, settingsPath);
+        } catch (const std::exception& restartError) {
+            ShowUpdateError(restartError);
+        }
     }
     update.handedOff = true;
 }
@@ -312,7 +329,8 @@ int RunAppUpdateWorker(const wchar_t* parentPid, const fs::path& settingsPath) {
             try {
                 RestartAfterUpdate(directory, settingsPath);
             } catch (const std::exception& error) {
-                throw std::runtime_error(std::string(error.what()) + "\nUpdate files: " + files::ToUtf8(directory.wstring()));
+                throw std::runtime_error(std::string(error.what()) +
+                                         "\nUpdate files: " + files::ToUtf8(directory.wstring()));
             }
         }
         return result;
@@ -334,7 +352,8 @@ std::optional<AppUpdateRestart> TakeAppUpdateRestart() {
     try {
         const auto path = ExecutablePath().parent_path() / restart.substr(separator + 1);
         if (packages::DirectoryExists(path)) return AppUpdateRestart{path, std::wstring(restart.substr(0, separator))};
-    } catch (const std::exception&) {}
+    } catch (const std::exception&) {
+    }
     return {};
 }
 
@@ -346,7 +365,8 @@ void CleanUpAppUpdate(const AppUpdateRestart& restart) {
     try {
         WaitForProcess(restart.workerPid.c_str());
         RemoveStage(restart.directory);
-    } catch (const std::exception&) {}
+    } catch (const std::exception&) {
+    }
 }
 
 #ifdef MULTIPAD4_TESTING

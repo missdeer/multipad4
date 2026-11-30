@@ -11,20 +11,35 @@ namespace files {
 #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
 #include "../tests/hooks/FileIO.h.01.inc"
 #endif
-enum class Encoding : unsigned { Utf8, Utf8Bom, Utf16LE, Utf16BE, Utf16LEPlain, Utf16BEPlain, Ansi, Oem, CodePageBase = 0x10000 };
+enum class Encoding : unsigned {
+    Utf8,
+    Utf8Bom,
+    Utf16LE,
+    Utf16BE,
+    Utf16LEPlain,
+    Utf16BEPlain,
+    Ansi,
+    Oem,
+    CodePageBase = 0x10000
+};
 #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
 #include "../tests/hooks/FileIO.h.02.inc"
 #endif
 inline constexpr auto Latin1 = static_cast<Encoding>(static_cast<unsigned>(Encoding::CodePageBase) + 28591);
-struct InvalidByteSequence : std::runtime_error { using std::runtime_error::runtime_error; };
-struct Text { std::string utf8; Encoding encoding = Encoding::Utf8; };
+struct InvalidByteSequence : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+struct Text {
+    std::string utf8;
+    Encoding encoding = Encoding::Utf8;
+};
 enum class ReadBackend { Mapped, Buffered };
 struct ReadOptions {
     bool unicodeDetection = true, fileVariables = true;
     Encoding fallback = Encoding::Ansi;
     ReadBackend backend = ReadBackend::Buffered;
     const std::atomic<bool>* cancel = nullptr; // Checked between validation and decode chunks.
-    unsigned validationWorkers = 0; // 0: up to four workers for >=300 MiB, otherwise serial.
+    unsigned validationWorkers = 0;            // 0: up to four workers for >=300 MiB, otherwise serial.
 };
 inline constexpr unsigned long long LargeFileThreshold = 300ULL * 1024 * 1024;
 struct ReadStats;
@@ -32,8 +47,10 @@ class MappedFile {
     struct Impl;
     std::unique_ptr<Impl> impl;
     explicit MappedFile(const MappedFile& source, int);
-public:
-    explicit MappedFile(const std::filesystem::path& path, ReadStats* stats = nullptr, bool shareDelete = false, bool deleteOnClose = false);
+
+  public:
+    explicit MappedFile(const std::filesystem::path& path, ReadStats* stats = nullptr, bool shareDelete = false,
+                        bool deleteOnClose = false);
     ~MappedFile();
     // Independent window over the same open file version, including after save.
     std::unique_ptr<MappedFile> NewReadSession() const;
@@ -57,10 +74,10 @@ struct ReadStats {
     unsigned long pageFaults = 0;
 };
 // Synchronous, bounded windows; callback views expire on return.
-Encoding ReadChunks(const std::filesystem::path& path, const ChunkConsumer& consume,
-    const ReadOptions& options = {}, std::optional<Encoding> forced = {}, ReadStats* stats = nullptr);
-void WriteAtomicChunks(const std::filesystem::path& path,
-    const std::function<void(const ChunkConsumer&)>& produce, const std::function<void()>& validate = {}, const std::function<void()>& committed = {});
+Encoding ReadChunks(const std::filesystem::path& path, const ChunkConsumer& consume, const ReadOptions& options = {},
+                    std::optional<Encoding> forced = {}, ReadStats* stats = nullptr);
+void WriteAtomicChunks(const std::filesystem::path& path, const std::function<void(const ChunkConsumer&)>& produce,
+                       const std::function<void()>& validate = {}, const std::function<void()>& committed = {});
 Text Read(const std::filesystem::path& path);
 Text Read(const std::filesystem::path& path, const ReadOptions& options);
 Text ReadWithEncoding(const std::filesystem::path& path, Encoding encoding);
@@ -73,7 +90,9 @@ std::string Encode(const Text& text);
 void EncodeChunks(const Text& text, const ChunkConsumer& consume);
 std::string EncodeLossy(const Text& text);
 Text Decode(std::string_view bytes, Encoding encoding, bool stripBom = true);
-struct FileTimes { unsigned long long creation = 0, access = 0, write = 0; };
+struct FileTimes {
+    unsigned long long creation = 0, access = 0, write = 0;
+};
 FileTimes GetTimes(const std::filesystem::path& path);
 void SetTimes(const std::filesystem::path& path, const FileTimes& times);
 void Touch(const std::filesystem::path& path);
@@ -84,4 +103,4 @@ void WriteNewUtf8(const std::filesystem::path& path, std::string_view text, std:
 std::string ToUtf8(const std::wstring& text);
 std::wstring FromUtf8(const std::string& text);
 const wchar_t* EncodingName(Encoding encoding);
-}
+} // namespace files

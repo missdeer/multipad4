@@ -55,30 +55,24 @@ constexpr ToggleCommand toggles[] = {
     {IDM_SET_MULTIPLE_SELECTION, SCI_GETMULTIPLESELECTION, SCI_SETMULTIPLESELECTION, 0, 1},
 };
 } // namespace
-static CommandState EditorCommandStateCore(const EditorDocument *d, UINT id) {
+static CommandState EditorCommandStateCore(const EditorDocument* d, UINT id) {
     const auto extra = ExtraEditState(d, id);
-    if (extra.supported)
-        return extra;
+    if (extra.supported) return extra;
     const auto advanced = AdvancedEditState(d, id);
-    if (advanced.supported)
-        return advanced;
+    if (advanced.supported) return advanced;
     const bool writable = d && !d->Send(SCI_GETREADONLY);
-    for (const auto &command : direct)
+    for (const auto& command : direct)
         if (command.id == id) {
             bool enabled = d && (!command.modifies || writable);
-            if (d && id == IDM_EDIT_UNDO)
-                enabled = writable && d->Send(SCI_CANUNDO);
-            if (d && id == IDM_EDIT_REDO)
-                enabled = writable && d->Send(SCI_CANREDO);
-            if (d && id == IDM_EDIT_PASTE)
-                enabled = writable && d->Send(SCI_CANPASTE);
+            if (d && id == IDM_EDIT_UNDO) enabled = writable && d->Send(SCI_CANUNDO);
+            if (d && id == IDM_EDIT_REDO) enabled = writable && d->Send(SCI_CANREDO);
+            if (d && id == IDM_EDIT_PASTE) enabled = writable && d->Send(SCI_CANPASTE);
             return {true, enabled, false};
         }
-    for (const auto &command : toggles)
+    for (const auto& command : toggles)
         if (command.id == id) {
             bool checked = d && d->Send(command.get) != 0;
-            if (command.inverse)
-                checked = d && !checked;
+            if (command.inverse) checked = d && !checked;
             return {true, d != nullptr, checked};
         }
     switch (id) {
@@ -127,19 +121,15 @@ static CommandState EditorCommandStateCore(const EditorDocument *d, UINT id) {
         return {};
     }
 }
-CommandState EditorCommandState(const EditorDocument *document, UINT id) {
+CommandState EditorCommandState(const EditorDocument* document, UINT id) {
     return ConstrainUpstreamEditorState(document, id, EditorCommandStateCore(document, id));
 }
-bool ExecuteEditorCommand(EditorDocument &d, UINT id, const std::function<bool(bool)> &confirmWrap) {
+bool ExecuteEditorCommand(EditorDocument& d, UINT id, const std::function<bool(bool)>& confirmWrap) {
     const auto state = EditorCommandState(&d, id);
-    if (!state.supported)
-        return false;
-    if (!state.enabled)
-        return true;
-    if (ExecuteExtraEdit(d, id, confirmWrap))
-        return true;
-    if (ExecuteAdvancedEdit(d, id))
-        return true;
+    if (!state.supported) return false;
+    if (!state.enabled) return true;
+    if (ExecuteExtraEdit(d, id, confirmWrap)) return true;
+    if (ExecuteAdvancedEdit(d, id)) return true;
     if ((id == IDM_EDIT_CUT || id == IDM_EDIT_COPY) && d.Send(SCI_GETSELECTIONEMPTY) &&
         d.runtime.lineSelectionMode != 0) {
         const auto column = d.Send(SCI_GETCOLUMN, d.Send(SCI_GETCURRENTPOS));
@@ -147,19 +137,18 @@ bool ExecuteEditorCommand(EditorDocument &d, UINT id, const std::function<bool(b
         d.Send(id == IDM_EDIT_CUT ? SCI_LINECUT : SCI_LINECOPY, visualStudio);
         if (id == IDM_EDIT_CUT) {
             auto line = d.Send(SCI_LINEFROMPOSITION, d.Send(SCI_GETCURRENTPOS));
-            if (d.runtime.lineSelectionMode == 3 && line > 0)
-                --line;
+            if (d.runtime.lineSelectionMode == 3 && line > 0) --line;
             d.Send(SCI_GOTOPOS, d.Send(SCI_FINDCOLUMN, line, column));
         }
         return true;
     }
-    for (const auto &command : direct)
+    for (const auto& command : direct)
         if (command.id == id) {
             d.Send(command.message,
                    (id == IDM_EDIT_CUTLINE || id == IDM_EDIT_COPYLINE) ? d.runtime.lineSelectionMode & 1 : 0);
             return true;
         }
-    for (const auto &command : toggles)
+    for (const auto& command : toggles)
         if (command.id == id) {
             d.Send(command.set, state.checked ? command.off : command.on);
             return true;

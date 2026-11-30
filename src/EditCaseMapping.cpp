@@ -8,18 +8,17 @@
 #include <cwctype>
 #include <string_view>
 namespace {
-thread_local const EditorDocument *mappingDocument = nullptr;
+thread_local const EditorDocument* mappingDocument = nullptr;
 thread_local MultiPadSelectionMapper selectionMapper = nullptr;
 constexpr int pluginCaseMapping = 4; // Reserved custom mapping value below the editor command IDs.
 
-void *Allocate(size_t size) {
+void* Allocate(size_t size) {
     return HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, size);
 }
-std::wstring Map(const std::wstring &text, DWORD flags) {
+std::wstring Map(const std::wstring& text, DWORD flags) {
     int length = LCMapStringEx(LOCALE_NAME_USER_DEFAULT, flags, text.data(), static_cast<int>(text.size()), nullptr, 0,
                                nullptr, nullptr, 0);
-    if (!length)
-        return text;
+    if (!length) return text;
     std::wstring out(length, L'\0');
     LCMapStringEx(LOCALE_NAME_USER_DEFAULT, flags, text.data(), static_cast<int>(text.size()), out.data(), length,
                   nullptr, nullptr, 0);
@@ -31,7 +30,7 @@ int Digit(wchar_t c) {
            : c >= L'A' && c <= L'F' ? c - L'A' + 10
                                     : -1;
 }
-std::wstring HexToCharacters(const std::wstring &text) {
+std::wstring HexToCharacters(const std::wstring& text) {
     std::wstring out;
     for (size_t i = 0; i < text.size(); ++i) {
         wchar_t c = text[i];
@@ -45,8 +44,7 @@ std::wstring HexToCharacters(const std::wstring &text) {
             size_t count = 0;
             for (; count < limit && i + 2 + count < text.size(); ++count) {
                 int h = Digit(text[i + 2 + count]);
-                if (h < 0)
-                    break;
+                if (h < 0) break;
                 value = (value << 4) | h;
             }
             if (count >= minimum && value <= 0x10FFFF) {
@@ -64,7 +62,7 @@ std::wstring HexToCharacters(const std::wstring &text) {
     }
     return out;
 }
-std::wstring Escape(const std::wstring &text, int menu, bool resourceScript) {
+std::wstring Escape(const std::wstring& text, int menu, bool resourceScript) {
     std::wstring out;
     for (size_t i = 0; i < text.size(); ++i) {
         wchar_t c = text[i];
@@ -107,13 +105,11 @@ std::wstring Escape(const std::wstring &text, int menu, bool resourceScript) {
     return out;
 }
 } // namespace
-char *EditMapTextCase(int menu, const char *text, size_t &length, UINT codePage) noexcept {
-    if (menu == pluginCaseMapping)
-        return selectionMapper ? selectionMapper(text, length, codePage) : nullptr;
+char* EditMapTextCase(int menu, const char* text, size_t& length, UINT codePage) noexcept {
+    if (menu == pluginCaseMapping) return selectionMapper ? selectionMapper(text, length, codePage) : nullptr;
     try {
         int count = MultiByteToWideChar(codePage, 0, text, static_cast<int>(length), nullptr, 0);
-        if (!count)
-            return nullptr;
+        if (!count) return nullptr;
         std::wstring wide(count, L'\0');
         MultiByteToWideChar(codePage, 0, text, static_cast<int>(length), wide.data(), count);
         std::wstring mapped = wide;
@@ -147,7 +143,7 @@ char *EditMapTextCase(int menu, const char *text, size_t &length, UINT codePage)
         case IDM_EDIT_SENTENCECASE: {
             mapped = Map(wide, LCMAP_LOWERCASE | LCMAP_LINGUISTIC_CASING);
             bool start = true;
-            for (auto &c : mapped) {
+            for (auto& c : mapped) {
                 if (std::wstring_view(L"\r\n.;!?。．！？；\u0085\u2028\u2029").find(c) != std::wstring_view::npos)
                     start = true;
                 else if (start && IsCharAlphaNumericW(c)) {
@@ -159,7 +155,7 @@ char *EditMapTextCase(int menu, const char *text, size_t &length, UINT codePage)
             break;
         }
         default:
-            for (auto &c : mapped)
+            for (auto& c : mapped)
                 c = IsCharUpperW(c)   ? static_cast<wchar_t>(reinterpret_cast<ULONG_PTR>(
                                             CharLowerW(reinterpret_cast<LPWSTR>(static_cast<ULONG_PTR>(c)))))
                     : IsCharLowerW(c) ? static_cast<wchar_t>(reinterpret_cast<ULONG_PTR>(
@@ -167,13 +163,11 @@ char *EditMapTextCase(int menu, const char *text, size_t &length, UINT codePage)
                                       : c;
             break;
         }
-        if (mapped == wide)
-            return nullptr;
+        if (mapped == wide) return nullptr;
         int size = WideCharToMultiByte(codePage, 0, mapped.data(), static_cast<int>(mapped.size()), nullptr, 0, nullptr,
                                        nullptr);
-        auto *result = static_cast<char *>(Allocate(static_cast<size_t>(size) + 1));
-        if (!result)
-            return nullptr;
+        auto* result = static_cast<char*>(Allocate(static_cast<size_t>(size) + 1));
+        if (!result) return nullptr;
         WideCharToMultiByte(codePage, 0, mapped.data(), static_cast<int>(mapped.size()), result, size, nullptr,
                             nullptr);
         length = size;
@@ -183,19 +177,17 @@ char *EditMapTextCase(int menu, const char *text, size_t &length, UINT codePage)
     }
 }
 
-void ApplyDocumentCaseMapping(EditorDocument &document, UINT command) {
-    const auto *previous = mappingDocument;
+void ApplyDocumentCaseMapping(EditorDocument& document, UINT command) {
+    const auto* previous = mappingDocument;
     struct Restore {
-        const EditorDocument *previous;
-        ~Restore() {
-            mappingDocument = previous;
-        }
+        const EditorDocument* previous;
+        ~Restore() { mappingDocument = previous; }
     } restore{previous};
     mappingDocument = &document;
     document.Send(SCI_CUSTOMCASEMAPPING, command);
 }
 
-void ApplyDocumentCaseMapping(EditorDocument &document, MultiPadSelectionMapper mapper) {
+void ApplyDocumentCaseMapping(EditorDocument& document, MultiPadSelectionMapper mapper) {
     struct Restore {
         MultiPadSelectionMapper previous;
         ~Restore() { selectionMapper = previous; }

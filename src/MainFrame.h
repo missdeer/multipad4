@@ -15,7 +15,7 @@
 class MainFrame;
 enum class SaveMode { Normal, As, Copy };
 class MainFrame : public WinWindow {
-public:
+  public:
     static constexpr auto PortableWindowProperty = L"MultiPad4.Portable";
     HWND m_hWndMDIClient = nullptr, m_hWndToolBar = nullptr, m_hWndStatusBar = nullptr;
     HWND Create(const RECT& position, HINSTANCE instance);
@@ -54,7 +54,8 @@ public:
     std::array<std::wstring, 10> statusArguments;
     std::array<int, 13> statusExtents{}, statusEdges{};
     unsigned statusValuesValid = 0, statusInvalid = (1u << 13) - 1;
-    bool statusMeasureInvalid = true, statusPartsInvalid = true, statusObserved = false, statusLocaleValid = false, statusFormatValid = false;
+    bool statusMeasureInvalid = true, statusPartsInvalid = true, statusObserved = false, statusLocaleValid = false,
+         statusFormatValid = false;
     UINT_PTR statusIdentity = 0;
     bool statusMapped = false;
     wchar_t statusSeparator = L',';
@@ -76,7 +77,8 @@ public:
     EditorDocument* NewDocument();
     bool Open(const std::filesystem::path& path, std::optional<files::Encoding> forcedEncoding = std::nullopt);
     bool Save(EditorDocument& document, SaveMode mode = SaveMode::Normal, bool keepBackup = false);
-    bool SaveTo(EditorDocument& document, const std::filesystem::path& path, bool copy = false, bool keepBackup = false);
+    bool SaveTo(EditorDocument& document, const std::filesystem::path& path, bool copy = false,
+                bool keepBackup = false);
     bool Reload(EditorDocument& document);
     bool Close(int index, bool confirm = true);
     EditorDocument* AddDocument(std::unique_ptr<EditorDocument> document);
@@ -98,16 +100,24 @@ public:
     void Error(const std::exception& error);
     LRESULT Dispatch(UINT message, WPARAM w, LPARAM l, BOOL& handled);
     LRESULT OnArrangeMDI(WORD, WORD command, HWND, BOOL&) {
-        if (command == ID_WINDOW_CASCADE) ::SendMessageW(m_hWndMDIClient, WM_MDICASCADE, 0, 0);
-        else if (command == ID_WINDOW_ARRANGE) ::SendMessageW(m_hWndMDIClient, WM_MDIICONARRANGE, 0, 0);
-        else ::SendMessageW(m_hWndMDIClient, WM_MDITILE, command == ID_WINDOW_TILE_VERT ? MDITILE_VERTICAL : MDITILE_HORIZONTAL, 0);
+        if (command == ID_WINDOW_CASCADE)
+            ::SendMessageW(m_hWndMDIClient, WM_MDICASCADE, 0, 0);
+        else if (command == ID_WINDOW_ARRANGE)
+            ::SendMessageW(m_hWndMDIClient, WM_MDIICONARRANGE, 0, 0);
+        else
+            ::SendMessageW(m_hWndMDIClient, WM_MDITILE,
+                           command == ID_WINDOW_TILE_VERT ? MDITILE_VERTICAL : MDITILE_HORIZONTAL, 0);
         return 0;
     }
-    LRESULT OnPluginNotify(UINT, WPARAM, LPARAM l, BOOL&) { return plugins.ScintillaNotification(*reinterpret_cast<SCNotification*>(l)); }
+    LRESULT OnPluginNotify(UINT, WPARAM, LPARAM l, BOOL&) {
+        return plugins.ScintillaNotification(*reinterpret_cast<SCNotification*>(l));
+    }
     LRESULT OnPluginMessage(UINT msg, WPARAM w, LPARAM l, BOOL&) { return plugins.Message(msg, w, l); }
     LRESULT OnPluginAdmin(WORD, WORD id, HWND, BOOL&) {
-        if (id == IDM_SETTING_PLUGINADM) pluginAdmin.Show(*this);
-        else ShellExecuteW(m_hWnd, L"open", plugins.home.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (id == IDM_SETTING_PLUGINADM)
+            pluginAdmin.Show(*this);
+        else
+            ShellExecuteW(m_hWnd, L"open", plugins.home.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         return 0;
     }
     LRESULT OnPluginCommand(WORD, WORD id, HWND, BOOL&);
@@ -118,8 +128,14 @@ public:
     LRESULT OnChanged(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnCloseTab(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnTabContextMenu(UINT, WPARAM, LPARAM, BOOL&);
-    LRESULT OnTabActivated(UINT, WPARAM, LPARAM child, BOOL&) { tabStrip.SyncSelection(reinterpret_cast<HWND>(child)); return 0; }
-    LRESULT OnDockLayout(UINT, WPARAM, LPARAM, BOOL&) { UpdateLayout(); return 0; }
+    LRESULT OnTabActivated(UINT, WPARAM, LPARAM child, BOOL&) {
+        tabStrip.SyncSelection(reinterpret_cast<HWND>(child));
+        return 0;
+    }
+    LRESULT OnDockLayout(UINT, WPARAM, LPARAM, BOOL&) {
+        UpdateLayout();
+        return 0;
+    }
     LRESULT OnMenu(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnDpi(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnSize(UINT, WPARAM, LPARAM, BOOL&);
@@ -138,6 +154,7 @@ public:
     LRESULT OnContextMenu(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnMenuSelect(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnDeferredCommand(UINT, WPARAM, LPARAM, BOOL&);
-private:
+
+  private:
     static LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM w, LPARAM l);
 };

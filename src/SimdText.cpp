@@ -22,7 +22,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-
 #include "SimdText.h"
 #include <windows.h>
 #include <algorithm>
@@ -35,7 +34,7 @@ namespace simd {
 namespace {
 constexpr int SC_EOL_CRLF = 0, SC_EOL_CR = 1, SC_EOL_LF = 2;
 constexpr int CPI_DEFAULT = 0, CPI_UNICODE = 1;
-void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexcept {
+void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexcept {
     /* '\r' and '\n' is not reused (e.g. as trailing byte in DBCS) by any known encoding,
     it's safe to check whole data byte by byte.*/
 
@@ -43,12 +42,12 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
     size_t lineCountCR = 0;
     size_t lineCountLF = 0;
 
-    const uint8_t *ptr = reinterpret_cast<const uint8_t *>(lpData);
+    const uint8_t* ptr = reinterpret_cast<const uint8_t*>(lpData);
     // No NULL-terminated requirement for *ptr == '\n'
 #if NP2_USE_SSE2 || NP2_USE_AVX2
-    const uint8_t * const end = ptr + cbData;
+    const uint8_t* const end = ptr + cbData;
 #else
-    const uint8_t * const end = ptr + cbData - 1;
+    const uint8_t* const end = ptr + cbData - 1;
 #endif
 
 #if NP2_USE_AVX512
@@ -70,7 +69,7 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
             const uint64_t maskCRLF = maskCR & maskLF; // CR+LF
             lineCountCRLF += np2_popcount64(maskCRLF);
             maskLF = andn_u64(maskCR, maskLF); // LF alone
-            maskCR = maskCRLF ^ maskCR; // CR alone (with one position offset)
+            maskCR = maskCRLF ^ maskCR;        // CR alone (with one position offset)
             if (maskCR) {
                 lineCountCR += np2_popcount64(maskCR);
             }
@@ -98,7 +97,7 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
             const uint64_t maskCRLF = maskCR & maskLF; // CR+LF
             lineCountCRLF += np2_popcount64(maskCRLF);
             maskLF = andn_u64(maskCR, maskLF); // LF alone
-            maskCR = maskCRLF ^ maskCR; // CR alone (with one position offset)
+            maskCR = maskCRLF ^ maskCR;        // CR alone (with one position offset)
             if (maskCR) {
                 lineCountCR += np2_popcount64(maskCR);
             }
@@ -113,10 +112,10 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
     uint8_t lastCR = 0;
     const __m256i vectCR = _mm256_set1_epi8('\r');
     const __m256i vectLF = _mm256_set1_epi8('\n');
-    while (static_cast<size_t>(end - ptr) >= 2*sizeof(__m256i)) {
-        const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(ptr));
-        const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(ptr + sizeof(__m256i)));
-        ptr += 2*sizeof(__m256i);
+    while (static_cast<size_t>(end - ptr) >= 2 * sizeof(__m256i)) {
+        const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr));
+        const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + sizeof(__m256i)));
+        ptr += 2 * sizeof(__m256i);
         uint64_t maskCR = mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk1, vectCR));
         uint64_t maskLF = mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk1, vectLF));
         maskLF |= static_cast<uint64_t>(mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk2, vectLF))) << sizeof(__m256i);
@@ -131,7 +130,7 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
             const uint64_t maskCRLF = maskCR & maskLF; // CR+LF
             lineCountCRLF += np2_popcount64(maskCRLF);
             maskLF = andn_u64(maskCR, maskLF); // LF alone
-            maskCR = maskCRLF ^ maskCR; // CR alone (with one position offset)
+            maskCR = maskCRLF ^ maskCR;        // CR alone (with one position offset)
             if (maskCR) {
                 lineCountCR += np2_popcount64(maskCR);
             }
@@ -142,14 +141,14 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
     }
 
     if (ptr < end) {
-        uint8_t buffer[2*sizeof(__m256i)];
+        uint8_t buffer[2 * sizeof(__m256i)];
         const __m256i zero = _mm256_setzero_si256();
-        _mm256_storeu_si256(reinterpret_cast<__m256i *>(buffer), zero);
-        _mm256_storeu_si256(reinterpret_cast<__m256i *>(buffer + sizeof(__m256i)), zero);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(buffer), zero);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(buffer + sizeof(__m256i)), zero);
         __movsb(buffer, ptr, end - ptr);
 
-        const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<__m256i *>(buffer));
-        const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<__m256i *>(buffer + sizeof(__m256i)));
+        const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<__m256i*>(buffer));
+        const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<__m256i*>(buffer + sizeof(__m256i)));
         uint64_t maskCR = mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk1, vectCR));
         uint64_t maskLF = mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk1, vectLF));
         maskLF |= static_cast<uint64_t>(mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk2, vectLF))) << sizeof(__m256i);
@@ -163,7 +162,7 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
             const uint64_t maskCRLF = maskCR & maskLF; // CR+LF
             lineCountCRLF += np2_popcount64(maskCRLF);
             maskLF = andn_u64(maskCR, maskLF); // LF alone
-            maskCR = maskCRLF ^ maskCR; // CR alone (with one position offset)
+            maskCR = maskCRLF ^ maskCR;        // CR alone (with one position offset)
             if (maskCR) {
                 lineCountCR += np2_popcount64(maskCR);
             }
@@ -179,20 +178,20 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
     const __m128i vectCR = _mm_set1_epi8('\r');
     const __m128i vectLF = _mm_set1_epi8('\n');
     uint8_t lastCR = 0;
-    while (static_cast<size_t>(end - ptr) >= 4*sizeof(__m128i)) {
-        const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(ptr));
-        const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(ptr + sizeof(__m128i)));
-        const __m128i chunk3 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(ptr + 2*sizeof(__m128i)));
-        const __m128i chunk4 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(ptr + 3*sizeof(__m128i)));
-        ptr += 4*sizeof(__m128i);
+    while (static_cast<size_t>(end - ptr) >= 4 * sizeof(__m128i)) {
+        const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr));
+        const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + sizeof(__m128i)));
+        const __m128i chunk3 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + 2 * sizeof(__m128i)));
+        const __m128i chunk4 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + 3 * sizeof(__m128i)));
+        ptr += 4 * sizeof(__m128i);
         uint64_t maskCR = mm_movemask_epi8(_mm_cmpeq_epi8(chunk1, vectCR));
         uint64_t maskLF = mm_movemask_epi8(_mm_cmpeq_epi8(chunk1, vectLF));
         maskCR |= mm_movemask_epi8(_mm_cmpeq_epi8(chunk2, vectCR)) << sizeof(__m128i);
         maskLF |= mm_movemask_epi8(_mm_cmpeq_epi8(chunk2, vectLF)) << sizeof(__m128i);
-        maskCR |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk3, vectCR))) << 2*sizeof(__m128i);
-        maskLF |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk3, vectLF))) << 2*sizeof(__m128i);
-        maskLF |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk4, vectLF))) << 3*sizeof(__m128i);
-        maskCR |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk4, vectCR))) << 3*sizeof(__m128i);
+        maskCR |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk3, vectCR))) << 2 * sizeof(__m128i);
+        maskLF |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk3, vectLF))) << 2 * sizeof(__m128i);
+        maskLF |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk4, vectLF))) << 3 * sizeof(__m128i);
+        maskCR |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk4, vectCR))) << 3 * sizeof(__m128i);
 
         if (maskCR | lastCR) {
             lastCR = _addcarry_u64(lastCR, maskCR, maskCR, &maskCR);
@@ -200,10 +199,10 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
             // maskCR and maskLF never have some bit set, after shifting maskCR by 1 bit,
             // the bits both set in maskCR and maskLF represents CR+LF;
             // the bits only set in maskCR or maskLF represents individual CR or LF.
-            const uint64_t maskCRLF = maskCR & maskLF; // CR+LF
-            const uint64_t maskCR_LF = maskCR ^ maskLF;// CR alone or LF alone
-            maskLF = maskCR_LF & maskLF; // LF alone
-            maskCR = maskCR_LF ^ maskLF; // CR alone (with one position offset)
+            const uint64_t maskCRLF = maskCR & maskLF;  // CR+LF
+            const uint64_t maskCR_LF = maskCR ^ maskLF; // CR alone or LF alone
+            maskLF = maskCR_LF & maskLF;                // LF alone
+            maskCR = maskCR_LF ^ maskLF;                // CR alone (with one position offset)
             if (maskCRLF) {
                 lineCountCRLF += np2_popcount64(maskCRLF);
             }
@@ -217,36 +216,36 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
     }
 
     if (ptr < end) {
-        alignas(16) uint8_t buffer[4*sizeof(__m128i)];
+        alignas(16) uint8_t buffer[4 * sizeof(__m128i)];
         const __m128 zero = _mm_setzero_ps();
-        _mm_store_ps(reinterpret_cast<float *>(buffer), zero);
-        _mm_store_ps(reinterpret_cast<float *>(buffer + sizeof(__m128)), zero);
-        _mm_store_ps(reinterpret_cast<float *>(buffer + 2*sizeof(__m128)), zero);
-        _mm_store_ps(reinterpret_cast<float *>(buffer + 3*sizeof(__m128)), zero);
+        _mm_store_ps(reinterpret_cast<float*>(buffer), zero);
+        _mm_store_ps(reinterpret_cast<float*>(buffer + sizeof(__m128)), zero);
+        _mm_store_ps(reinterpret_cast<float*>(buffer + 2 * sizeof(__m128)), zero);
+        _mm_store_ps(reinterpret_cast<float*>(buffer + 3 * sizeof(__m128)), zero);
         __movsb(buffer, ptr, end - ptr);
 
-        const __m128i chunk1 = _mm_load_si128(reinterpret_cast<__m128i *>(buffer));
-        const __m128i chunk2 = _mm_load_si128(reinterpret_cast<__m128i *>(buffer + sizeof(__m128i)));
-        const __m128i chunk3 = _mm_load_si128(reinterpret_cast<__m128i *>(buffer + 2*sizeof(__m128i)));
-        const __m128i chunk4 = _mm_load_si128(reinterpret_cast<__m128i *>(buffer + 3*sizeof(__m128i)));
+        const __m128i chunk1 = _mm_load_si128(reinterpret_cast<__m128i*>(buffer));
+        const __m128i chunk2 = _mm_load_si128(reinterpret_cast<__m128i*>(buffer + sizeof(__m128i)));
+        const __m128i chunk3 = _mm_load_si128(reinterpret_cast<__m128i*>(buffer + 2 * sizeof(__m128i)));
+        const __m128i chunk4 = _mm_load_si128(reinterpret_cast<__m128i*>(buffer + 3 * sizeof(__m128i)));
         uint64_t maskCR = mm_movemask_epi8(_mm_cmpeq_epi8(chunk1, vectCR));
         uint64_t maskLF = mm_movemask_epi8(_mm_cmpeq_epi8(chunk1, vectLF));
         maskCR |= mm_movemask_epi8(_mm_cmpeq_epi8(chunk2, vectCR)) << sizeof(__m128i);
         maskLF |= mm_movemask_epi8(_mm_cmpeq_epi8(chunk2, vectLF)) << sizeof(__m128i);
-        maskCR |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk3, vectCR))) << 2*sizeof(__m128i);
-        maskLF |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk3, vectLF))) << 2*sizeof(__m128i);
-        maskLF |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk4, vectLF))) << 3*sizeof(__m128i);
-        maskCR |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk4, vectCR))) << 3*sizeof(__m128i);
+        maskCR |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk3, vectCR))) << 2 * sizeof(__m128i);
+        maskLF |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk3, vectLF))) << 2 * sizeof(__m128i);
+        maskLF |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk4, vectLF))) << 3 * sizeof(__m128i);
+        maskCR |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk4, vectCR))) << 3 * sizeof(__m128i);
 
         if (maskCR | lastCR) {
             lastCR = _addcarry_u64(lastCR, maskCR, maskCR, &maskCR);
             _addcarry_u64(lastCR, lineCountCR, 0, &lineCountCR);
             lastCR = 0;
 
-            const uint64_t maskCRLF = maskCR & maskLF; // CR+LF
-            const uint64_t maskCR_LF = maskCR ^ maskLF;// CR alone or LF alone
-            maskLF = maskCR_LF & maskLF; // LF alone
-            maskCR = maskCR_LF ^ maskLF; // CR alone (with one position offset)
+            const uint64_t maskCRLF = maskCR & maskLF;  // CR+LF
+            const uint64_t maskCR_LF = maskCR ^ maskLF; // CR alone or LF alone
+            maskLF = maskCR_LF & maskLF;                // LF alone
+            maskCR = maskCR_LF ^ maskLF;                // CR alone (with one position offset)
             if (maskCRLF) {
                 lineCountCRLF += np2_popcount64(maskCRLF);
             }
@@ -264,10 +263,10 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
     const __m128i vectCR = _mm_set1_epi8('\r');
     const __m128i vectLF = _mm_set1_epi8('\n');
     // not accumulate lastCR due to less register on x86
-    while (ptr + 2*sizeof(__m128i) < end) {
-        const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(ptr));
-        const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(ptr + sizeof(__m128i)));
-        ptr += 2*sizeof(__m128i);
+    while (ptr + 2 * sizeof(__m128i) < end) {
+        const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr));
+        const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + sizeof(__m128i)));
+        ptr += 2 * sizeof(__m128i);
         uint32_t maskCR = mm_movemask_epi8(_mm_cmpeq_epi8(chunk1, vectCR));
         uint32_t maskLF = mm_movemask_epi8(_mm_cmpeq_epi8(chunk1, vectLF));
         maskLF |= mm_movemask_epi8(_mm_cmpeq_epi8(chunk2, vectLF)) << sizeof(__m128i);
@@ -287,10 +286,10 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
             // maskCR and maskLF never have some bit set, after shifting maskCR by 1 bit,
             // the bits both set in maskCR and maskLF represents CR+LF;
             // the bits only set in maskCR or maskLF represents individual CR or LF.
-            const uint32_t maskCRLF = maskCR & maskLF; // CR+LF
-            const uint32_t maskCR_LF = maskCR ^ maskLF;// CR alone or LF alone
-            maskLF = maskCR_LF & maskLF; // LF alone
-            maskCR = maskCR_LF ^ maskLF; // CR alone (with one position offset)
+            const uint32_t maskCRLF = maskCR & maskLF;  // CR+LF
+            const uint32_t maskCR_LF = maskCR ^ maskLF; // CR alone or LF alone
+            maskLF = maskCR_LF & maskLF;                // LF alone
+            maskCR = maskCR_LF ^ maskLF;                // CR alone (with one position offset)
             if (maskCRLF) {
                 lineCountCRLF += np2_popcount(maskCRLF);
             }
@@ -304,14 +303,14 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
     }
 
     if (ptr < end) {
-        uint8_t buffer[2*sizeof(__m128i)];
+        uint8_t buffer[2 * sizeof(__m128i)];
         const __m128 zero = _mm_setzero_ps();
-        _mm_storeu_ps(reinterpret_cast<float *>(buffer), zero);
-        _mm_storeu_ps(reinterpret_cast<float *>(buffer + sizeof(__m128)), zero);
+        _mm_storeu_ps(reinterpret_cast<float*>(buffer), zero);
+        _mm_storeu_ps(reinterpret_cast<float*>(buffer + sizeof(__m128)), zero);
         __movsb(buffer, ptr, end - ptr);
 
-        const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<__m128i *>(buffer));
-        const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<__m128i *>(buffer + sizeof(__m128i)));
+        const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<__m128i*>(buffer));
+        const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<__m128i*>(buffer + sizeof(__m128i)));
         uint32_t maskCR = mm_movemask_epi8(_mm_cmpeq_epi8(chunk1, vectCR));
         uint32_t maskLF = mm_movemask_epi8(_mm_cmpeq_epi8(chunk1, vectLF));
         maskLF |= mm_movemask_epi8(_mm_cmpeq_epi8(chunk2, vectLF)) << sizeof(__m128i);
@@ -321,10 +320,10 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
             const uint8_t lastCR = _addcarry_u32(0, maskCR, maskCR, &maskCR);
             _addcarry_u32(lastCR, lineCountCR, 0, &lineCountCR);
 
-            const uint32_t maskCRLF = maskCR & maskLF; // CR+LF
-            const uint32_t maskCR_LF = maskCR ^ maskLF;// CR alone or LF alone
-            maskLF = maskCR_LF & maskLF; // LF alone
-            maskCR = maskCR_LF ^ maskLF; // CR alone (with one position offset)
+            const uint32_t maskCRLF = maskCR & maskLF;  // CR+LF
+            const uint32_t maskCR_LF = maskCR ^ maskLF; // CR alone or LF alone
+            maskLF = maskCR_LF & maskLF;                // LF alone
+            maskCR = maskCR_LF ^ maskLF;                // CR alone (with one position offset)
             if (maskCRLF) {
                 lineCountCRLF += np2_popcount(maskCRLF);
             }
@@ -418,9 +417,9 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings &status) noexce
     status.bInconsistent = ((!!lineCountCRLF) + (!!lineCountCR) + (!!lineCountLF)) > 1;
     status.totalLineCount = lineCountCRLF + lineCountCR + lineCountLF + 1;
 }
-static int DetectUTF16LatinExt(const char *pTest, DWORD nLength) noexcept {
-    const char *pt = pTest;
-    const char * const end = pt + nLength;
+static int DetectUTF16LatinExt(const char* pTest, DWORD nLength) noexcept {
+    const char* pt = pTest;
+    const char* const end = pt + nLength;
 
 #if NP2_USE_AVX512
     const uint64_t high = UINT64_MAX << (nLength & (sizeof(__m512i) - 1));
@@ -458,10 +457,10 @@ static int DetectUTF16LatinExt(const char *pTest, DWORD nLength) noexcept {
     __m256i test = _mm256_set1_epi16(-0x0800); // 0xF800
     uint32_t expected = 0xAAAAAAAA;
     do {
-        const __m256i chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(pt));
+        const __m256i chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(pt));
         pt += sizeof(__m256i);
         if (_mm256_testz_si256(chunk, test) == 0)
-        //if (andn_u32(mask, expected) != 0)
+        // if (andn_u32(mask, expected) != 0)
         {
 #if NP2_USE_AVX512
             uint32_t mask = _mm256_testn_epi8_mask(chunk, test);
@@ -491,14 +490,14 @@ static int DetectUTF16LatinExt(const char *pTest, DWORD nLength) noexcept {
     const uint32_t high = UINT32_MAX << padding;
     const uint32_t lower = ~high; // (1 << padding) - 1
     padding = padding ? high : 0;
-    nLength &= 2*sizeof(__m128i) - 1;
+    nLength &= 2 * sizeof(__m128i) - 1;
     __m128i test = _mm_set1_epi16(-0x0800); // 0xF800
     const __m128i zero = _mm_setzero_si128();
     uint32_t expected = 0xAAAA;
     do {
-        const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(pt));
-        const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(pt + sizeof(__m128i)));
-        pt += 2*sizeof(__m128i);
+        const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt));
+        const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt + sizeof(__m128i)));
+        pt += 2 * sizeof(__m128i);
         uint32_t mask = ~_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(_mm_or_si128(chunk1, chunk2), test), zero));
         if ((mask & expected) != 0) {
             if (pt > end) {
@@ -528,10 +527,10 @@ static int DetectUTF16LatinExt(const char *pTest, DWORD nLength) noexcept {
     // end NP2_USE_SSE2
 #elif defined(_WIN64)
     nLength &= sizeof(uint64_t) - 1;
-    nLength = (sizeof(uint64_t) - nLength)*8;
+    nLength = (sizeof(uint64_t) - nLength) * 8;
     uint64_t expected = UINT64_C(0xF800F800F800F800);
     do {
-        uint64_t value = *(reinterpret_cast<const uint64_t *>(pt));
+        uint64_t value = *(reinterpret_cast<const uint64_t*>(pt));
         pt += sizeof(uint64_t);
         if ((value & expected) != 0) {
             if (pt > end) {
@@ -554,10 +553,10 @@ static int DetectUTF16LatinExt(const char *pTest, DWORD nLength) noexcept {
     // end _WIN64
 #else
     nLength &= sizeof(uint32_t) - 1;
-    nLength = (sizeof(uint32_t) - nLength)*8;
+    nLength = (sizeof(uint32_t) - nLength) * 8;
     uint32_t expected = 0xF800F800U;
     do {
-        uint32_t value = *(reinterpret_cast<const uint32_t *>(pt));
+        uint32_t value = *(reinterpret_cast<const uint32_t*>(pt));
         pt += sizeof(uint32_t);
         if ((value & expected) != 0) {
             if (pt > end) {
@@ -588,29 +587,17 @@ __attribute__((__always_inline__)) static inline
 #else
 static __forceinline
 #endif
-bool z_validate_vec_avx2(__m256i bytes, __m256i shifted_bytes, uint32_t *last_cont) noexcept {
+    bool z_validate_vec_avx2(__m256i bytes, __m256i shifted_bytes, uint32_t* last_cont) noexcept {
     // Error lookup tables for the first, second, and third nibbles
     // Simple macro to make a vector lookup table for use with vpshufb. Since
     // AVX2 is two 16-byte halves, we duplicate the input values.
-#define V_TABLE_16(...)     _mm256_setr_epi8(__VA_ARGS__, __VA_ARGS__)
-    const __m256i error_1 = V_TABLE_16(
-        0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00,
-        0x01, 0x00, 0x06, 0x38
-    );
-    const __m256i error_2 = V_TABLE_16(
-        0x0B, 0x01, 0x00, 0x00,
-        0x10, 0x20, 0x20, 0x20,
-        0x20, 0x20, 0x20, 0x20,
-        0x20, 0x24, 0x20, 0x20
-    );
-    const __m256i error_3 = V_TABLE_16(
-        0x29, 0x29, 0x29, 0x29,
-        0x29, 0x29, 0x29, 0x29,
-        0x2B, 0x33, 0x35, 0x35,
-        0x31, 0x31, 0x31, 0x31
-    );
+#define V_TABLE_16(...) _mm256_setr_epi8(__VA_ARGS__, __VA_ARGS__)
+    const __m256i error_1 =
+        V_TABLE_16(0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x38);
+    const __m256i error_2 =
+        V_TABLE_16(0x0B, 0x01, 0x00, 0x00, 0x10, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x24, 0x20, 0x20);
+    const __m256i error_3 =
+        V_TABLE_16(0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0x2B, 0x33, 0x35, 0x35, 0x31, 0x31, 0x31, 0x31);
 #undef V_TABLE_16
 
     // Quick skip for ascii-only input. If there are no bytes with the high bit
@@ -677,7 +664,7 @@ bool z_validate_vec_avx2(__m256i bytes, __m256i shifted_bytes, uint32_t *last_co
     return true;
 }
 
-bool IsUTF8(const char *data, DWORD length) noexcept {
+bool IsUTF8(const char* data, DWORD length) noexcept {
     // Keep continuation bits from the previous iteration that carry over to
     // each input chunk vector
     uint32_t last_cont = 0;
@@ -689,7 +676,7 @@ bool IsUTF8(const char *data, DWORD length) noexcept {
         // Since we don't want to read the memory before the data pointer
         // (which might not even be mapped), for the first chunk of input just
         // use vector instructions.
-        __m256i shifted_bytes = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(data));
+        __m256i shifted_bytes = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data));
         //__m256i shl_16 = _mm256_permute2x128_si256(shifted_bytes, _mm256_setzero_si256(), 0x03);
         __m256i shl_16 = _mm256_permute2x128_si256(shifted_bytes, shifted_bytes, 10);
         shifted_bytes = _mm256_alignr_epi8(shifted_bytes, shl_16, 15);
@@ -697,13 +684,14 @@ bool IsUTF8(const char *data, DWORD length) noexcept {
         // Loop over input in sizeof(__m256i)-byte chunks, as long as we can safely read
         // that far into memory
         for (; offset + sizeof(__m256i) < length; offset += sizeof(__m256i)) {
-            const __m256i bytes = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(data + offset));
+            const __m256i bytes = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + offset));
             if (!z_validate_vec_avx2(bytes, shifted_bytes, &last_cont)) {
                 return false;
             }
             // Only load the shifted vector when another full iteration follows.
-            if (offset + 2*sizeof(__m256i) < length) {
-            shifted_bytes = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(data + offset + sizeof(__m256i) - 1));
+            if (offset + 2 * sizeof(__m256i) < length) {
+                shifted_bytes =
+                    _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + offset + sizeof(__m256i) - 1));
             }
         }
     }
@@ -712,16 +700,16 @@ bool IsUTF8(const char *data, DWORD length) noexcept {
     // just fill in a buffer, reading bytes only up to length, and load from that.
     if (offset < length) {
         uint8_t buffer[sizeof(__m256i) + 1];
-        _mm256_storeu_si256(reinterpret_cast<__m256i *>(buffer), _mm256_setzero_si256());
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(buffer), _mm256_setzero_si256());
         buffer[sizeof(__m256i)] = 0;
 
         if (offset != 0) {
             buffer[0] = data[offset - 1];
         }
-        __movsb(buffer + 1, reinterpret_cast<const uint8_t *>(data + offset), length - offset);
+        __movsb(buffer + 1, reinterpret_cast<const uint8_t*>(data + offset), length - offset);
 
-        const __m256i shifted_bytes = _mm256_loadu_si256(reinterpret_cast<__m256i *>(buffer));
-        const __m256i bytes = _mm256_loadu_si256(reinterpret_cast<__m256i *>(buffer + 1));
+        const __m256i shifted_bytes = _mm256_loadu_si256(reinterpret_cast<__m256i*>(buffer));
+        const __m256i bytes = _mm256_loadu_si256(reinterpret_cast<__m256i*>(buffer + 1));
         if (!z_validate_vec_avx2(bytes, shifted_bytes, &last_cont)) {
             return false;
         }
@@ -742,26 +730,14 @@ __attribute__((__target__("ssse3"), __always_inline__)) static inline
 #else
 static __forceinline
 #endif
-bool z_validate_vec_sse4(__m128i bytes, __m128i shifted_bytes, uint32_t *last_cont) noexcept {
+    bool z_validate_vec_sse4(__m128i bytes, __m128i shifted_bytes, uint32_t* last_cont) noexcept {
     // Error lookup tables for the first, second, and third nibbles
-    const __m128i error_1 = _mm_setr_epi8(
-        0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00,
-        0x01, 0x00, 0x06, 0x38
-    );
-    const __m128i error_2 = _mm_setr_epi8(
-        0x0B, 0x01, 0x00, 0x00,
-        0x10, 0x20, 0x20, 0x20,
-        0x20, 0x20, 0x20, 0x20,
-        0x20, 0x24, 0x20, 0x20
-    );
-    const __m128i error_3 = _mm_setr_epi8(
-        0x29, 0x29, 0x29, 0x29,
-        0x29, 0x29, 0x29, 0x29,
-        0x2B, 0x33, 0x35, 0x35,
-        0x31, 0x31, 0x31, 0x31
-    );
+    const __m128i error_1 =
+        _mm_setr_epi8(0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x38);
+    const __m128i error_2 =
+        _mm_setr_epi8(0x0B, 0x01, 0x00, 0x00, 0x10, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x24, 0x20, 0x20);
+    const __m128i error_3 =
+        _mm_setr_epi8(0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0x29, 0x2B, 0x33, 0x35, 0x35, 0x31, 0x31, 0x31, 0x31);
 
     // Quick skip for ascii-only input. If there are no bytes with the high bit
     // set, we don't need to do any more work. We return either valid or
@@ -837,7 +813,7 @@ bool z_validate_vec_sse4(__m128i bytes, __m128i shifted_bytes, uint32_t *last_co
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((__target__("ssse3")))
 #endif
-static inline bool z_validate_utf8_sse4(const char *data, DWORD length) noexcept {
+static inline bool z_validate_utf8_sse4(const char* data, DWORD length) noexcept {
     // Keep continuation bits from the previous iteration that carry over to
     // each input chunk vector
     uint32_t last_cont = 0;
@@ -849,20 +825,20 @@ static inline bool z_validate_utf8_sse4(const char *data, DWORD length) noexcept
         // Since we don't want to read the memory before the data pointer
         // (which might not even be mapped), for the first chunk of input just
         // use vector instructions.
-        __m128i shifted_bytes = _mm_loadu_si128(reinterpret_cast<const __m128i *>(data));
-        //shifted_bytes = _mm_alignr_epi8(shifted_bytes, _mm_setzero_si128(), 15);
+        __m128i shifted_bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data));
+        // shifted_bytes = _mm_alignr_epi8(shifted_bytes, _mm_setzero_si128(), 15);
         shifted_bytes = _mm_slli_si128(shifted_bytes, 1);
 
         // Loop over input in sizeof(__m128i)-byte chunks, as long as we can safely read
         // that far into memory
         for (; offset + sizeof(__m128i) < length; offset += sizeof(__m128i)) {
-            const __m128i bytes = _mm_loadu_si128(reinterpret_cast<const __m128i *>(data + offset));
+            const __m128i bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + offset));
             if (!z_validate_vec_sse4(bytes, shifted_bytes, &last_cont)) {
                 return false;
             }
             // Only load the shifted vector when another full iteration follows.
-            if (offset + 2*sizeof(__m128i) < length) {
-            shifted_bytes = _mm_loadu_si128(reinterpret_cast<const __m128i *>(data + offset + sizeof(__m128i) - 1));
+            if (offset + 2 * sizeof(__m128i) < length) {
+                shifted_bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + offset + sizeof(__m128i) - 1));
             }
         }
     }
@@ -871,16 +847,16 @@ static inline bool z_validate_utf8_sse4(const char *data, DWORD length) noexcept
     // just fill in a buffer, reading bytes only up to length, and load from that.
     if (offset < length) {
         uint8_t buffer[sizeof(__m128i) + 1];
-        _mm_storeu_ps(reinterpret_cast<float *>(buffer), _mm_setzero_ps());
+        _mm_storeu_ps(reinterpret_cast<float*>(buffer), _mm_setzero_ps());
         buffer[sizeof(__m128i)] = 0;
 
         if (offset != 0) {
             buffer[0] = data[offset - 1];
         }
-        __movsb(buffer + 1, reinterpret_cast<const uint8_t *>(data + offset), length - offset);
+        __movsb(buffer + 1, reinterpret_cast<const uint8_t*>(data + offset), length - offset);
 
-        const __m128i shifted_bytes = _mm_loadu_si128(reinterpret_cast<__m128i *>(buffer));
-        const __m128i bytes = _mm_loadu_si128(reinterpret_cast<__m128i *>(buffer + 1));
+        const __m128i shifted_bytes = _mm_loadu_si128(reinterpret_cast<__m128i*>(buffer));
+        const __m128i bytes = _mm_loadu_si128(reinterpret_cast<__m128i*>(buffer + 1));
         if (!z_validate_vec_sse4(bytes, shifted_bytes, &last_cont)) {
             return false;
         }
@@ -902,7 +878,7 @@ static inline int did_cpu_supports_ssse3() noexcept {
 // See https://bjoern.hoehrmann.de/utf-8/decoder/dfa/ for details.
 
 #if !NP2_USE_AVX2
-bool IsUTF8(const char *data, DWORD length) noexcept {
+bool IsUTF8(const char* data, DWORD length) noexcept {
 #if NP2_USE_SSE2
     if (true) {
         return z_validate_utf8_sse4(data, length);
@@ -917,26 +893,377 @@ bool IsUTF8(const char *data, DWORD length) noexcept {
     static constexpr uint8_t utf8_dfa[] = {
         // The first part of the table maps bytes to character classes that
         // to reduce the size of the transition table and create bitmasks.
-         0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-         0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-         0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-         0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-         1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,  9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,
-         7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,  7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,
-         8,8,2,2,2,2,2,2,2,2,2,2,2,2,2,2,  2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,
-        10,3,3,3,3,3,3,3,3,3,3,3,3,4,3,3, 11,6,6,6,5,8,8,8,8,8,8,8,8,8,8,8,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        8,
+        8,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        10,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        4,
+        3,
+        3,
+        11,
+        6,
+        6,
+        6,
+        5,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8,
 
         // The second part is a transition table that maps a combination
         // of a state of the automaton and a character class to a state.
-         0,12,24,36,60,96,84,12,12,12,48,72, 12,12,12,12,12,12,12,12,12,12,12,12,
-        12, 0,12,12,12,12,12, 0,12, 0,12,12, 12,24,12,12,12,12,12,24,12,24,12,12,
-        12,12,12,12,12,12,12,24,12,12,12,12, 12,24,12,12,12,12,12,12,12,24,12,12,
-        12,12,12,12,12,12,12,36,12,36,12,12, 12,36,12,12,12,12,12,36,12,36,12,12,
-        12,36,12,12,12,12,12,12,12,12,12,12,
+        0,
+        12,
+        24,
+        36,
+        60,
+        96,
+        84,
+        12,
+        12,
+        12,
+        48,
+        72,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        0,
+        12,
+        12,
+        12,
+        12,
+        12,
+        0,
+        12,
+        0,
+        12,
+        12,
+        12,
+        24,
+        12,
+        12,
+        12,
+        12,
+        12,
+        24,
+        12,
+        24,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        24,
+        12,
+        12,
+        12,
+        12,
+        12,
+        24,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        24,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        36,
+        12,
+        36,
+        12,
+        12,
+        12,
+        36,
+        12,
+        12,
+        12,
+        12,
+        12,
+        36,
+        12,
+        36,
+        12,
+        12,
+        12,
+        36,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
     };
 
-    const uint8_t *pt = reinterpret_cast<const uint8_t *>(data);
-    const uint8_t * const end = pt + length;
+    const uint8_t* pt = reinterpret_cast<const uint8_t*>(data);
+    const uint8_t* const end = pt + length;
     UINT state = UTF8_ACCEPT;
 
 #if 0 // NP2_USE_AVX2
@@ -964,18 +1291,18 @@ bool IsUTF8(const char *data, DWORD length) noexcept {
     }
     // end NP2_USE_AVX2
 #elif NP2_USE_SSE2
-    while (pt + 2*sizeof(__m128i) <= end) {
-        const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(pt));
-        const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(pt + sizeof(__m128i)));
+    while (pt + 2 * sizeof(__m128i) <= end) {
+        const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt));
+        const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt + sizeof(__m128i)));
         const uint32_t mask = mm_movemask_epi8(chunk1) | (mm_movemask_epi8(chunk2) << sizeof(__m128i));
         if (mask) {
             // skip leading and trailing ASCII
-            const DWORD trailing = (state != UTF8_ACCEPT)? 0 : np2_ctz(mask);
+            const DWORD trailing = (state != UTF8_ACCEPT) ? 0 : np2_ctz(mask);
             DWORD leading;
             _BitScanReverse(&leading, mask);
 
-            const uint8_t *temp = pt + trailing;
-            const uint8_t * const endPtr = pt + leading + 1;
+            const uint8_t* temp = pt + trailing;
+            const uint8_t* const endPtr = pt + leading + 1;
             do {
                 state = utf8_dfa[256 + state + utf8_dfa[*temp++]];
             } while (temp < endPtr);
@@ -985,12 +1312,12 @@ bool IsUTF8(const char *data, DWORD length) noexcept {
         } else if (state != UTF8_ACCEPT) {
             return false;
         }
-        pt += 2*sizeof(__m128i);
+        pt += 2 * sizeof(__m128i);
     }
     // end NP2_USE_SSE2
 #elif defined(_WIN64)
     while (pt + sizeof(uint64_t) <= end) {
-        const uint64_t val = *(reinterpret_cast<const uint64_t *>(pt));
+        const uint64_t val = *(reinterpret_cast<const uint64_t*>(pt));
         if (val & UINT64_C(0x8080808080808080)) {
 #if 0
             state = utf8_dfa[256 + state + utf8_dfa[pt[0]]];
@@ -1023,7 +1350,7 @@ bool IsUTF8(const char *data, DWORD length) noexcept {
     // end _WIN64
 #else
     while (pt + sizeof(uint32_t) <= end) {
-        const uint32_t val = *(reinterpret_cast<const uint32_t *>(pt));
+        const uint32_t val = *(reinterpret_cast<const uint32_t*>(pt));
         if (val & 0x80808080U) {
 #if 0
             state = utf8_dfa[256 + state + utf8_dfa[pt[0]]];
@@ -1056,11 +1383,11 @@ bool IsUTF8(const char *data, DWORD length) noexcept {
 }
 #endif // !NP2_USE_AVX2
 
-static const char *CheckUTF7(const char *pTest, DWORD nLength) noexcept {
-    const char *pt = pTest;
+static const char* CheckUTF7(const char* pTest, DWORD nLength) noexcept {
+    const char* pt = pTest;
 #if NP2_USE_AVX512
     if (nLength >= sizeof(__m512i)) {
-        const char * const end = pt + nLength - sizeof(__m512i);
+        const char* const end = pt + nLength - sizeof(__m512i);
         do {
             const __m512i chunk = _mm512_loadu_si512(pt);
             if (_mm512_movepi8_mask(chunk)) {
@@ -1079,28 +1406,28 @@ static const char *CheckUTF7(const char *pTest, DWORD nLength) noexcept {
     }
     return nullptr;
 #elif NP2_USE_AVX2
-    if (nLength >= 2*sizeof(__m256i)) {
-        const char * const end = pt + nLength - 2*sizeof(__m256i);
+    if (nLength >= 2 * sizeof(__m256i)) {
+        const char* const end = pt + nLength - 2 * sizeof(__m256i);
         do {
-            const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(pt));
-            const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(pt + sizeof(__m256i)));
+            const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(pt));
+            const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(pt + sizeof(__m256i)));
             const uint32_t mask = _mm256_movemask_epi8(_mm256_or_si256(chunk1, chunk2));
             if (mask) {
                 return pt;
             }
-            pt += 2*sizeof(__m256i);
+            pt += 2 * sizeof(__m256i);
         } while (pt <= end);
     }
 
-    nLength &= 2*sizeof(__m256i) - 1;
+    nLength &= 2 * sizeof(__m256i) - 1;
     if (nLength != 0) {
         uint32_t mask = 0;
-        __m256i chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(pt));
+        __m256i chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(pt));
         uint32_t last = _mm256_movemask_epi8(chunk);
         if (nLength > sizeof(__m256i)) {
             nLength &= sizeof(__m256i) - 1;
             mask = last;
-            chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(pt + sizeof(__m256i)));
+            chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(pt + sizeof(__m256i)));
             last = _mm256_movemask_epi8(chunk);
         }
         mask |= bit_zero_high_u32(last, nLength);
@@ -1109,37 +1436,38 @@ static const char *CheckUTF7(const char *pTest, DWORD nLength) noexcept {
     return nullptr;
     // end NP2_USE_AVX2
 #elif NP2_USE_SSE2
-    if (nLength >= 4*sizeof(__m128i)) {
-        const char * const end = pt + nLength - 4*sizeof(__m128i);
+    if (nLength >= 4 * sizeof(__m128i)) {
+        const char* const end = pt + nLength - 4 * sizeof(__m128i);
         do {
-            const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(pt));
-            const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(pt + sizeof(__m128i)));
-            const __m128i chunk3 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(pt + 2*sizeof(__m128i)));
-            const __m128i chunk4 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(pt + 3*sizeof(__m128i)));
-            const uint32_t mask = _mm_movemask_epi8(_mm_or_si128(_mm_or_si128(_mm_or_si128(chunk1, chunk2), chunk3), chunk4));
+            const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt));
+            const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt + sizeof(__m128i)));
+            const __m128i chunk3 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt + 2 * sizeof(__m128i)));
+            const __m128i chunk4 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt + 3 * sizeof(__m128i)));
+            const uint32_t mask =
+                _mm_movemask_epi8(_mm_or_si128(_mm_or_si128(_mm_or_si128(chunk1, chunk2), chunk3), chunk4));
             if (mask) {
                 return pt;
             }
-            pt += 4*sizeof(__m128i);
+            pt += 4 * sizeof(__m128i);
         } while (pt <= end);
     }
 
-    nLength &= 4*sizeof(__m128i) - 1;
+    nLength &= 4 * sizeof(__m128i) - 1;
     if (nLength != 0) {
-        const char * const end = pt;
+        const char* const end = pt;
         __m128i chunk = _mm_setzero_si128();
 #if defined(__clang__)
-        #pragma clang loop unroll(disable)
+#pragma clang loop unroll(disable)
 #endif
         for (UINT i = 0; i < nLength / sizeof(__m128i); i++) {
-            chunk = _mm_or_si128(chunk, _mm_loadu_si128(reinterpret_cast<const __m128i *>(pt)));
+            chunk = _mm_or_si128(chunk, _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt)));
             pt += sizeof(__m128i);
         }
 
         uint32_t mask = _mm_movemask_epi8(chunk);
         nLength &= sizeof(__m128i) - 1;
         if (nLength != 0) {
-            const uint32_t last = _mm_movemask_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i *>(pt)));
+            const uint32_t last = _mm_movemask_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(pt)));
             mask |= bit_zero_high_u32(last, nLength);
         }
         return mask ? end : nullptr;
@@ -1147,11 +1475,11 @@ static const char *CheckUTF7(const char *pTest, DWORD nLength) noexcept {
     return nullptr;
     // end NP2_USE_SSE2
 #elif defined(_WIN64)
-    const char * const end = pt + nLength;
+    const char* const end = pt + nLength;
     nLength &= sizeof(uint64_t) - 1;
-    nLength = (sizeof(uint64_t) - nLength)*8;
+    nLength = (sizeof(uint64_t) - nLength) * 8;
     do {
-        uint64_t value = *(reinterpret_cast<const uint64_t *>(pt));
+        uint64_t value = *(reinterpret_cast<const uint64_t*>(pt));
         pt += sizeof(uint64_t);
         value &= UINT64_C(0x8080808080808080);
         if (value != 0) {
@@ -1167,11 +1495,11 @@ static const char *CheckUTF7(const char *pTest, DWORD nLength) noexcept {
     return nullptr;
     // end _WIN64
 #else
-    const char * const end = pt + nLength;
+    const char* const end = pt + nLength;
     nLength &= sizeof(uint32_t) - 1;
-    nLength = (sizeof(uint32_t) - nLength)*8;
+    nLength = (sizeof(uint32_t) - nLength) * 8;
     do {
-        uint32_t value = *(reinterpret_cast<const uint32_t *>(pt));
+        uint32_t value = *(reinterpret_cast<const uint32_t*>(pt));
         pt += sizeof(uint32_t);
         value &= 0x80808080U;
         if (value != 0) {
@@ -1189,7 +1517,7 @@ static const char *CheckUTF7(const char *pTest, DWORD nLength) noexcept {
 #endif
 }
 
-}
+} // namespace
 LineEndings AnalyzeLineEndings(std::string_view text, int preferred) noexcept {
     LineEndings result;
     result.iEOLMode = preferred >= 0 && preferred <= 2 ? preferred : 0;
@@ -1201,9 +1529,11 @@ bool IsValidUtf8(std::string_view text) noexcept {
     while (!text.empty()) {
         size_t count = (std::min)(text.size(), chunkSize);
         if (count < text.size()) {
-            while (count && (static_cast<unsigned char>(text[count]) & 0xC0) == 0x80) --count;
+            while (count && (static_cast<unsigned char>(text[count]) & 0xC0) == 0x80)
+                --count;
             if (!count) return false;
         }
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): IsUTF8 takes an explicit byte count.
         if (!IsUTF8(text.data(), static_cast<DWORD>(count))) return false;
         text.remove_prefix(count);
     }
@@ -1213,12 +1543,13 @@ bool IsAscii(std::string_view text) noexcept {
     // CheckUTF7 expects up to 64 bytes of readable padding on the last load.
     while (text.size() >= 64) {
         const size_t count = (std::min)(text.size() & ~size_t(63), size_t(16 * 1024 * 1024));
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): CheckUTF7 takes an explicit byte count.
         if (CheckUTF7(text.data(), static_cast<DWORD>(count))) return false;
         text.remove_prefix(count);
     }
     char tail[64]{};
     if (!text.empty()) std::memcpy(tail, text.data(), text.size());
-    return !CheckUTF7(tail, static_cast<DWORD>(text.size()));
+    return !CheckUTF7(tail, static_cast<DWORD>(text.size() % sizeof(tail)));
 }
 Utf8Metrics MeasureUtf8(std::string_view text, size_t column, size_t tabWidth) noexcept {
     Utf8Metrics result{0, column};
@@ -1248,8 +1579,10 @@ Utf8Metrics MeasureUtf8(std::string_view text, size_t column, size_t tabWidth) n
         if ((byte & 0xC0) == 0x80) continue;
         ++result.characters;
         if (tabWidth) {
-            if (byte == '\t') result.column += tabWidth - result.column % tabWidth;
-            else if (byte != '\r' && byte != '\n') ++result.column;
+            if (byte == '\t')
+                result.column += tabWidth - result.column % tabWidth;
+            else if (byte != '\r' && byte != '\n')
+                ++result.column;
         }
     }
     return result;
@@ -1277,12 +1610,12 @@ int DetectIndentation(std::string_view text) noexcept {
     const char* lpData = text.data();
     size_t cbData = text.size();
     // code based on SciTEBase::DiscoverIndentSetting().
-    cbData = (std::min<size_t>)(cbData, 1*1024*1024);
-    const uint8_t *ptr = reinterpret_cast<const uint8_t *>(lpData);
-    const uint8_t * const end = ptr + cbData;
-    #define MAX_DETECTED_TAB_WIDTH  8
+    cbData = (std::min<size_t>)(cbData, 1 * 1024 * 1024);
+    const uint8_t* ptr = reinterpret_cast<const uint8_t*>(lpData);
+    const uint8_t* const end = ptr + cbData;
+#define MAX_DETECTED_TAB_WIDTH 8
     // line count for ambiguous lines, line indented by 1 to 8 spaces, line starts with tab.
-    uint32_t indentLineCount[1 + MAX_DETECTED_TAB_WIDTH + 1 + (6*NP2_USE_AVX2)]{};
+    uint32_t indentLineCount[1 + MAX_DETECTED_TAB_WIDTH + 1 + (6 * NP2_USE_AVX2)]{};
     int prevIndentCount = 0;
     int prevTabWidth = 0;
 
@@ -1339,8 +1672,9 @@ labelStart:
         // skip to line end
 #if NP2_USE_AVX2
         while (static_cast<size_t>(end - ptr) >= sizeof(__m256i)) {
-            const __m256i chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(ptr));
-            const uint32_t mask = mm256_movemask_epi8(_mm256_or_si256(_mm256_cmpeq_epi8(chunk, vectCR), _mm256_cmpeq_epi8(chunk, vectLF)));
+            const __m256i chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr));
+            const uint32_t mask = mm256_movemask_epi8(
+                _mm256_or_si256(_mm256_cmpeq_epi8(chunk, vectCR), _mm256_cmpeq_epi8(chunk, vectLF)));
             if (mask != 0) {
                 const uint32_t trailing = np2_ctz(mask);
                 ptr += trailing + 1;
@@ -1350,8 +1684,9 @@ labelStart:
         }
 #elif NP2_USE_SSE2
         while (static_cast<size_t>(end - ptr) >= sizeof(__m128i)) {
-            const __m128i chunk = _mm_loadu_si128(reinterpret_cast<const __m128i *>(ptr));
-            const uint32_t mask = mm_movemask_epi8(_mm_or_si128(_mm_cmpeq_epi8(chunk, vectCR), _mm_cmpeq_epi8(chunk, vectLF)));
+            const __m128i chunk = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr));
+            const uint32_t mask =
+                mm_movemask_epi8(_mm_or_si128(_mm_cmpeq_epi8(chunk, vectCR), _mm_cmpeq_epi8(chunk, vectLF)));
             if (mask != 0) {
                 const uint32_t trailing = np2_ctz(mask);
                 ptr += trailing + 1;
@@ -1374,8 +1709,8 @@ labelStart:
     const uint32_t mask = _mm512_cmpeq_epu32_mask(chunk, maxAll);
     prevTabWidth = np2_ctz(mask);
 #elif NP2_USE_AVX2
-    const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<__m256i *>(indentLineCount));
-    const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<__m256i *>(indentLineCount + 8));
+    const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<__m256i*>(indentLineCount));
+    const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<__m256i*>(indentLineCount + 8));
     __m128i maxAll = _mm_max_epu32(_mm256_castsi256_si128(chunk1), _mm256_castsi256_si128(chunk2));
     maxAll = _mm_max_epu32(maxAll, _mm256_extracti128_si256(chunk1, 1));
     maxAll = _mm_max_epu32(maxAll, _mm_shuffle_epi32(maxAll, _MM_SHUFFLE(0, 1, 2, 3)));
@@ -1396,4 +1731,4 @@ labelStart:
     return prevTabWidth;
 }
 
-}
+} // namespace simd

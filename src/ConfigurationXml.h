@@ -7,11 +7,12 @@
 #include <stdexcept>
 struct ConfigurationValidationError : std::runtime_error {
     unsigned line, column;
-    ConfigurationValidationError(unsigned row,unsigned col,const std::string& reason):std::runtime_error(reason),line(row),column(col){}
+    ConfigurationValidationError(unsigned row, unsigned col, const std::string& reason)
+        : std::runtime_error(reason), line(row), column(col) {}
 };
 struct ConfigurationXmlNode {
     std::wstring name, text;
-    std::map<std::wstring,std::wstring> attributes;
+    std::map<std::wstring, std::wstring> attributes;
     std::vector<ConfigurationXmlNode> children;
     unsigned line = 0, column = 0;
     std::wstring Attribute(const wchar_t* key, const std::wstring& fallback = {}) const;

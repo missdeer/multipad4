@@ -4,7 +4,7 @@
 enum class DockSide { Left, Right, Bottom, Floating };
 class DockHost;
 class DockPane : public PaneWindow<DockPane> {
-public:
+  public:
     static constexpr auto WindowClass = L"MultiPad4.OpenDocumentsPane";
     HWND owner = nullptr;
     DockHost* host = nullptr;
@@ -15,11 +15,16 @@ public:
     void ActivateSelection();
     LRESULT Dispatch(UINT message, WPARAM w, LPARAM l, BOOL& handled) {
         switch (message) {
-        case WM_CREATE: return OnCreate(message, w, l, handled);
-        case WM_SIZE: return OnSize(message, w, l, handled);
-        case WM_CLOSE: return OnClose(message, w, l, handled);
-        case WM_CONTEXTMENU: return OnContext(message, w, l, handled);
-        case WM_APP + 0x102: return OnAction(message, w, l, handled);
+        case WM_CREATE:
+            return OnCreate(message, w, l, handled);
+        case WM_SIZE:
+            return OnSize(message, w, l, handled);
+        case WM_CLOSE:
+            return OnClose(message, w, l, handled);
+        case WM_CONTEXTMENU:
+            return OnContext(message, w, l, handled);
+        case WM_APP + 0x102:
+            return OnAction(message, w, l, handled);
         case WM_COMMAND: {
             const WORD id = LOWORD(w), code = HIWORD(w);
             const auto control = reinterpret_cast<HWND>(l);
@@ -38,7 +43,7 @@ public:
     LRESULT OnSelect(WORD, WORD, HWND, BOOL&);
 };
 class DockHost {
-public:
+  public:
     HWND owner = nullptr;
     DockPane pane;
     DockSide side = DockSide::Left;

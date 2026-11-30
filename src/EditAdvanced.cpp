@@ -34,42 +34,39 @@ namespace {
 struct Range {
     LRESULT start, end;
 };
-Range Selection(EditorDocument &d, bool lines = false) {
+Range Selection(EditorDocument& d, bool lines = false) {
     Range r{d.Send(SCI_GETSELECTIONSTART), d.Send(SCI_GETSELECTIONEND)};
     if (lines) {
-        if (r.start == r.end)
-            return {0, d.Send(SCI_GETLENGTH)};
+        if (r.start == r.end) return {0, d.Send(SCI_GETLENGTH)};
         auto first = d.Send(SCI_LINEFROMPOSITION, r.start), last = d.Send(SCI_LINEFROMPOSITION, r.end);
-        if (last > first && r.end == d.Send(SCI_POSITIONFROMLINE, last))
-            --last;
+        if (last > first && r.end == d.Send(SCI_POSITIONFROMLINE, last)) --last;
         r.start = d.Send(SCI_POSITIONFROMLINE, first);
         r.end = last + 1 < d.Send(SCI_GETLINECOUNT) ? d.Send(SCI_POSITIONFROMLINE, last + 1) : d.Send(SCI_GETLENGTH);
     }
     return r;
 }
-std::string Text(EditorDocument &d, Range r) {
+std::string Text(EditorDocument& d, Range r) {
 #ifdef MULTIPAD4_TRANSFORM_TEST
 #include "../tests/hooks/EditAdvanced.cpp.02.inc"
 #endif
     return d.Range(r.start, r.end - r.start);
 }
-void Replace(EditorDocument &d, Range r, const std::string &text) {
+void Replace(EditorDocument& d, Range r, const std::string& text) {
     d.Send(SCI_BEGINUNDOACTION);
     d.Send(SCI_SETTARGETRANGE, r.start, r.end);
     d.Send(SCI_REPLACETARGET, text.size(), reinterpret_cast<LPARAM>(text.data()));
     d.Send(SCI_SETSEL, r.start, r.start + text.size());
     d.Send(SCI_ENDUNDOACTION);
 }
-void Enclose(EditorDocument &document, Range range, const std::string &prefix, const std::string &suffix) {
-    if (prefix.empty() && suffix.empty())
-        return;
+void Enclose(EditorDocument& document, Range range, const std::string& prefix, const std::string& suffix) {
+    if (prefix.empty() && suffix.empty()) return;
     const auto oldCaret = document.Send(SCI_GETCURRENTPOS), oldAnchor = document.Send(SCI_GETANCHOR);
     Replace(document, range, prefix + Text(document, range) + suffix);
     const auto start = range.start + static_cast<LRESULT>(prefix.size()),
                end = range.end + static_cast<LRESULT>(prefix.size());
     document.Send(SCI_SETSEL, oldCaret < oldAnchor ? end : start, oldCaret < oldAnchor ? start : end);
 }
-void PadDocumentLines(EditorDocument &document) {
+void PadDocumentLines(EditorDocument& document) {
     const auto start = document.Send(SCI_GETSELECTIONSTART), end = document.Send(SCI_GETSELECTIONEND);
     const auto caret = document.Send(SCI_GETCURRENTPOS), anchor = document.Send(SCI_GETANCHOR);
     const bool rectangular = document.Send(SCI_SELECTIONISRECTANGLE) != 0;
@@ -89,8 +86,7 @@ void PadDocumentLines(EditorDocument &document) {
     LRESULT width = 0;
     for (auto line = first; line <= last; ++line) {
         auto position = document.Send(rectangular ? SCI_GETLINESELENDPOSITION : SCI_GETLINEENDPOSITION, line);
-        if (position >= 0)
-            width = max(width, document.Send(SCI_GETCOLUMN, position));
+        if (position >= 0) width = max(width, document.Send(SCI_GETCOLUMN, position));
     }
     std::string padding(static_cast<size_t>(width), ' ');
     document.Send(SCI_BEGINUNDOACTION);
@@ -99,8 +95,7 @@ void PadDocumentLines(EditorDocument &document) {
         if (rectangular) {
             auto selectedEnd = document.Send(SCI_GETLINESELENDPOSITION, line);
             if (selectedEnd < 0 || position > selectedEnd) {
-                if (line == 0)
-                    break;
+                if (line == 0) break;
                 continue;
             }
         }
@@ -109,8 +104,7 @@ void PadDocumentLines(EditorDocument &document) {
             document.Send(SCI_SETTARGETRANGE, position, position);
             document.Send(SCI_REPLACETARGET, count, reinterpret_cast<LPARAM>(padding.data()));
         }
-        if (line == 0)
-            break;
+        if (line == 0) break;
     }
     document.Send(SCI_ENDUNDOACTION);
     if (rectangular) {
@@ -122,14 +116,14 @@ void PadDocumentLines(EditorDocument &document) {
         document.Send(SCI_SETSEL, caret < anchor ? high : low, caret < anchor ? low : high);
     }
 }
-std::string Eol(EditorDocument &d) {
+std::string Eol(EditorDocument& d) {
     auto e = d.Send(SCI_GETEOLMODE);
     return e == SC_EOL_CRLF ? "\r\n" : e == SC_EOL_LF ? "\n" : "\r";
 }
 struct Line {
     std::string text, eol;
 };
-std::vector<Line> Lines(const std::string &text) {
+std::vector<Line> Lines(const std::string& text) {
 #ifdef MULTIPAD4_TRANSFORM_TEST
 #include "../tests/hooks/EditAdvanced.cpp.03.inc"
 #endif
@@ -142,37 +136,35 @@ std::vector<Line> Lines(const std::string &text) {
             break;
         }
         size_t next = end + 1;
-        if (text[end] == '\r' && next < text.size() && text[next] == '\n')
-            ++next;
+        if (text[end] == '\r' && next < text.size() && text[next] == '\n') ++next;
         lines.push_back({text.substr(pos, end - pos), text.substr(end, next - end)});
         pos = next;
     }
     return lines;
 }
-std::string Join(const std::vector<Line> &lines) {
+std::string Join(const std::vector<Line>& lines) {
     std::string out;
-    for (const auto &line : lines)
+    for (const auto& line : lines)
         out += line.text + line.eol;
     return out;
 }
-bool Blank(const std::string &text) {
+bool Blank(const std::string& text) {
     return text.find_first_not_of(" \t") == std::string::npos;
 }
-void TrimLeft(std::string &text) {
+void TrimLeft(std::string& text) {
     auto p = text.find_first_not_of(" \t");
     text.erase(0, p == std::string::npos ? text.size() : p);
 }
-void TrimRight(std::string &text) {
+void TrimRight(std::string& text) {
     auto p = text.find_last_not_of(" \t");
     text.erase(p == std::string::npos ? 0 : p + 1);
 }
 std::string Clipboard(HWND owner) {
     std::wstring text;
-    if (!OpenEditClipboard(owner))
-        throw std::runtime_error("Cannot read clipboard text; document retained.");
+    if (!OpenEditClipboard(owner)) throw std::runtime_error("Cannot read clipboard text; document retained.");
     auto memory = GetClipboardData(CF_UNICODETEXT);
     if (memory) {
-        auto *data = static_cast<const wchar_t *>(GlobalLock(memory));
+        auto* data = static_cast<const wchar_t*>(GlobalLock(memory));
         if (data) {
             text = data;
             GlobalUnlock(memory);
@@ -181,16 +173,11 @@ std::string Clipboard(HWND owner) {
     CloseClipboard();
     return files::ToUtf8(text);
 }
-void Copy(EditorDocument &d, const std::string &text) {
+void Copy(EditorDocument& d, const std::string& text) {
     d.Send(SCI_COPYTEXT, text.size(), reinterpret_cast<LPARAM>(text.data()));
 }
-constexpr UINT cases[] = {IDM_EDIT_CHAR2HEX,
-                          IDM_EDIT_HEX2CHAR,
-                          IDM_EDIT_ESCAPECCHARS,
-                          IDM_EDIT_UNESCAPECCHARS,
-                          IDM_EDIT_INVERTCASE,
-                          IDM_EDIT_SENTENCECASE,
-                          IDM_EDIT_TITLECASE};
+constexpr UINT cases[] = {IDM_EDIT_CHAR2HEX,   IDM_EDIT_HEX2CHAR,     IDM_EDIT_ESCAPECCHARS, IDM_EDIT_UNESCAPECCHARS,
+                          IDM_EDIT_INVERTCASE, IDM_EDIT_SENTENCECASE, IDM_EDIT_TITLECASE};
 constexpr UINT transformations[] = {IDM_EDIT_TRIMLINES,
                                     IDM_EDIT_TRIMLEAD,
                                     IDM_EDIT_STRIP1STCHAR,
@@ -255,14 +242,14 @@ struct Options {
 };
 std::map<UINT, Options> savedOptions;
 INT_PTR CALLBACK OptionsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
-    auto *o = reinterpret_cast<Options *>(GetWindowLongPtrW(window, DWLP_USER));
+    auto* o = reinterpret_cast<Options*>(GetWindowLongPtrW(window, DWLP_USER));
     if (message == WM_INITDIALOG) {
-        o = reinterpret_cast<Options *>(l);
+        o = reinterpret_cast<Options*>(l);
         SetWindowLongPtrW(window, DWLP_USER, l);
         if (o->resource == IDD_SORT) {
             CheckRadioButton(window, IDC_SORT_NONE, IDC_SORT_SHUFFLE, o->order);
             CheckDlgButton(window, IDC_SORT_COLUMN, o->columnSort ? BST_CHECKED : BST_UNCHECKED);
-            for (const auto &setting : {std::pair{IDC_SORT_MERGE_DUP, o->merge},
+            for (const auto& setting : {std::pair{IDC_SORT_MERGE_DUP, o->merge},
                                         {IDC_SORT_REMOVE_DUP, o->remove},
                                         {IDC_SORT_REMOVE_UNIQUE, o->unique},
                                         {IDC_SORT_IGNORE_CASE, o->ignoreCase},
@@ -288,7 +275,7 @@ INT_PTR CALLBACK OptionsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
             for (HWND child = GetWindow(window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
                 RECT rectangle{};
                 GetWindowRect(child, &rectangle);
-                MapWindowPoints(nullptr, window, reinterpret_cast<POINT *>(&rectangle), 2);
+                MapWindowPoints(nullptr, window, reinterpret_cast<POINT*>(&rectangle), 2);
                 int id = GetDlgCtrlID(child);
                 bool editor = id == IDC_MODIFY_LINE_PREFIX || id == IDC_MODIFY_LINE_APPEND;
                 bool lower = rectangle.top > client.bottom / 2;
@@ -298,7 +285,7 @@ INT_PTR CALLBACK OptionsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
         return TRUE;
     }
     if (o && message == WM_GETMINMAXINFO && o->layoutWidth) {
-        auto *bounds = reinterpret_cast<MINMAXINFO *>(l);
+        auto* bounds = reinterpret_cast<MINMAXINFO*>(l);
         RECT frame{}, client{};
         GetWindowRect(window, &frame);
         GetClientRect(window, &client);
@@ -308,15 +295,12 @@ INT_PTR CALLBACK OptionsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
     }
     if (o && message == WM_SIZE && o->layoutWidth) {
         int dx = LOWORD(l) - o->layoutWidth, dy = HIWORD(l) - o->layoutHeight;
-        for (const auto &control : o->controls) {
+        for (const auto& control : o->controls) {
             auto rectangle = control.rectangle;
-            if (control.right)
-                OffsetRect(&rectangle, dx, 0);
-            if (control.stretch)
-                rectangle.right += dx;
+            if (control.right) OffsetRect(&rectangle, dx, 0);
+            if (control.stretch) rectangle.right += dx;
             if (control.editor) {
-                if (GetDlgCtrlID(control.window) == IDC_MODIFY_LINE_APPEND)
-                    OffsetRect(&rectangle, 0, dy / 2);
+                if (GetDlgCtrlID(control.window) == IDC_MODIFY_LINE_APPEND) OffsetRect(&rectangle, 0, dy / 2);
                 rectangle.bottom += dy / 2;
             } else if (GetDlgCtrlID(control.window) == IDC_MODIFY_LINE_TIP2)
                 OffsetRect(&rectangle, 0, dy / 2);
@@ -333,9 +317,9 @@ INT_PTR CALLBACK OptionsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
         return TRUE;
     }
     if (message == WM_NOTIFY && o) {
-        auto *notification = reinterpret_cast<NMHDR *>(l);
+        auto* notification = reinterpret_cast<NMHDR*>(l);
         if (notification->code == NM_CLICK || notification->code == NM_RETURN) {
-            const wchar_t *token = nullptr;
+            const wchar_t* token = nullptr;
             switch (notification->idFrom) {
             case IDC_MODIFY_LINE_DLN_NP:
                 token = L"$(L)";
@@ -364,8 +348,7 @@ INT_PTR CALLBACK OptionsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
             }
         }
     }
-    if (message != WM_COMMAND || !o)
-        return FALSE;
+    if (message != WM_COMMAND || !o) return FALSE;
     if (o->resource == IDD_INSERTTAG && LOWORD(w) == IDC_MODIFY_LINE_PREFIX && HIWORD(w) == EN_CHANGE) {
         auto tag = Field(window, IDC_MODIFY_LINE_PREFIX);
         std::wstring closing;
@@ -382,9 +365,8 @@ INT_PTR CALLBACK OptionsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
             auto bracket = tag.find(L'>', end);
             if (end > start && bracket != std::wstring::npos && bracket > 0 && tag[bracket - 1] != L'/') {
                 auto name = tag.substr(start, end - start), lower = name;
-                for (auto &character : lower)
-                    if (character >= L'A' && character <= L'Z')
-                        character += L'a' - L'A';
+                for (auto& character : lower)
+                    if (character >= L'A' && character <= L'Z') character += L'a' - L'A';
                 const std::string voidTags = " area base basefont br col command embed frame hr img input isindex "
                                              "keygen link meta param source track wbr ";
                 if (o->xml || voidTags.find(" " + simd::NarrowAsciiTag(lower) + " ") == std::string::npos)
@@ -394,18 +376,15 @@ INT_PTR CALLBACK OptionsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
         SetDlgItemTextW(window, IDC_MODIFY_LINE_APPEND, closing.c_str());
         return TRUE;
     }
-    if (LOWORD(w) != IDOK)
-        return FALSE;
+    if (LOWORD(w) != IDOK) return FALSE;
     try {
         o->prefix = files::ToUtf8(Field(window, IDC_MODIFY_LINE_PREFIX));
         o->suffix = files::ToUtf8(Field(window, IDC_MODIFY_LINE_APPEND));
         o->skip = IsDlgButtonChecked(window, IDC_MODIFY_LINE_SKIP_EMPTY) == BST_CHECKED;
         for (int id : {IDC_SORT_NONE, IDC_SORT_ASC, IDC_SORT_DESC, IDC_SORT_SHUFFLE})
-            if (IsDlgButtonChecked(window, id))
-                o->order = id;
+            if (IsDlgButtonChecked(window, id)) o->order = id;
         for (int id : {IDC_ALIGN_LEFT, IDC_ALIGN_RIGHT, IDC_ALIGN_CENTER, IDC_ALIGN_JUSTIFY, IDC_ALIGN_JUSTIFY_PAR})
-            if (IsDlgButtonChecked(window, id))
-                o->align = id;
+            if (IsDlgButtonChecked(window, id)) o->align = id;
         o->merge = IsDlgButtonChecked(window, IDC_SORT_MERGE_DUP) == BST_CHECKED;
         o->remove = IsDlgButtonChecked(window, IDC_SORT_REMOVE_DUP) == BST_CHECKED;
         o->unique = IsDlgButtonChecked(window, IDC_SORT_REMOVE_UNIQUE) == BST_CHECKED;
@@ -422,17 +401,16 @@ INT_PTR CALLBACK OptionsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
             }
         }
         EndDialog(window, IDOK);
-    } catch (const std::exception &error) {
+    } catch (const std::exception& error) {
         auto text = TRANSFORM_WIDE(error.what());
         MessageBoxW(window, text.c_str(), L"Invalid dialog input", MB_OK | MB_ICONERROR);
     }
     return TRUE;
 }
-bool Dialog(EditorDocument &d, Options &options) {
+bool Dialog(EditorDocument& d, Options& options) {
     const auto resource = options.resource;
     const bool columnSort = options.columnSort;
-    if (auto saved = savedOptions.find(resource); saved != savedOptions.end())
-        options = saved->second;
+    if (auto saved = savedOptions.find(resource); saved != savedOptions.end()) options = saved->second;
     options.resource = resource;
     options.columnSort = columnSort;
     options.xml = GetDocumentLexer(d)->rid == NP2LEX_XML;
@@ -441,13 +419,12 @@ bool Dialog(EditorDocument &d, Options &options) {
     if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(options.resource), GetAncestor(d.hwnd, GA_ROOT),
                         OptionsProc, reinterpret_cast<LPARAM>(&options)) != IDOK)
         return false;
-    auto normalize = [&](std::string &text) {
+    auto normalize = [&](std::string& text) {
         std::string output;
         const auto eol = Eol(d);
         for (size_t i = 0; i < text.size(); ++i) {
             if (text[i] == '\r' || text[i] == '\n') {
-                if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n')
-                    ++i;
+                if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') ++i;
                 output += eol;
             } else
                 output += text[i];
@@ -463,21 +440,20 @@ bool Dialog(EditorDocument &d, Options &options) {
     return true;
 }
 
-std::string SelectionBytes(const EditorDocument &document, const std::string &text) {
+std::string SelectionBytes(const EditorDocument& document, const std::string& text) {
     return files::CodePage(document.encoding) == CP_UTF8 ? text : files::Encode({text, document.encoding});
 }
-std::string Hex(const std::string &text) {
+std::string Hex(const std::string& text) {
     std::string out;
     for (unsigned char c : text) {
-        if (!out.empty())
-            out += ' ';
+        if (!out.empty()) out += ' ';
         out += "0123456789ABCDEF"[c >> 4];
         out += "0123456789ABCDEF"[c & 15];
     }
     return out;
 }
 std::string ExpandLineVariables(std::string text, size_t line, size_t index, size_t count, size_t lastDocumentLine) {
-    for (const auto &pair : {std::pair{"L", line}, {"N", index + 1}, {"I", index}}) {
+    for (const auto& pair : {std::pair{"L", line}, {"N", index + 1}, {"I", index}}) {
         for (bool padded : {true, false}) {
             std::string token = std::string("$(") + (padded ? "0" : "") + pair.first + ")";
             auto replacement = std::to_string(pair.second);
@@ -503,18 +479,14 @@ std::string Justify(std::string text, size_t width) {
     std::vector<std::string> words;
     for (size_t i = 0; i < text.size();) {
         auto end = text.find_first_of(" \t", i);
-        if (end == std::string::npos)
-            end = text.size();
-        if (end > i)
-            words.push_back(text.substr(i, end - i));
+        if (end == std::string::npos) end = text.size();
+        if (end > i) words.push_back(text.substr(i, end - i));
         i = text.find_first_not_of(" \t", end);
-        if (i == std::string::npos)
-            break;
+        if (i == std::string::npos) break;
     }
-    if (words.size() < 2)
-        return text;
+    if (words.size() < 2) return text;
     size_t letters = 0;
-    for (const auto &word : words)
+    for (const auto& word : words)
         letters += TRANSFORM_WIDE(word).size();
     size_t spaces = width > letters ? width - letters : words.size() - 1;
     std::string out;
@@ -529,20 +501,17 @@ std::string Justify(std::string text, size_t width) {
 }
 
 } // namespace
-void LoadEditPreferences(const std::filesystem::path &path) {
-    if (path.empty())
-        return;
-    auto decode = [](const std::wstring &input) {
+void LoadEditPreferences(const std::filesystem::path& path) {
+    if (path.empty()) return;
+    auto decode = [](const std::wstring& input) {
         std::wstring output;
-        if (input.size() % 4)
-            return std::string{};
+        if (input.size() % 4) return std::string{};
         for (size_t i = 0; i < input.size(); i += 4) {
             unsigned value = 0;
             for (size_t j = 0; j < 4; ++j) {
                 wchar_t c = input[i + j];
                 unsigned digit = c >= L'0' && c <= L'9' ? c - L'0' : c >= L'A' && c <= L'F' ? c - L'A' + 10 : 99;
-                if (digit > 15)
-                    return std::string{};
+                if (digit > 15) return std::string{};
                 value = value * 16 + digit;
             }
             output += static_cast<wchar_t>(value);
@@ -557,7 +526,7 @@ void LoadEditPreferences(const std::filesystem::path &path) {
         auto section = L"EditDialog" + std::to_wstring(resource);
         Options options;
         options.resource = resource;
-        auto get = [&](const wchar_t *name, int fallback) {
+        auto get = [&](const wchar_t* name, int fallback) {
             return static_cast<int>(GetPrivateProfileIntW(section.c_str(), name, fallback, path.c_str()));
         };
         options.order = get(L"Order", IDC_SORT_ASC);
@@ -579,12 +548,10 @@ void LoadEditPreferences(const std::filesystem::path &path) {
         savedOptions[resource] = std::move(options);
     }
 }
-void SaveEditPreferences(const std::filesystem::path &path) {
-    if (path.empty())
-        return;
+void SaveEditPreferences(const std::filesystem::path& path) {
+    if (path.empty()) return;
     std::error_code error;
-    if (!path.parent_path().empty())
-        std::filesystem::create_directories(path.parent_path(), error);
+    if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), error);
     if (!std::filesystem::exists(path)) {
         HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
                                   FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -595,7 +562,7 @@ void SaveEditPreferences(const std::filesystem::path &path) {
             CloseHandle(file);
         }
     }
-    auto encode = [](const std::string &input) {
+    auto encode = [](const std::string& input) {
         std::wstring out;
         wchar_t hex[5];
         for (wchar_t c : TRANSFORM_WIDE(input)) {
@@ -604,9 +571,9 @@ void SaveEditPreferences(const std::filesystem::path &path) {
         }
         return out;
     };
-    for (const auto &[resource, options] : savedOptions) {
+    for (const auto& [resource, options] : savedOptions) {
         auto section = L"EditDialog" + std::to_wstring(resource);
-        auto put = [&](const wchar_t *name, int value) {
+        auto put = [&](const wchar_t* name, int value) {
             auto text = std::to_wstring(value);
             WritePrivateProfileStringW(section.c_str(), name, text.c_str(), path.c_str());
         };
@@ -621,7 +588,7 @@ void SaveEditPreferences(const std::filesystem::path &path) {
         WritePrivateProfileStringW(section.c_str(), L"SuffixHex", suffix.c_str(), path.c_str());
     }
 }
-CommandState AdvancedEditState(const EditorDocument *d, UINT id) {
+CommandState AdvancedEditState(const EditorDocument* d, UINT id) {
     bool supported = false, modifies = true;
     for (auto item : cases)
         supported |= item == id;
@@ -642,28 +609,23 @@ CommandState AdvancedEditState(const EditorDocument *d, UINT id) {
         modifies = false;
         break;
     }
-    if (id == IDM_EDIT_SHOW_HEX)
-        supported = true;
+    if (id == IDM_EDIT_SHOW_HEX) supported = true;
     if (id == IDM_EDIT_LINECOMMENT || id == IDM_EDIT_STREAMCOMMENT) {
-        const auto *lexer = d ? GetDocumentLexer(*d) : nullptr;
+        const auto* lexer = d ? GetDocumentLexer(*d) : nullptr;
         const auto mask = id == IDM_EDIT_LINECOMMENT ? LexerAttr_NoLineComment : LexerAttr_NoBlockComment;
         return {true, d && !d->Send(SCI_GETREADONLY) && lexer && !(lexer->lexerAttr & mask), false};
     }
-    if (!supported)
-        return {};
+    if (!supported) return {};
     return {true, d && (!modifies || !d->Send(SCI_GETREADONLY)), false};
 }
-bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
+bool ExecuteAdvancedEdit(EditorDocument& d, UINT id) {
 #ifdef MULTIPAD4_TRANSFORM_TEST
 #include "../tests/hooks/EditAdvanced.cpp.04.inc"
 #endif
     auto state = AdvancedEditState(&d, id);
-    if (!state.supported)
-        return false;
-    if (!state.enabled)
-        return true;
-    if (ExecuteWhitespaceEdit(d, id))
-        return true;
+    if (!state.supported) return false;
+    if (!state.enabled) return true;
+    if (ExecuteWhitespaceEdit(d, id)) return true;
     switch (id) {
     case IDM_EDIT_STRIP1STCHAR:
     case IDM_EDIT_STRIPLASTCHAR:
@@ -690,8 +652,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
     case IDM_EDIT_NUM2HEX:
     case CMD_INCREASENUM:
     case CMD_DECREASENUM:
-        if (RejectRectangularEdit(d.hwnd))
-            return true;
+        if (RejectRectangularEdit(d.hwnd)) return true;
         break;
     }
     if (id == IDM_EDIT_PADWITHSPACES) {
@@ -708,21 +669,16 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
         return true;
     }
     if (id == IDM_EDIT_STRIP1STCHAR || id == IDM_EDIT_STRIPLASTCHAR) {
-        if (d.Send(SCI_SELECTIONISRECTANGLE))
-            return true; // Same restriction as upstream.
+        if (d.Send(SCI_SELECTIONISRECTANGLE)) return true; // Same restriction as upstream.
         auto start = d.Send(SCI_GETSELECTIONSTART), end = d.Send(SCI_GETSELECTIONEND);
         auto first = d.Send(SCI_LINEFROMPOSITION, start), last = d.Send(SCI_LINEFROMPOSITION, end);
         if (first != last) {
             if (id == IDM_EDIT_STRIP1STCHAR) {
-                if (start > d.Send(SCI_POSITIONFROMLINE, first))
-                    ++first;
-                if (end <= d.Send(SCI_POSITIONFROMLINE, last))
-                    --last;
+                if (start > d.Send(SCI_POSITIONFROMLINE, first)) ++first;
+                if (end <= d.Send(SCI_POSITIONFROMLINE, last)) --last;
             } else {
-                if (start >= d.Send(SCI_GETLINEENDPOSITION, first))
-                    ++first;
-                if (end < d.Send(SCI_GETLINEENDPOSITION, last))
-                    --last;
+                if (start >= d.Send(SCI_GETLINEENDPOSITION, first)) ++first;
+                if (end < d.Send(SCI_GETLINEENDPOSITION, last)) --last;
             }
         }
         d.Send(SCI_BEGINUNDOACTION);
@@ -733,8 +689,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
                 auto limit = id == IDM_EDIT_STRIP1STCHAR ? d.Send(SCI_POSITIONAFTER, begin) : finish;
                 d.Send(SCI_DELETERANGE, position, limit - position);
             }
-            if (line == 0)
-                break;
+            if (line == 0) break;
         }
         d.Send(SCI_ENDUNDOACTION);
         return true;
@@ -756,16 +711,19 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
                               static_cast<unsigned>(guid.Data1), guid.Data2, guid.Data3, guid.Data4[0], guid.Data4[1],
                               guid.Data4[2], guid.Data4[3], guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
                     out = value;
-                } else out = Text(d, r);
+                } else
+                    out = Text(d, r);
                 break;
             }
             case IDM_EDIT_INSERT_ENCODING:
                 out = InsertEncodingName(d);
-                if (const auto *lexer = GetDocumentLexer(d);
+                if (const auto* lexer = GetDocumentLexer(d);
                     lexer && (lexer->iLexer == SCLEX_PYTHON || lexer->iLexer == SCLEX_RUBY)) {
                     auto position = d.Send(SCI_GETCURRENTPOS), line = d.Send(SCI_LINEFROMPOSITION, position);
-                    if (line < 2 && position == d.Send(SCI_POSITIONFROMLINE, line))
-                        out = "#-*- coding: " + out + " -*-";
+                    if (line < 2 && position == d.Send(SCI_POSITIONFROMLINE, line)) {
+                        out.insert(0, "#-*- coding: ");
+                        out += " -*-";
+                    }
                 }
                 break;
             case IDM_EDIT_INSERT_FILENAME:
@@ -806,7 +764,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
                 out = files::ToUtf8(date);
                 break;
             default: {
-                const auto &format = id == IDM_EDIT_INSERT_SHORTDATE ? d.runtime.dateTimeShort : d.runtime.dateTimeLong;
+                const auto& format = id == IDM_EDIT_INSERT_SHORTDATE ? d.runtime.dateTimeShort : d.runtime.dateTimeLong;
                 if (!format.empty()) {
                     auto now = std::time(nullptr);
                     std::tm local{};
@@ -835,20 +793,17 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
         }
         return true;
     case IDM_EDIT_COPYADD: {
-        if (d.Send(SCI_SELECTIONISRECTANGLE))
-            return true;
+        if (d.Send(SCI_SELECTIONISRECTANGLE)) return true;
         if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) {
             d.Send(SCI_COPY);
             return true;
         }
         auto added = r.start == r.end ? d.Text() : Text(d, r);
-        if (!added.empty())
-            Copy(d, Clipboard(d.hwnd) + "\r\n\r\n" + added);
+        if (!added.empty()) Copy(d, Clipboard(d.hwnd) + "\r\n\r\n" + added);
         return true;
     }
     case IDM_EDIT_SWAP: {
-        if (!IsClipboardFormatAvailable(CF_UNICODETEXT))
-            return true;
+        if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return true;
         out = Clipboard(d.hwnd);
         const bool backwards = d.Send(SCI_GETCURRENTPOS) < d.Send(SCI_GETANCHOR);
         if (r.start == r.end) {
@@ -895,24 +850,21 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
         return true;
     }
     case IDM_EDIT_JOINLINESEX: {
-        if (r.start == r.end)
-            return true;
+        if (r.start == r.end) return true;
         r.start = d.Send(SCI_POSITIONFROMLINE, d.Send(SCI_LINEFROMPOSITION, r.start));
         const auto text = Text(d, r);
         out.clear();
         const auto eol = Eol(d);
         for (size_t i = 0; i < text.size(); ++i) {
             if (text[i] == '\r' || text[i] == '\n') {
-                if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n')
-                    ++i;
+                if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') ++i;
                 if (i + 1 < text.size() && text[i + 1] != '\r' && text[i + 1] != '\n')
                     out += ' ';
                 else {
                     while (i + 1 < text.size() && (text[i + 1] == '\r' || text[i + 1] == '\n'))
                         ++i;
                     if (i + 1 < text.size()) {
-                        if (!out.empty())
-                            out += eol;
+                        if (!out.empty()) out += eol;
                         out += eol;
                     }
                 }
@@ -943,8 +895,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
     case IDM_EDIT_INSERT_XMLTAG: {
         Options o;
         o.resource = id == IDM_EDIT_ENCLOSESELECTION ? IDD_ENCLOSESELECTION : IDD_INSERTTAG;
-        if (!Dialog(d, o))
-            return true;
+        if (!Dialog(d, o)) return true;
         Enclose(d, r, o.prefix, o.suffix);
         return true;
     }
@@ -965,9 +916,9 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
     case IDM_EDIT_NUM2DEC:
     case IDM_EDIT_NUM2HEX:
         out = ConvertNumbers(Text(d, r), id == IDM_EDIT_NUM2BIN   ? 2
-                                   : id == IDM_EDIT_NUM2OCT ? 8
-                                   : id == IDM_EDIT_NUM2DEC ? 10
-                                                            : 16);
+                                         : id == IDM_EDIT_NUM2OCT ? 8
+                                         : id == IDM_EDIT_NUM2DEC ? 10
+                                                                  : 16);
         break;
     case CMD_INCREASENUM:
     case CMD_DECREASENUM:
@@ -991,8 +942,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
         r.start = d.Send(SCI_POSITIONFROMLINE, line);
         r.end = line + 1 < d.Send(SCI_GETLINECOUNT) ? d.Send(SCI_POSITIONFROMLINE, line + 1) : d.Send(SCI_GETLENGTH);
     }
-    if (id == IDM_EDIT_COLUMNWRAP)
-        r.end = d.Send(SCI_GETSELECTIONEND);
+    if (id == IDM_EDIT_COLUMNWRAP) r.end = d.Send(SCI_GETSELECTIONEND);
     if (id == IDM_EDIT_MERGEBLANKLINES || id == IDM_EDIT_REMOVEBLANKLINES) {
         auto start = d.Send(SCI_GETSELECTIONSTART), end = d.Send(SCI_GETSELECTIONEND);
         if (start == end) {
@@ -1000,12 +950,9 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
             end = d.Send(SCI_GETLENGTH);
         }
         auto first = d.Send(SCI_LINEFROMPOSITION, start), last = d.Send(SCI_LINEFROMPOSITION, end);
-        if (start > d.Send(SCI_POSITIONFROMLINE, first))
-            ++first;
-        if (end <= d.Send(SCI_POSITIONFROMLINE, last) && last != d.Send(SCI_GETLINECOUNT) - 1)
-            --last;
-        if (last < first)
-            return true;
+        if (start > d.Send(SCI_POSITIONFROMLINE, first)) ++first;
+        if (end <= d.Send(SCI_POSITIONFROMLINE, last) && last != d.Send(SCI_GETLINECOUNT) - 1) --last;
+        if (last < first) return true;
         r.start = d.Send(SCI_POSITIONFROMLINE, first);
         r.end = last + 1 < d.Send(SCI_GETLINECOUNT) ? d.Send(SCI_POSITIONFROMLINE, last + 1) : d.Send(SCI_GETLENGTH);
     }
@@ -1021,11 +968,10 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
                                                         : d.Send(SCI_GETLENGTH);
     }
     auto lines = Lines(Text(d, r));
-    if (lines.empty() && id == IDM_EDIT_MODIFYLINES)
-        lines.push_back({"", ""});
+    if (lines.empty() && id == IDM_EDIT_MODIFYLINES) lines.push_back({"", ""});
     std::unordered_map<std::string, size_t> duplicateCount;
     if (id == IDM_EDIT_MERGEDUPLICATELINE || id == IDM_EDIT_REMOVEDUPLICATELINE)
-        for (const auto &line : lines)
+        for (const auto& line : lines)
             ++duplicateCount[line.text];
     Options options;
     options.columnSort = rectangular;
@@ -1034,12 +980,10 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
                            : id == IDM_EDIT_MODIFYLINES ? IDD_MODIFYLINES
                            : id == IDM_EDIT_ALIGN       ? IDD_ALIGN
                                                         : IDD_COLUMNWRAP;
-        if (!Dialog(d, options))
-            return true;
+        if (!Dialog(d, options)) return true;
     }
     if (id == IDM_EDIT_MODIFYLINES) {
-        if (options.prefix.empty() && options.suffix.empty())
-            return true;
+        if (options.prefix.empty() && options.suffix.empty()) return true;
         struct Insertion {
             LRESULT start, end;
             std::string prefix, suffix;
@@ -1050,14 +994,14 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
         size_t modified = 0;
         const auto firstLine = d.Send(SCI_LINEFROMPOSITION, r.start);
         for (size_t i = 0; i < lines.size(); ++i) {
-            const auto &line = lines[i];
+            const auto& line = lines[i];
             auto end = position + static_cast<LRESULT>(line.text.size());
             if (!options.skip || !line.text.empty()) {
                 lineInsertions.push_back({position, end,
-                                      ExpandLineVariables(options.prefix, firstLine + i + 1, modified, lines.size(),
-                                                          firstLine + lines.size()),
-                                      ExpandLineVariables(options.suffix, firstLine + i + 1, modified, lines.size(),
-                                                          firstLine + lines.size())});
+                                          ExpandLineVariables(options.prefix, firstLine + i + 1, modified, lines.size(),
+                                                              firstLine + lines.size()),
+                                          ExpandLineVariables(options.suffix, firstLine + i + 1, modified, lines.size(),
+                                                              firstLine + lines.size())});
                 ++modified;
             }
             position = end + static_cast<LRESULT>(line.eol.size());
@@ -1084,9 +1028,8 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
     const int tab = static_cast<int>(d.Send(SCI_GETTABWIDTH));
     size_t minIndent = SIZE_MAX;
     if (id == IDM_EDIT_ALIGN) {
-        for (const auto &line : lines) {
-            if (Blank(line.text))
-                continue;
+        for (const auto& line : lines) {
+            if (Blank(line.text)) continue;
             size_t indent = 0;
             for (char character : line.text) {
                 if (character == ' ')
@@ -1098,10 +1041,9 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
             }
             minIndent = min(minIndent, indent);
         }
-        if (minIndent == SIZE_MAX)
-            minIndent = 0;
+        if (minIndent == SIZE_MAX) minIndent = 0;
     }
-    auto displayWidth = [&](const std::string &text) {
+    auto displayWidth = [&](const std::string& text) {
 #ifdef MULTIPAD4_TRANSFORM_TEST
 #include "../tests/hooks/EditAdvanced.cpp.05.inc"
 #endif
@@ -1112,17 +1054,18 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
                 column += tab - column % tab;
             else {
                 ++column;
-                if (wide[i] >= 0xD800 && wide[i] <= 0xDBFF && i + 1 < wide.size())
-                    ++i;
+                if (wide[i] >= 0xD800 && wide[i] <= 0xDBFF && i + 1 < wide.size()) ++i;
             }
         }
         return column;
     };
     size_t width = 0;
     if (id == IDM_EDIT_ALIGN)
-        for (const auto& line : lines) width = max(width, displayWidth(line.text));
+        for (const auto& line : lines)
+            width = max(width, displayWidth(line.text));
     const auto finalEol = lines.empty() ? std::string{} : lines.back().eol;
-    std::vector<Line> result; result.reserve(lines.size());
+    std::vector<Line> result;
+    result.reserve(lines.size());
     std::set<std::string> seen;
     bool wasBlank = false;
     auto eol = Eol(d);
@@ -1151,8 +1094,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
             if (!wide.empty()) {
                 wchar_t last = wide.back();
                 wide.pop_back();
-                if (last >= 0xDC00 && last <= 0xDFFF && !wide.empty())
-                    wide.pop_back();
+                if (last >= 0xDC00 && last <= 0xDFFF && !wide.empty()) wide.pop_back();
             }
             line.text = files::ToUtf8(wide);
             break;
@@ -1167,8 +1109,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
             bool blank = false;
             for (char c : line.text) {
                 if (c == ' ' || c == '\t') {
-                    if (!blank)
-                        compressed += ' ';
+                    if (!blank) compressed += ' ';
                     blank = true;
                 } else {
                     compressed += c;
@@ -1192,8 +1133,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
                     converted += c;
                     ++column;
                 }
-                if (c != ' ' && c != '\t')
-                    leading = false;
+                if (c != ' ' && c != '\t') leading = false;
             }
             line.text = converted;
             break;
@@ -1226,8 +1166,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
                     char c = line.text[i++];
                     converted += c;
                     column = c == '\t' ? column + tab - column % tab : column + 1;
-                    if (c != '\t' && c != ' ')
-                        leading = false;
+                    if (c != '\t' && c != ' ') leading = false;
                 }
             }
             line.text = converted;
@@ -1235,33 +1174,27 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
         }
         case IDM_EDIT_MERGEBLANKLINES:
             if (Blank(line.text)) {
-                if (wasBlank)
-                    continue;
+                if (wasBlank) continue;
                 wasBlank = true;
             } else
                 wasBlank = false;
             break;
         case IDM_EDIT_REMOVEBLANKLINES:
-            if (Blank(line.text))
-                continue;
+            if (Blank(line.text)) continue;
             break;
         case IDM_EDIT_MERGEDUPLICATELINE:
-            if (!seen.insert(line.text).second)
-                continue;
+            if (!seen.insert(line.text).second) continue;
             break;
         case IDM_EDIT_REMOVEDUPLICATELINE:
-            if (duplicateCount[line.text] > 1)
-                continue;
+            if (duplicateCount[line.text] > 1) continue;
             break;
         case IDM_EDIT_LINECOMMENT: {
             std::string marker = d.language == L"Python" ? "#" : "//";
             auto start = line.text.find_first_not_of(" \t");
-            if (start == std::string::npos)
-                start = 0;
+            if (start == std::string::npos) start = 0;
             if (line.text.compare(start, marker.size(), marker) == 0) {
                 line.text.erase(start, marker.size());
-                if (start < line.text.size() && line.text[start] == ' ')
-                    line.text.erase(start, 1);
+                if (start < line.text.size() && line.text[start] == ' ') line.text.erase(start, 1);
             } else
                 line.text.insert(start, marker + " ");
             break;
@@ -1279,8 +1212,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
         case IDM_EDIT_ALIGN: {
             TrimLeft(line.text);
             TrimRight(line.text);
-            if (line.text.empty())
-                break;
+            if (line.text.empty()) break;
             // Upstream normalizes word separators before measuring alignment.
             line.text = Justify(line.text, TRANSFORM_WIDE(line.text).size());
             auto normalized = line.text;
@@ -1288,8 +1220,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
             bool whitespace = false;
             for (char character : normalized) {
                 if (character == ' ' || character == '\t') {
-                    if (!whitespace)
-                        compact += ' ';
+                    if (!whitespace) compact += ' ';
                     whitespace = true;
                 } else {
                     compact += character;
@@ -1307,8 +1238,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
                 bool finalParagraphLine = lineIndex >= lines.size() || Blank(lines[lineIndex].text);
                 size_t letters = 0;
                 for (char character : line.text)
-                    if (character != ' ' && character != '\t')
-                        ++letters;
+                    if (character != ' ' && character != '\t') ++letters;
                 if (options.align != IDC_ALIGN_JUSTIFY_PAR || !finalParagraphLine || lines.size() == 1 ||
                     letters * 4 > contentWidth * 3)
                     line.text = Justify(line.text, contentWidth);
@@ -1320,7 +1250,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
         result.push_back(std::move(line));
     }
     if (id == IDM_EDIT_SORTLINES) {
-        auto fullKey = [&](const Line &line) {
+        auto fullKey = [&](const Line& line) {
             auto wide = TRANSFORM_WIDE(line.text);
             if (options.ignoreCase && !wide.empty()) {
                 int size = LCMapStringEx(LOCALE_NAME_USER_DEFAULT, LCMAP_UPPERCASE, wide.data(),
@@ -1340,8 +1270,7 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
                 while (position < wide.size() && column < target) {
                     if (wide[position] == L'\t') {
                         auto next = column + tab - column % tab;
-                        if (next > target)
-                            break;
+                        if (next > target) break;
                         column = next;
                         ++position;
                     } else {
@@ -1355,18 +1284,22 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
             }
             return wide;
         };
-        struct SortKeys { std::wstring full, column, extension; };
+        struct SortKeys {
+            std::wstring full, column, extension;
+        };
         // Moves during sorting can change string storage (especially SSO).
         // Sort stable indices and move the payloads only after comparisons.
         std::vector<SortKeys> keys;
         std::vector<size_t> order;
-        keys.reserve(result.size()); order.reserve(result.size());
+        keys.reserve(result.size());
+        order.reserve(result.size());
         for (size_t i = 0; i < result.size(); ++i) {
             auto full = fullKey(result[i]);
             auto column = options.columnSort ? key(full) : std::wstring{};
             auto dot = (options.columnSort ? column : full).find_last_of(L'.');
             keys.push_back({std::move(full), std::move(column), {}});
-            if (options.group && dot != std::wstring::npos) keys.back().extension = (options.columnSort ? keys.back().column : keys.back().full).substr(dot);
+            if (options.group && dot != std::wstring::npos)
+                keys.back().extension = (options.columnSort ? keys.back().column : keys.back().full).substr(dot);
             order.push_back(i);
         }
         if (options.order == IDC_SORT_SHUFFLE) {
@@ -1374,23 +1307,29 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
             std::shuffle(order.begin(), order.end(), engine);
         } else if (options.order != IDC_SORT_NONE)
             std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-                const auto& x = keys[a]; const auto& y = keys[b];
+                const auto& x = keys[a];
+                const auto& y = keys[b];
                 const auto& xKey = options.columnSort ? x.column : x.full;
                 const auto& yKey = options.columnSort ? y.column : y.full;
                 int compare = options.group ? x.extension.compare(y.extension) : 0;
-                if (!compare) compare = options.logical ? StrCmpLogicalW(xKey.c_str(), yKey.c_str()) : xKey.compare(yKey);
+                if (!compare)
+                    compare = options.logical ? StrCmpLogicalW(xKey.c_str(), yKey.c_str()) : xKey.compare(yKey);
                 if (!compare && (options.columnSort || options.group))
                     compare = options.logical ? StrCmpLogicalW(x.full.c_str(), y.full.c_str()) : x.full.compare(y.full);
                 return options.order == IDC_SORT_DESC ? compare > 0 : compare < 0;
             });
         std::map<std::wstring, size_t> count;
-        if (options.remove || options.unique) for (const auto& k : keys) ++count[k.full];
+        if (options.remove || options.unique)
+            for (const auto& k : keys)
+                ++count[k.full];
         std::set<std::wstring> emitted;
-        std::vector<Line> sorted; sorted.reserve(result.size());
+        std::vector<Line> sorted;
+        sorted.reserve(result.size());
         for (size_t i : order) {
             const auto& k = keys[i].full;
             if ((options.remove && count[k] > 1) || (options.unique && count[k] == 1) ||
-                (options.merge && !emitted.insert(k).second)) continue;
+                (options.merge && !emitted.insert(k).second))
+                continue;
             sorted.push_back(std::move(result[i]));
         }
         result = std::move(sorted);
@@ -1404,36 +1343,37 @@ bool ExecuteAdvancedEdit(EditorDocument &d, UINT id) {
     }
     if (id == IDM_EDIT_JOINLINESEX) {
         out.clear();
-        for (auto &line : result) {
+        for (auto& line : result) {
             TrimLeft(line.text);
             TrimRight(line.text);
-            if (!out.empty() && !line.text.empty())
-                out += ' ';
+            if (!out.empty() && !line.text.empty()) out += ' ';
             out += line.text;
         }
-        if (!result.empty())
-            out += result.back().eol;
+        if (!result.empty()) out += result.back().eol;
     } else if (id == IDM_EDIT_COLUMNWRAP) {
         out.clear();
-        for (auto &line : result) {
+        for (auto& line : result) {
             auto wide = TRANSFORM_WIDE(line.text);
             size_t offset = 0;
             while (wide.size() - offset > static_cast<size_t>(options.column)) {
                 size_t split = wide.rfind(L' ', offset + options.column);
                 if (split == std::wstring::npos || split <= offset) split = offset + options.column;
                 if (split < wide.size() && wide[split] >= 0xDC00 && wide[split] <= 0xDFFF) {
-                    if (split == offset + 1) ++split; else --split;
+                    if (split == offset + 1)
+                        ++split;
+                    else
+                        --split;
                 }
                 if (split == offset) split = min(wide.size(), offset + 2);
                 out += files::ToUtf8(wide.substr(offset, split - offset)) + eol;
                 offset = split;
-                while (offset < wide.size() && wide[offset] == L' ') ++offset;
+                while (offset < wide.size() && wide[offset] == L' ')
+                    ++offset;
             }
             out += files::ToUtf8(wide.substr(offset)) + line.eol;
         }
     } else {
-        if (!result.empty() && !lines.empty())
-            result.back().eol = finalEol;
+        if (!result.empty() && !lines.empty()) result.back().eol = finalEol;
         out = Join(result);
     }
     Replace(d, r, out);

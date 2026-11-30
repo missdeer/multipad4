@@ -27,8 +27,9 @@ void PaintTabButton(HWND window, HDC dc, RECT bounds, int direction, bool hot, b
     const auto oldColor = SetDCPenColor(dc, GetSysColor(enabled ? COLOR_BTNTEXT : COLOR_GRAYTEXT));
     if (direction) {
         const int halfWidth = MulDiv(2, dpi, 96);
-        const POINT chevron[]{{x - direction * halfWidth, y - radius}, {x + direction * halfWidth, y},
-            {x - direction * halfWidth, y + radius}};
+        const POINT chevron[]{{x - direction * halfWidth, y - radius},
+                              {x + direction * halfWidth, y},
+                              {x - direction * halfWidth, y + radius}};
         Polyline(dc, chevron, 3);
     } else {
         const POINT down[]{{x - radius, y - radius}, {x + radius, y + radius}};
@@ -64,10 +65,10 @@ LRESULT CALLBACK TabButtonProcedure(HWND window, UINT message, WPARAM w, LPARAM 
             SendMessageW(window, UDM_GETRANGE32, reinterpret_cast<WPARAM>(&first), reinterpret_cast<LPARAM>(&last));
             const int position = static_cast<int>(SendMessageW(window, UDM_GETPOS32, 0, 0));
             const LONG middle = (bounds.left + bounds.right) / 2;
-            PaintTabButton(window, dc, {bounds.left, bounds.top, middle, bounds.bottom},
-                -1, hovered && cursor.x < middle, enabled && position > first);
-            PaintTabButton(window, dc, {middle, bounds.top, bounds.right, bounds.bottom},
-                1, hovered && cursor.x >= middle, enabled && position < last);
+            PaintTabButton(window, dc, {bounds.left, bounds.top, middle, bounds.bottom}, -1,
+                           hovered && cursor.x < middle, enabled && position > first);
+            PaintTabButton(window, dc, {middle, bounds.top, bounds.right, bounds.bottom}, 1,
+                           hovered && cursor.x >= middle, enabled && position < last);
         } else {
             PaintTabButton(window, dc, bounds, 0, hovered, enabled);
         }
@@ -100,7 +101,7 @@ LRESULT CALLBACK TabButtonProcedure(HWND window, UINT message, WPARAM w, LPARAM 
     }
     return result;
 }
-}
+} // namespace
 
 bool DocumentTabStrip::Create(HWND owner, HWND client) {
     frame = owner;
@@ -113,17 +114,17 @@ bool DocumentTabStrip::Create(HWND owner, HWND client) {
     type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     type.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
     if (!RegisterClassW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
-    layoutWindow = CreateWindowExW(0, layoutClass, nullptr, WS_CHILD, 0, 0, 0, 0,
-        frame, nullptr, instance, this);
-    bar = CreateWindowExW(0, layoutClass, nullptr, WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
-        0, 0, 0, 0, frame, nullptr, instance, this);
+    layoutWindow = CreateWindowExW(0, layoutClass, nullptr, WS_CHILD, 0, 0, 0, 0, frame, nullptr, instance, this);
+    bar = CreateWindowExW(0, layoutClass, nullptr, WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 0, 0, frame,
+                          nullptr, instance, this);
     if (!layoutWindow || !bar) return false;
-    control = CreateWindowExW(0, WC_TABCONTROLW, nullptr,
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | TCS_TOOLTIPS,
-        0, 0, 0, 0, bar, nullptr, instance, nullptr);
-    const auto closeLabel = PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE ? UiText(IDS_UI_CLOSE_CURRENT_TAB) : L"Close current tab";
-    close = CreateWindowExW(0, WC_BUTTONW, closeLabel, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-        0, 0, 0, 0, bar, reinterpret_cast<HMENU>(closeId), instance, nullptr);
+    control =
+        CreateWindowExW(0, WC_TABCONTROLW, nullptr, WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | TCS_TOOLTIPS,
+                        0, 0, 0, 0, bar, nullptr, instance, nullptr);
+    const auto closeLabel =
+        PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE ? UiText(IDS_UI_CLOSE_CURRENT_TAB) : L"Close current tab";
+    close = CreateWindowExW(0, WC_BUTTONW, closeLabel, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0,
+                            bar, reinterpret_cast<HMENU>(closeId), instance, nullptr);
     if (!control || !close || !SetWindowSubclass(control, TabProcedure, 0, reinterpret_cast<DWORD_PTR>(this)) ||
         !SetWindowSubclass(close, TabButtonProcedure, closeButton, 0))
         return false;
@@ -137,11 +138,18 @@ DocumentTabStrip::~DocumentTabStrip() {
     if (icons) ImageList_Destroy(icons);
 }
 
-int DocumentTabStrip::GetItemCount() const { return static_cast<int>(order.size()); }
-int DocumentTabStrip::GetCurSel() const { return control ? TabCtrl_GetCurSel(control) : -1; }
-HWND DocumentTabStrip::ChildAt(int index) const { return index >= 0 && index < GetItemCount() ? order[index] : nullptr; }
+int DocumentTabStrip::GetItemCount() const {
+    return static_cast<int>(order.size());
+}
+int DocumentTabStrip::GetCurSel() const {
+    return control ? TabCtrl_GetCurSel(control) : -1;
+}
+HWND DocumentTabStrip::ChildAt(int index) const {
+    return index >= 0 && index < GetItemCount() ? order[index] : nullptr;
+}
 int DocumentTabStrip::IndexOf(HWND child) const {
-    const auto found = positions.find(child); return found == positions.end() ? -1 : found->second;
+    const auto found = positions.find(child);
+    return found == positions.end() ? -1 : found->second;
 }
 
 bool DocumentTabStrip::Insert(HWND child, const wchar_t* title) {
@@ -155,9 +163,13 @@ bool DocumentTabStrip::Insert(HWND child, const wchar_t* title) {
     auto [position, added] = positions.emplace(child, GetItemCount());
     if (!added) return false;
     const int inserted = TabCtrl_InsertItem(control, GetItemCount(), &item);
-    if (inserted < 0) { positions.erase(position); return false; }
+    if (inserted < 0) {
+        positions.erase(position);
+        return false;
+    }
     order.insert(order.begin() + inserted, child);
-    for (int i = inserted; i < GetItemCount(); ++i) positions.at(order[i]) = i;
+    for (int i = inserted; i < GetItemCount(); ++i)
+        positions.at(order[i]) = i;
     ++structureRevision;
     SyncSelection();
     ApplyLayout();
@@ -166,13 +178,17 @@ bool DocumentTabStrip::Insert(HWND child, const wchar_t* title) {
 
 void DocumentTabStrip::Remove(int index) {
     if (index < 0 || index >= GetItemCount()) return;
-    TCITEMW item{}; item.mask = TCIF_IMAGE;
+    TCITEMW item{};
+    item.mask = TCIF_IMAGE;
     if (!TabCtrl_GetItem(control, index, &item) || !TabCtrl_DeleteItem(control, index)) return;
-    positions.erase(order[index]); order.erase(order.begin() + index);
-    for (int i = index; i < GetItemCount(); ++i) positions.at(order[i]) = i;
+    positions.erase(order[index]);
+    order.erase(order.begin() + index);
+    for (int i = index; i < GetItemCount(); ++i)
+        positions.at(order[i]) = i;
     if (item.iImage >= 0) TabCtrl_RemoveImage(control, item.iImage);
     ++structureRevision;
-    SyncSelection(); ApplyLayout();
+    SyncSelection();
+    ApplyLayout();
 }
 
 void DocumentTabStrip::SetTitle(int index, const wchar_t* title) {
@@ -186,20 +202,24 @@ void DocumentTabStrip::SetTitle(int index, const wchar_t* title) {
 void DocumentTabStrip::SetIcon(HWND child, HICON icon) {
     const int index = IndexOf(child);
     if (!icons || !icon || index < 0) return;
-    TCITEMW item{}; item.mask = TCIF_IMAGE;
+    TCITEMW item{};
+    item.mask = TCIF_IMAGE;
     if (!TabCtrl_GetItem(control, index, &item)) return;
     const auto image = ImageList_ReplaceIcon(icons, item.iImage, icon);
     if (image < 0) return;
-    item.iImage = image; TabCtrl_SetItem(control, index, &item);
+    item.iImage = image;
+    TabCtrl_SetItem(control, index, &item);
 }
 
 void DocumentTabStrip::UpdateImages() {
     const auto dpi = TitleDpi();
     auto replacement = ImageList_Create(GetSystemMetricsForDpi(SM_CXSMICON, dpi),
-        GetSystemMetricsForDpi(SM_CYSMICON, dpi), ILC_COLOR32 | ILC_MASK, 8, 8);
+                                        GetSystemMetricsForDpi(SM_CYSMICON, dpi), ILC_COLOR32 | ILC_MASK, 8, 8);
     if (!replacement) return;
-    if (icons) ImageList_Destroy(TabCtrl_SetImageList(control, replacement));
-    else TabCtrl_SetImageList(control, replacement);
+    if (icons)
+        ImageList_Destroy(TabCtrl_SetImageList(control, replacement));
+    else
+        TabCtrl_SetImageList(control, replacement);
     icons = replacement;
     for (int index = 0; index < GetItemCount(); ++index) {
         TCITEMW item{};
@@ -231,11 +251,15 @@ bool DocumentTabStrip::MoveItem(int from, int to) {
     const int inserted = TabCtrl_InsertItem(control, to + (from < to), &item);
     if (inserted < 0) return false;
     if (!TabCtrl_DeleteItem(control, from + (inserted <= from))) {
-        TabCtrl_DeleteItem(control, inserted); return false;
+        TabCtrl_DeleteItem(control, inserted);
+        return false;
     }
-    if (from < to) std::rotate(order.begin() + from, order.begin() + from + 1, order.begin() + to + 1);
-    else std::rotate(order.begin() + to, order.begin() + from, order.begin() + from + 1);
-    for (int i = (std::min)(from, to); i <= (std::max)(from, to); ++i) positions.at(order[i]) = i;
+    if (from < to)
+        std::rotate(order.begin() + from, order.begin() + from + 1, order.begin() + to + 1);
+    else
+        std::rotate(order.begin() + to, order.begin() + from, order.begin() + from + 1);
+    for (int i = (std::min)(from, to); i <= (std::max)(from, to); ++i)
+        positions.at(order[i]) = i;
     ++structureRevision;
     SyncSelection();
     ::PostMessageW(frame, WM_DOCUMENT_CHANGED, 0, 0);
@@ -296,8 +320,8 @@ std::wstring DocumentTabStrip::NativeTitle(std::wstring title) const {
     const int padding = MulDiv(13, dpi, 96);
     const int spaces = (padding + spaceWidth - 1) / spaceWidth;
     if (fixedTabWidth) {
-        const int available = MulDiv(fixedTabWidth - 17, dpi, 96) - spaces * spaceWidth -
-            GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+        const int available =
+            MulDiv(fixedTabWidth - 17, dpi, 96) - spaces * spaceWidth - GetSystemMetricsForDpi(SM_CXSMICON, dpi);
         const int length = static_cast<int>(title.size());
         SIZE extent{};
         GetTextExtentPoint32W(dc, title.data(), length, &extent);
@@ -324,8 +348,10 @@ std::wstring DocumentTabStrip::NativeTitle(std::wstring title) const {
 void DocumentTabStrip::SetFixedTabWidth(int width) {
     fixedTabWidth = width;
     auto style = GetWindowLongPtrW(control, GWL_STYLE);
-    if (width) style |= TCS_FIXEDWIDTH;
-    else style &= ~TCS_FIXEDWIDTH;
+    if (width)
+        style |= TCS_FIXEDWIDTH;
+    else
+        style &= ~TCS_FIXEDWIDTH;
     SetWindowLongPtrW(control, GWL_STYLE, style);
     TabCtrl_SetItemSize(control, MulDiv(width, TitleDpi(), 96), TitleFontHeight() + MulDiv(5, TitleDpi(), 96));
     for (int index = 0; index < GetItemCount(); ++index)
@@ -341,14 +367,17 @@ void DocumentTabStrip::ApplyLayout() {
     MapWindowPoints(nullptr, frame, reinterpret_cast<POINT*>(&area), 2);
     const int width = area.right - area.left;
     const int height = area.bottom - area.top;
-    const int tabHeight = GetItemCount() ? std::min(height, std::max(MulDiv(25, TitleDpi(), 96),
-        TitleFontHeight() + MulDiv(10, TitleDpi(), 96))) : 0;
+    const int tabHeight =
+        GetItemCount()
+            ? std::min(height, std::max(MulDiv(25, TitleDpi(), 96), TitleFontHeight() + MulDiv(10, TitleDpi(), 96)))
+            : 0;
     const int closeWidth = std::min(width, MulDiv(22, TitleDpi(), 96));
     SetWindowPos(bar, nullptr, area.left, area.top, width, tabHeight,
-        SWP_NOZORDER | SWP_NOACTIVATE | (tabHeight ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+                 SWP_NOZORDER | SWP_NOACTIVATE | (tabHeight ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     SetWindowPos(control, nullptr, 0, 0, width - closeWidth, tabHeight, SWP_NOZORDER | SWP_NOACTIVATE);
     LayoutCloseButton(width, tabHeight);
-    SetWindowPos(mdi, nullptr, area.left, area.top + tabHeight, width, height - tabHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(mdi, nullptr, area.left, area.top + tabHeight, width, height - tabHeight,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 void DocumentTabStrip::LayoutCloseButton(int width, int height) {
@@ -376,7 +405,8 @@ void DocumentTabStrip::LayoutCloseButton(int width, int height) {
             buttonHeight = buttons.bottom - buttons.top;
         }
     }
-    SetWindowPos(close, nullptr, width - closeWidth, buttonTop, closeWidth, buttonHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(close, nullptr, width - closeWidth, buttonTop, closeWidth, buttonHeight,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 int DocumentTabStrip::HitTest(POINT point) const {
@@ -399,8 +429,10 @@ RECT DocumentTabStrip::TabViewport() const {
         MapWindowPoints(nullptr, control, reinterpret_cast<POINT*>(&buttons), 2);
         RECT overlap{};
         if (IntersectRect(&overlap, &visible, &buttons)) {
-            if (buttons.left + buttons.right < visible.left + visible.right) visible.left = (std::max)(visible.left, buttons.right);
-            else visible.right = (std::min)(visible.right, buttons.left);
+            if (buttons.left + buttons.right < visible.left + visible.right)
+                visible.left = (std::max)(visible.left, buttons.right);
+            else
+                visible.right = (std::min)(visible.right, buttons.left);
         }
     }
     return visible;
@@ -439,7 +471,8 @@ void DocumentTabStrip::InvalidateCloses(HWND oldChild, HWND newChild) const {
         const RECT bounds = TabCloseRect(IndexOf(child), viewport);
         if (!IsRectEmpty(&bounds)) InvalidateRect(control, &bounds, FALSE);
     };
-    invalidate(oldChild); if (newChild != oldChild) invalidate(newChild);
+    invalidate(oldChild);
+    if (newChild != oldChild) invalidate(newChild);
 }
 
 void DocumentTabStrip::PaintTabCloses(HDC dc) const {
@@ -461,7 +494,10 @@ void DocumentTabStrip::PaintTabCloses(HDC dc) const {
         PaintTabButton(control, dc, button, 0, hot, true, true);
     };
     if (count <= 8) {
-        for (int index = 0; index < count; ++index) { RECT tab{}; if (GetItemRect(index, &tab)) paint(index, tab); }
+        for (int index = 0; index < count; ++index) {
+            RECT tab{};
+            if (GetItemRect(index, &tab)) paint(index, tab);
+        }
         return;
     }
     RECT first{}, last{};
@@ -470,12 +506,17 @@ void DocumentTabStrip::PaintTabCloses(HDC dc) const {
     auto native = [&](int sorted) { return forward ? sorted : count - sorted - 1; };
     int lower = 0, upper = count;
     while (lower < upper) {
-        const int middle = lower + (upper - lower) / 2; RECT tab{};
+        const int middle = lower + (upper - lower) / 2;
+        RECT tab{};
         if (!GetItemRect(native(middle), &tab)) return;
-        if (tab.right <= dirty.left) lower = middle + 1; else upper = middle;
+        if (tab.right <= dirty.left)
+            lower = middle + 1;
+        else
+            upper = middle;
     }
     for (int sorted = lower; sorted < count; ++sorted) {
-        RECT tab{}; const int index = native(sorted);
+        RECT tab{};
+        const int index = native(sorted);
         if (!GetItemRect(index, &tab) || tab.left >= dirty.right) break;
         paint(index, tab);
     }
@@ -485,7 +526,8 @@ void DocumentTabStrip::Activate(int index) {
     const HWND child = ChildAt(index);
     if (!child) return;
     BOOL maximized = FALSE;
-    const auto active = reinterpret_cast<HWND>(::SendMessageW(mdi, WM_MDIGETACTIVE, 0, reinterpret_cast<LPARAM>(&maximized)));
+    const auto active =
+        reinterpret_cast<HWND>(::SendMessageW(mdi, WM_MDIGETACTIVE, 0, reinterpret_cast<LPARAM>(&maximized)));
     // Native MDI briefly restores the outgoing child before maximizing the incoming one.
     const bool pauseRedraw = maximized && active != child && (GetWindowLongPtrW(mdi, GWL_STYLE) & WS_VISIBLE);
     if (pauseRedraw) ::SendMessageW(mdi, WM_SETREDRAW, FALSE, 0);
@@ -520,7 +562,8 @@ LRESULT CALLBACK DocumentTabStrip::WindowProcedure(HWND window, UINT message, WP
     return DefWindowProcW(window, message, w, l);
 }
 
-LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR data) {
+LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR,
+                                                DWORD_PTR data) {
     auto& tabs = *reinterpret_cast<DocumentTabStrip*>(data);
     POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
     switch (message) {
@@ -537,12 +580,15 @@ LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARA
         if (HDC dc = GetDC(window)) {
             const int saved = SaveDC(dc);
             if (saved) {
-                if (kind == ERROR) tabs.PaintTabCloses(dc);
+                if (kind == ERROR)
+                    tabs.PaintTabCloses(dc);
                 else if (kind != NULLREGION) {
-                    ExtSelectClipRgn(dc, update, RGN_AND); tabs.PaintTabCloses(dc);
+                    ExtSelectClipRgn(dc, update, RGN_AND);
+                    tabs.PaintTabCloses(dc);
                 }
                 RestoreDC(dc, saved);
-            } else if (kind != NULLREGION) tabs.PaintTabCloses(dc);
+            } else if (kind != NULLREGION)
+                tabs.PaintTabCloses(dc);
             ReleaseDC(window, dc);
         }
         if (update) DeleteObject(update);
@@ -551,7 +597,8 @@ LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARA
     case WM_PRINT:
     case WM_PRINTCLIENT: {
         const auto dc = reinterpret_cast<HDC>(w);
-        const int saved = SaveDC(dc); if (!saved) break;
+        const int saved = SaveDC(dc);
+        if (!saved) break;
         RECT row{};
         if (GetWindowRgnBox(window, &row) == ERROR) GetClientRect(window, &row);
         IntersectClipRect(dc, row.left, row.top, row.right, row.bottom);
@@ -575,13 +622,17 @@ LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARA
         const auto result = DefSubclassProc(window, message, w, l);
         tabs.dragIndex = tabs.HitTest(point);
         tabs.dragOrigin = point;
-        if (tabs.dragIndex >= 0) { SetCapture(window); tabs.InvalidateCloses(tabs.hotClose); }
+        if (tabs.dragIndex >= 0) {
+            SetCapture(window);
+            tabs.InvalidateCloses(tabs.hotClose);
+        }
         return result;
     }
     case WM_MOUSEMOVE: {
         const auto hot = tabs.TabCloseAt(point);
         if (hot != tabs.hotClose) {
-            const HWND old = tabs.hotClose; tabs.hotClose = hot;
+            const HWND old = tabs.hotClose;
+            tabs.hotClose = hot;
             tabs.InvalidateCloses(old, hot);
         }
         if (hot) {
@@ -591,21 +642,26 @@ LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARA
         if (tabs.pressedClose) return 0;
         if (tabs.dragIndex >= 0 && GetCapture() == window && (w & MK_LBUTTON)) {
             if (abs(point.x - tabs.dragOrigin.x) >= GetSystemMetrics(SM_CXDRAG) ||
-                abs(point.y - tabs.dragOrigin.y) >= GetSystemMetrics(SM_CYDRAG)) tabs.dragging = true;
+                abs(point.y - tabs.dragOrigin.y) >= GetSystemMetrics(SM_CYDRAG))
+                tabs.dragging = true;
             const int target = tabs.HitTest(point);
             if (tabs.dragging && tabs.MoveItem(tabs.dragIndex, target)) tabs.dragIndex = target;
         }
         break;
     }
     case WM_MOUSELEAVE: {
-        const HWND old = tabs.hotClose; tabs.hotClose = nullptr;
-        tabs.InvalidateCloses(old); break;
+        const HWND old = tabs.hotClose;
+        tabs.hotClose = nullptr;
+        tabs.InvalidateCloses(old);
+        break;
     }
     case WM_LBUTTONUP:
         if (const HWND child = tabs.pressedClose) {
             const HWND old = tabs.hotClose;
-            tabs.hotClose = tabs.TabCloseAt(point); tabs.pressedClose = nullptr;
-            tabs.InvalidateCloses(old, tabs.hotClose); tabs.InvalidateCloses(child);
+            tabs.hotClose = tabs.TabCloseAt(point);
+            tabs.pressedClose = nullptr;
+            tabs.InvalidateCloses(old, tabs.hotClose);
+            tabs.InvalidateCloses(child);
             ReleaseCapture();
             if (child == tabs.hotClose) ::PostMessageW(tabs.frame, WM_CLOSE_TAB, reinterpret_cast<WPARAM>(child), 0);
             return 0;
@@ -615,7 +671,9 @@ LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARA
     case WM_CAPTURECHANGED: {
         const HWND old = tabs.pressedClose;
         const bool wasDragging = tabs.dragIndex >= 0;
-        tabs.pressedClose = nullptr; tabs.dragIndex = -1; tabs.dragging = false;
+        tabs.pressedClose = nullptr;
+        tabs.dragIndex = -1;
+        tabs.dragging = false;
         tabs.InvalidateCloses(old, wasDragging ? tabs.hotClose : nullptr);
         break;
     }
@@ -626,8 +684,7 @@ LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARA
     case WM_RBUTTONUP:
         if (auto child = tabs.ChildAt(tabs.HitTest(point))) {
             ClientToScreen(window, &point);
-            ::PostMessageW(tabs.frame, WM_TAB_CONTEXT,
-                reinterpret_cast<WPARAM>(child), MAKELPARAM(point.x, point.y));
+            ::PostMessageW(tabs.frame, WM_TAB_CONTEXT, reinterpret_cast<WPARAM>(child), MAKELPARAM(point.x, point.y));
         }
         return 0;
     }
@@ -639,7 +696,8 @@ LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARA
     case WM_HSCROLL:
     case TCM_SETCURFOCUS:
     case TCM_SETCURSEL:
-        InvalidateRect(window, nullptr, FALSE); break;
+        InvalidateRect(window, nullptr, FALSE);
+        break;
     case TCM_INSERTITEMW:
     case TCM_SETITEMW:
     case TCM_DELETEITEM:

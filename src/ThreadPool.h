@@ -28,15 +28,20 @@ inline thread_local bool inCompute = false;
 class ComputePool {
     PTP_POOL pool = nullptr;
     TP_CALLBACK_ENVIRON environment{};
-public:
+
+  public:
     ComputePool() {
         pool = CreateThreadpool(nullptr);
-        if (!pool) throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "CreateThreadpool");
+        if (!pool)
+            throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "CreateThreadpool");
         SetThreadpoolThreadMaximum(pool, Concurrency());
         InitializeThreadpoolEnvironment(&environment);
         SetThreadpoolCallbackPool(&environment, pool);
     }
-    ~ComputePool() { DestroyThreadpoolEnvironment(&environment); CloseThreadpool(pool); }
+    ~ComputePool() {
+        DestroyThreadpoolEnvironment(&environment);
+        CloseThreadpool(pool);
+    }
     ComputePool(const ComputePool&) = delete;
     ComputePool& operator=(const ComputePool&) = delete;
     static PTP_CALLBACK_ENVIRON Environment() {
@@ -44,12 +49,12 @@ public:
         return &instance.environment;
     }
 };
-}
+} // namespace detail
 
 // A move-only owner of one submitted Windows work callback. Destruction and
 // Reset drain the callback before freeing its captures, result or context.
 // Owners must not destroy/wait for themselves from their callback.
-template<class T> class Task {
+template <class T> class Task {
     static_assert(!std::is_reference_v<T>);
     using Result = std::conditional_t<std::is_void_v<T>, std::monostate, T>;
     struct State {
@@ -76,13 +81,19 @@ template<class T> class Task {
         // or block on a bounded result queue. Let Windows compensate for that.
         if (value.queue == Queue::Background) CallbackMayRunLong(instance);
         try {
-            if constexpr (std::is_void_v<T>) { value.action(); value.result.emplace(); }
-            else value.result.emplace(value.action());
-        } catch (...) { value.error = std::current_exception(); }
+            if constexpr (std::is_void_v<T>) {
+                value.action();
+                value.result.emplace();
+            } else
+                value.result.emplace(value.action());
+        } catch (...) {
+            value.error = std::current_exception();
+        }
         detail::inCompute = previous;
         value.ready.store(true, std::memory_order_release);
     }
-public:
+
+  public:
     Task() = default;
     explicit Task(std::function<T()> action, Queue queue = Queue::Background) {
         auto environment = queue == Queue::Compute ? detail::ComputePool::Environment() : nullptr;
@@ -92,7 +103,8 @@ public:
             return;
         }
         state->work = CreateThreadpoolWork(Run, state.get(), environment);
-        if (!state->work) throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "CreateThreadpoolWork");
+        if (!state->work)
+            throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "CreateThreadpoolWork");
         SubmitThreadpoolWork(state->work);
     }
     Task(Task&&) noexcept = default;
@@ -101,32 +113,37 @@ public:
     Task& operator=(const Task&) = delete;
     bool Valid() const noexcept { return state != nullptr; }
     bool Ready() const noexcept { return state && state->ready.load(std::memory_order_acquire); }
-    void Wait() const noexcept { if (state && state->work) WaitForThreadpoolWorkCallbacks(state->work, FALSE); }
+    void Wait() const noexcept {
+        if (state && state->work) WaitForThreadpoolWorkCallbacks(state->work, FALSE);
+    }
     void Reset() noexcept { state.reset(); }
     T Get() {
         if (!state) throw std::logic_error("Empty background task.");
         Wait();
         auto completed = std::move(state);
         if (completed->error) std::rethrow_exception(completed->error);
-        if constexpr (!std::is_void_v<T>) return std::move(*completed->result);
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): Run publishes a value or an exception before ready.
+        if constexpr (!std::is_void_v<T>) return std::move(completed->result.value());
     }
 };
 
-template<class F> auto Submit(F&& action, Queue queue = Queue::Background) {
+template <class F> auto Submit(F&& action, Queue queue = Queue::Background) {
     return Task<std::invoke_result_t<F>>(std::forward<F>(action), queue);
 }
 
 // A synchronous fork/join of independent leaf jobs. All captures remain alive
 // on submission failure and worker exceptions because Task destruction drains.
-template<class F> void ParallelFor(size_t count, F&& action) {
+template <class F> void ParallelFor(size_t count, F&& action) {
     if (count == 1 || detail::inCompute) {
-        for (size_t index = 0; index < count; ++index) action(index);
+        for (size_t index = 0; index < count; ++index)
+            action(index);
         return;
     }
     std::vector<Task<void>> tasks;
     tasks.reserve(count);
     for (size_t index = 0; index < count; ++index)
         tasks.push_back(Submit([&action, index] { action(index); }, Queue::Compute));
-    for (auto& task : tasks) task.Get();
+    for (auto& task : tasks)
+        task.Get();
 }
-}
+} // namespace work

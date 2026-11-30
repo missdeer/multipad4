@@ -9,7 +9,7 @@
 #endif
 
 class DocumentTabStrip {
-public:
+  public:
     static constexpr int titleMinPoints = 6, titleMaxPoints = 32;
     static constexpr int defaultTabWidth = 100, minTabWidth = 40, maxTabWidth = 1000;
     bool Create(HWND frame, HWND mdi);
@@ -30,7 +30,9 @@ public:
     bool MoveItem(int from, int to);
     BOOL GetItemRect(int index, RECT* rect) const;
     void EnsureVisible(int index, bool, bool);
-    LRESULT SendMessage(UINT message, WPARAM w = 0, LPARAM l = 0) const { return ::SendMessageW(control, message, w, l); }
+    LRESULT SendMessage(UINT message, WPARAM w = 0, LPARAM l = 0) const {
+        return ::SendMessageW(control, message, w, l);
+    }
     bool HasTitleFont() const { return titlePoints != 0; }
     HFONT GetFont() const { return titleFont; }
     int TitleFontPoints() const { return titlePoints; }
@@ -42,7 +44,7 @@ public:
     void ApplyLayout();
     ~DocumentTabStrip();
 
-private:
+  private:
     static LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM w, LPARAM l);
     static LRESULT CALLBACK TabProcedure(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR data);
     void LayoutCloseButton(int width, int height);

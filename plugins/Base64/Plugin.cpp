@@ -28,7 +28,8 @@ std::string Encode(const std::string& input, bool urlSafe) {
         }
     }
     if (bits) output += alphabet[(accumulator << (6 - bits)) & 63];
-    while (output.size() % 4) output += '=';
+    while (output.size() % 4)
+        output += '=';
     return output;
 }
 
@@ -44,12 +45,12 @@ std::string Decode(const std::string& input) {
             continue;
         }
         if (padded) throw std::runtime_error("Invalid Base64 padding.");
-        int value = byte >= 'A' && byte <= 'Z' ? byte - 'A'
-                  : byte >= 'a' && byte <= 'z' ? byte - 'a' + 26
-                  : byte >= '0' && byte <= '9' ? byte - '0' + 52
-                  : byte == '+' || byte == '-' ? 62
-                  : byte == '/' || byte == '_' ? 63
-                  : -1;
+        int value = byte >= 'A' && byte <= 'Z'   ? byte - 'A'
+                    : byte >= 'a' && byte <= 'z' ? byte - 'a' + 26
+                    : byte >= '0' && byte <= '9' ? byte - '0' + 52
+                    : byte == '+' || byte == '-' ? 62
+                    : byte == '/' || byte == '_' ? 63
+                                                 : -1;
         if (value < 0) throw std::runtime_error("Invalid Base64 text.");
         accumulator = (accumulator << 6) | value;
         bits += 6;
@@ -75,8 +76,7 @@ std::string Hex(std::string_view bytes, LRESULT eolMode) {
     return output;
 }
 
-template<UINT Command>
-void ConvertSelection() {
+template <UINT Command> void ConvertSelection() {
     const auto buffer = SendMessageW(host._nppHandle, NPPM_GETCURRENTBUFFERID, 0, 0);
     const auto encodingId = SendMessageW(host._nppHandle, MPM_GETBUFFERFILEENCODING, buffer, 0);
     if (encodingId < 0) return;
@@ -108,7 +108,8 @@ void ConvertSelection() {
         if constexpr (Command == IDM_EDIT_BASE64_HTML_EMBEDDED_IMAGE) {
             const auto length = SendMessageW(host._nppHandle, NPPM_GETEXTPART, 0, 0);
             std::wstring extension(length + 1, L'\0');
-            SendMessageW(host._nppHandle, NPPM_GETEXTPART, extension.size(), reinterpret_cast<LPARAM>(extension.data()));
+            SendMessageW(host._nppHandle, NPPM_GETEXTPART, extension.size(),
+                         reinterpret_cast<LPARAM>(extension.data()));
             extension.resize(length);
             if (!extension.empty()) extension.erase(0, 1);
             output = "<img src=\"data:image/" + files::ToUtf8(extension) + ";base64," + output + "\" />";
@@ -129,19 +130,25 @@ FuncItem commands[]{
     {{}, ConvertSelection<IDM_EDIT_BASE64_DECODE>},
     {{}, ConvertSelection<IDM_EDIT_BASE64_DECODE_AS_HEX>},
 };
-}
+} // namespace
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) instance = module;
     return TRUE;
 }
 
-extern "C" __declspec(dllexport) BOOL isUnicode() { return TRUE; }
-extern "C" __declspec(dllexport) const wchar_t* getName() { return L"Base64"; }
-extern "C" __declspec(dllexport) void setInfo(NppData data) { host = data; }
+extern "C" __declspec(dllexport) BOOL isUnicode() {
+    return TRUE;
+}
+extern "C" __declspec(dllexport) const wchar_t* getName() {
+    return L"Base64";
+}
+extern "C" __declspec(dllexport) void setInfo(NppData data) {
+    host = data;
+}
 extern "C" __declspec(dllexport) FuncItem* getFuncsArray(int* count) {
-    constexpr UINT labels[]{IDM_EDIT_BASE64_ENCODE, IDM_EDIT_BASE64_SAFE_ENCODE,
-        IDM_EDIT_BASE64_HTML_EMBEDDED_IMAGE, IDM_EDIT_BASE64_DECODE, IDM_EDIT_BASE64_DECODE_AS_HEX};
+    constexpr UINT labels[]{IDM_EDIT_BASE64_ENCODE, IDM_EDIT_BASE64_SAFE_ENCODE, IDM_EDIT_BASE64_HTML_EMBEDDED_IMAGE,
+                            IDM_EDIT_BASE64_DECODE, IDM_EDIT_BASE64_DECODE_AS_HEX};
     static_assert(_countof(labels) == _countof(commands));
     for (size_t index = 0; index < _countof(commands); ++index) {
         auto& label = commands[index]._itemName;
@@ -151,8 +158,10 @@ extern "C" __declspec(dllexport) FuncItem* getFuncsArray(int* count) {
     return commands;
 }
 extern "C" __declspec(dllexport) BOOL multipadCommandEnabled(UINT) {
-    return SendMessageW(host._nppHandle, NPPM_GETCURRENTBUFFERID, 0, 0) &&
-        !Sci(SCI_GETREADONLY) && !Sci(SCI_GETSELECTIONEMPTY);
+    return SendMessageW(host._nppHandle, NPPM_GETCURRENTBUFFERID, 0, 0) && !Sci(SCI_GETREADONLY) &&
+           !Sci(SCI_GETSELECTIONEMPTY);
 }
 extern "C" __declspec(dllexport) void beNotified(SCNotification*) {}
-extern "C" __declspec(dllexport) LRESULT messageProc(UINT, WPARAM, LPARAM) { return TRUE; }
+extern "C" __declspec(dllexport) LRESULT messageProc(UINT, WPARAM, LPARAM) {
+    return TRUE;
+}

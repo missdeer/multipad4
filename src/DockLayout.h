@@ -20,14 +20,14 @@ bool IsHorizontal(PaneSide side);
 void LayoutDockPanes(HWND frame, RECT& area);
 
 class PaneInteraction {
-public:
+  public:
     void Attach(HWND pane, HWND frame);
     bool Apply(const DockPlacement& placement);
     DockPlacement Placement() const;
     HWND Window() const { return pane; }
     bool Dispatch(UINT message, WPARAM w, LPARAM l, LRESULT& result);
 
-private:
+  private:
     void StartDrag(POINT screen, bool resize);
     void MoveDrag(POINT screen);
     void EndDrag(bool cancel);
@@ -37,7 +37,10 @@ private:
     HWND pane = nullptr, frame = nullptr;
     DockPlacement placement;
     DockPlacement beforeDrag;
-    struct BarMember { HWND window; int width, height; };
+    struct BarMember {
+        HWND window;
+        int width, height;
+    };
     std::vector<BarMember> resizedBar;
     RECT initialRect{};
     POINT grab{}, last{};

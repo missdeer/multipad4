@@ -19,9 +19,9 @@ struct EffectiveStyleInputs {
     std::shared_ptr<const ThemeDefinition> theme;
     int scheme = 0;
     bool paletteDark = false;
-    std::tuple<std::wstring,std::wstring,std::wstring,int,int,int,int> fonts;
-    std::map<unsigned,std::wstring> overrides;
-    std::map<std::string,std::wstring> semanticOverrides;
+    std::tuple<std::wstring, std::wstring, std::wstring, int, int, int, int> fonts;
+    std::map<unsigned, std::wstring> overrides;
+    std::map<std::string, std::wstring> semanticOverrides;
     bool operator==(const EffectiveStyleInputs&) const = default;
 };
 struct DocumentStyleState {
@@ -32,7 +32,7 @@ struct DocumentStyleState {
     std::string languageId;
     uint64_t appliedRules = 0;
     unsigned appliedLexer = 0;
-    std::map<std::string,std::wstring> semanticOverrides;
+    std::map<std::string, std::wstring> semanticOverrides;
     int scheme = 0, dialect = 0, resolvedScheme = 0, resolvedDialect = 0;
     bool dark = false, folding = true, matchBraces = true;
     bool paletteDark = false;

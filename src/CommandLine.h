@@ -12,10 +12,10 @@ struct ParsedCommandLine {
     std::optional<RECT> position;
     long long line = 0, column = 0;
     int eol = -1, reuseWindow = -1, alwaysOnTop = -1, changeNotify = -1, useSystemMRU = -1;
-    bool singleFileInstance = false, quietCreate = false, readOnly = false, fromClipboard = false,
-        pasteBoard = false, print = false, printDialog = false, elevate = false, startTray = false,
-        help = false, matchRegex = false, matchBackslash = false, matchBackwards = false,
-        visualColumn = false, byteColumn = false, maximize = false, multipleFiles = false;
+    bool singleFileInstance = false, quietCreate = false, readOnly = false, fromClipboard = false, pasteBoard = false,
+         print = false, printDialog = false, elevate = false, startTray = false, help = false, matchRegex = false,
+         matchBackslash = false, matchBackwards = false, visualColumn = false, byteColumn = false, maximize = false,
+         multipleFiles = false;
     bool jump = false, notepadReplacement = false;
     unsigned tabWidth = 0;
 };

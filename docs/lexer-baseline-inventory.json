@@ -2767,31 +2767,31 @@
       "path": "src/CompletionContext.cpp",
       "references": [
         {
-          "line": 87,
+          "line": 97,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 88,
+          "line": 99,
           "symbols": [
             "GetCompletionCache"
           ]
         },
         {
-          "line": 90,
+          "line": 101,
           "symbols": [
             "GetCompletionCache"
           ]
         },
         {
-          "line": 105,
+          "line": 116,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 107,
+          "line": 118,
           "symbols": [
             "NP2LEX_HTML",
             "NP2LEX_PHP",
@@ -2799,21 +2799,506 @@
           ]
         },
         {
-          "line": 109,
+          "line": 120,
           "symbols": [
             "NP2LEX_PHP"
           ]
         },
         {
-          "line": 110,
+          "line": 121,
           "symbols": [
             "NP2LEX_HTML"
           ]
         },
         {
-          "line": 116,
+          "line": 127,
           "symbols": [
             "NP2LEX_JAVASCRIPT"
+          ]
+        },
+        {
+          "line": 132,
+          "symbols": [
+            "NP2LEX_CSS"
+          ]
+        },
+        {
+          "line": 138,
+          "symbols": [
+            "NP2LEX_AUTOHOTKEY"
+          ]
+        },
+        {
+          "line": 149,
+          "symbols": [
+            "NP2LEX_AUTOIT3"
+          ]
+        },
+        {
+          "line": 161,
+          "symbols": [
+            "NP2LEX_ABAQUS"
+          ]
+        },
+        {
+          "line": 162,
+          "symbols": [
+            "NP2LEX_APDL"
+          ]
+        },
+        {
+          "line": 170,
+          "symbols": [
+            "NP2LEX_BASH"
+          ]
+        },
+        {
+          "line": 177,
+          "symbols": [
+            "NP2LEX_CANGJIE"
+          ]
+        },
+        {
+          "line": 185,
+          "symbols": [
+            "NP2LEX_CSS"
+          ]
+        },
+        {
+          "line": 202,
+          "symbols": [
+            "NP2LEX_CPP"
+          ]
+        },
+        {
+          "line": 203,
+          "symbols": [
+            "NP2LEX_RESOURCESCRIPT"
+          ]
+        },
+        {
+          "line": 205,
+          "symbols": [
+            "GetCompletionCache"
+          ]
+        },
+        {
+          "line": 231,
+          "symbols": [
+            "NP2LEX_CSHARP"
+          ]
+        },
+        {
+          "line": 243,
+          "symbols": [
+            "NP2LEX_CONFIG"
+          ]
+        },
+        {
+          "line": 244,
+          "symbols": [
+            "NP2LEX_HTML"
+          ]
+        },
+        {
+          "line": 245,
+          "symbols": [
+            "NP2LEX_XML"
+          ]
+        },
+        {
+          "line": 248,
+          "symbols": [
+            "NP2LEX_XML"
+          ]
+        },
+        {
+          "line": 257,
+          "symbols": [
+            "NP2LEX_MARKDOWN"
+          ]
+        },
+        {
+          "line": 264,
+          "symbols": [
+            "NP2LEX_DLANG"
+          ]
+        },
+        {
+          "line": 272,
+          "symbols": [
+            "NP2LEX_DART"
+          ]
+        },
+        {
+          "line": 279,
+          "symbols": [
+            "NP2LEX_FORTRAN"
+          ]
+        },
+        {
+          "line": 286,
+          "symbols": [
+            "NP2LEX_FSHARP"
+          ]
+        },
+        {
+          "line": 298,
+          "symbols": [
+            "NP2LEX_HASKELL"
+          ]
+        },
+        {
+          "line": 305,
+          "symbols": [
+            "NP2LEX_HAXE"
+          ]
+        },
+        {
+          "line": 316,
+          "symbols": [
+            "NP2LEX_INNOSETUP"
+          ]
+        },
+        {
+          "line": 323,
+          "symbols": [
+            "NP2LEX_GRAPHVIZ"
+          ]
+        },
+        {
+          "line": 330,
+          "symbols": [
+            "NP2LEX_GRADLE"
+          ]
+        },
+        {
+          "line": 331,
+          "symbols": [
+            "NP2LEX_GROOVY"
+          ]
+        },
+        {
+          "line": 332,
+          "symbols": [
+            "NP2LEX_JAVA"
+          ]
+        },
+        {
+          "line": 347,
+          "symbols": [
+            "NP2LEX_ACTIONSCRIPT"
+          ]
+        },
+        {
+          "line": 348,
+          "symbols": [
+            "NP2LEX_JAVASCRIPT"
+          ]
+        },
+        {
+          "line": 349,
+          "symbols": [
+            "NP2LEX_TYPESCRIPT"
+          ]
+        },
+        {
+          "line": 350,
+          "symbols": [
+            "NP2LEX_TYPESCRIPT"
+          ]
+        },
+        {
+          "line": 353,
+          "symbols": [
+            "NP2LEX_JAVASCRIPT"
+          ]
+        },
+        {
+          "line": 367,
+          "symbols": [
+            "NP2LEX_JULIA"
+          ]
+        },
+        {
+          "line": 374,
+          "symbols": [
+            "NP2LEX_KOTLIN"
+          ]
+        },
+        {
+          "line": 387,
+          "symbols": [
+            "NP2LEX_LATEX"
+          ]
+        },
+        {
+          "line": 388,
+          "symbols": [
+            "NP2LEX_TEXINFO"
+          ]
+        },
+        {
+          "line": 394,
+          "symbols": [
+            "NP2LEX_LATEX"
+          ]
+        },
+        {
+          "line": 399,
+          "symbols": [
+            "NP2LEX_TEXINFO"
+          ]
+        },
+        {
+          "line": 406,
+          "symbols": [
+            "NP2LEX_NSIS"
+          ]
+        },
+        {
+          "line": 413,
+          "symbols": [
+            "NP2LEX_PERL"
+          ]
+        },
+        {
+          "line": 420,
+          "symbols": [
+            "NP2LEX_PHP"
+          ]
+        },
+        {
+          "line": 432,
+          "symbols": [
+            "NP2LEX_POWERBUILDER"
+          ]
+        },
+        {
+          "line": 439,
+          "symbols": [
+            "NP2LEX_POWERSHELL"
+          ]
+        },
+        {
+          "line": 446,
+          "symbols": [
+            "NP2LEX_PYTHON"
+          ]
+        },
+        {
+          "line": 453,
+          "symbols": [
+            "NP2LEX_REBOL"
+          ]
+        },
+        {
+          "line": 460,
+          "symbols": [
+            "NP2LEX_RUBY"
+          ]
+        },
+        {
+          "line": 467,
+          "symbols": [
+            "NP2LEX_SAS"
+          ]
+        },
+        {
+          "line": 474,
+          "symbols": [
+            "NP2LEX_SCALA"
+          ]
+        },
+        {
+          "line": 487,
+          "symbols": [
+            "NP2LEX_SMALI"
+          ]
+        },
+        {
+          "line": 494,
+          "symbols": [
+            "NP2LEX_SWIFT"
+          ]
+        },
+        {
+          "line": 502,
+          "symbols": [
+            "NP2LEX_VHDL"
+          ]
+        },
+        {
+          "line": 513,
+          "symbols": [
+            "NP2LEX_VERILOG"
+          ]
+        },
+        {
+          "line": 521,
+          "symbols": [
+            "NP2LEX_VISUALBASIC"
+          ]
+        },
+        {
+          "line": 528,
+          "symbols": [
+            "NP2LEX_ZIG"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/CompletionDocument.cpp",
+      "references": [
+        {
+          "line": 20,
+          "symbols": [
+            "GetCompletionCache",
+            "GetDocumentLexer"
+          ]
+        },
+        {
+          "line": 104,
+          "symbols": [
+            "GetDocumentLexer"
+          ]
+        },
+        {
+          "line": 137,
+          "symbols": [
+            "GetCompletionCache"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/CompletionEngine.cpp",
+      "references": [
+        {
+          "line": 15,
+          "symbols": [
+            "LanguageDefinition"
+          ]
+        },
+        {
+          "line": 27,
+          "symbols": [
+            "NP2LEX_2NDTEXTFILE"
+          ]
+        },
+        {
+          "line": 28,
+          "symbols": [
+            "NP2LEX_ANSI"
+          ]
+        },
+        {
+          "line": 29,
+          "symbols": [
+            "NP2LEX_BATCH"
+          ]
+        },
+        {
+          "line": 30,
+          "symbols": [
+            "NP2LEX_BLOCKDIAG"
+          ]
+        },
+        {
+          "line": 31,
+          "symbols": [
+            "NP2LEX_CSV"
+          ]
+        },
+        {
+          "line": 32,
+          "symbols": [
+            "NP2LEX_GRAPHVIZ"
+          ]
+        },
+        {
+          "line": 33,
+          "symbols": [
+            "NP2LEX_LISP"
+          ]
+        },
+        {
+          "line": 34,
+          "symbols": [
+            "NP2LEX_SMALI"
+          ]
+        },
+        {
+          "line": 35,
+          "symbols": [
+            "NP2LEX_TEXTFILE"
+          ]
+        },
+        {
+          "line": 36,
+          "symbols": [
+            "NP2LEX_WINHEX"
+          ]
+        },
+        {
+          "line": 40,
+          "symbols": [
+            "NP2LEX_ACTIONSCRIPT"
+          ]
+        },
+        {
+          "line": 41,
+          "symbols": [
+            "NP2LEX_TYPESCRIPT"
+          ]
+        },
+        {
+          "line": 51,
+          "symbols": [
+            "NP2LEX_AUTOIT3"
+          ]
+        },
+        {
+          "line": 52,
+          "symbols": [
+            "NP2LEX_CIL"
+          ]
+        },
+        {
+          "line": 53,
+          "symbols": [
+            "NP2LEX_SCALA"
+          ]
+        },
+        {
+          "line": 57,
+          "symbols": [
+            "NP2LEX_AWK"
+          ]
+        },
+        {
+          "line": 63,
+          "symbols": [
+            "NP2LEX_BASH"
+          ]
+        },
+        {
+          "line": 69,
+          "symbols": [
+            "NP2LEX_CANGJIE"
+          ]
+        },
+        {
+          "line": 80,
+          "symbols": [
+            "NP2LEX_CPP"
+          ]
+        },
+        {
+          "line": 103,
+          "symbols": [
+            "NP2LEX_CSHARP"
           ]
         },
         {
@@ -2825,767 +3310,282 @@
         {
           "line": 127,
           "symbols": [
-            "NP2LEX_AUTOHOTKEY"
+            "NP2LEX_DART"
           ]
         },
         {
-          "line": 138,
-          "symbols": [
-            "NP2LEX_AUTOIT3"
-          ]
-        },
-        {
-          "line": 150,
-          "symbols": [
-            "NP2LEX_ABAQUS"
-          ]
-        },
-        {
-          "line": 151,
-          "symbols": [
-            "NP2LEX_APDL"
-          ]
-        },
-        {
-          "line": 159,
-          "symbols": [
-            "NP2LEX_BASH"
-          ]
-        },
-        {
-          "line": 166,
-          "symbols": [
-            "NP2LEX_CANGJIE"
-          ]
-        },
-        {
-          "line": 174,
-          "symbols": [
-            "NP2LEX_CSS"
-          ]
-        },
-        {
-          "line": 191,
-          "symbols": [
-            "NP2LEX_CPP"
-          ]
-        },
-        {
-          "line": 192,
-          "symbols": [
-            "NP2LEX_RESOURCESCRIPT"
-          ]
-        },
-        {
-          "line": 194,
-          "symbols": [
-            "GetCompletionCache"
-          ]
-        },
-        {
-          "line": 220,
-          "symbols": [
-            "NP2LEX_CSHARP"
-          ]
-        },
-        {
-          "line": 231,
-          "symbols": [
-            "NP2LEX_CONFIG"
-          ]
-        },
-        {
-          "line": 232,
-          "symbols": [
-            "NP2LEX_HTML"
-          ]
-        },
-        {
-          "line": 233,
-          "symbols": [
-            "NP2LEX_XML"
-          ]
-        },
-        {
-          "line": 236,
-          "symbols": [
-            "NP2LEX_XML"
-          ]
-        },
-        {
-          "line": 245,
-          "symbols": [
-            "NP2LEX_MARKDOWN"
-          ]
-        },
-        {
-          "line": 252,
+          "line": 139,
           "symbols": [
             "NP2LEX_DLANG"
           ]
         },
         {
-          "line": 260,
-          "symbols": [
-            "NP2LEX_DART"
-          ]
-        },
-        {
-          "line": 267,
-          "symbols": [
-            "NP2LEX_FORTRAN"
-          ]
-        },
-        {
-          "line": 274,
-          "symbols": [
-            "NP2LEX_FSHARP"
-          ]
-        },
-        {
-          "line": 285,
-          "symbols": [
-            "NP2LEX_HASKELL"
-          ]
-        },
-        {
-          "line": 292,
-          "symbols": [
-            "NP2LEX_HAXE"
-          ]
-        },
-        {
-          "line": 303,
-          "symbols": [
-            "NP2LEX_INNOSETUP"
-          ]
-        },
-        {
-          "line": 310,
-          "symbols": [
-            "NP2LEX_GRAPHVIZ"
-          ]
-        },
-        {
-          "line": 317,
-          "symbols": [
-            "NP2LEX_GRADLE"
-          ]
-        },
-        {
-          "line": 318,
-          "symbols": [
-            "NP2LEX_GROOVY"
-          ]
-        },
-        {
-          "line": 319,
-          "symbols": [
-            "NP2LEX_JAVA"
-          ]
-        },
-        {
-          "line": 334,
-          "symbols": [
-            "NP2LEX_ACTIONSCRIPT"
-          ]
-        },
-        {
-          "line": 335,
-          "symbols": [
-            "NP2LEX_JAVASCRIPT"
-          ]
-        },
-        {
-          "line": 336,
-          "symbols": [
-            "NP2LEX_TYPESCRIPT"
-          ]
-        },
-        {
-          "line": 337,
-          "symbols": [
-            "NP2LEX_TYPESCRIPT"
-          ]
-        },
-        {
-          "line": 340,
-          "symbols": [
-            "NP2LEX_JAVASCRIPT"
-          ]
-        },
-        {
-          "line": 354,
-          "symbols": [
-            "NP2LEX_JULIA"
-          ]
-        },
-        {
-          "line": 361,
-          "symbols": [
-            "NP2LEX_KOTLIN"
-          ]
-        },
-        {
-          "line": 374,
-          "symbols": [
-            "NP2LEX_LATEX"
-          ]
-        },
-        {
-          "line": 375,
-          "symbols": [
-            "NP2LEX_TEXINFO"
-          ]
-        },
-        {
-          "line": 381,
-          "symbols": [
-            "NP2LEX_LATEX"
-          ]
-        },
-        {
-          "line": 385,
-          "symbols": [
-            "NP2LEX_TEXINFO"
-          ]
-        },
-        {
-          "line": 392,
-          "symbols": [
-            "NP2LEX_NSIS"
-          ]
-        },
-        {
-          "line": 399,
-          "symbols": [
-            "NP2LEX_PERL"
-          ]
-        },
-        {
-          "line": 406,
-          "symbols": [
-            "NP2LEX_PHP"
-          ]
-        },
-        {
-          "line": 418,
-          "symbols": [
-            "NP2LEX_POWERBUILDER"
-          ]
-        },
-        {
-          "line": 425,
-          "symbols": [
-            "NP2LEX_POWERSHELL"
-          ]
-        },
-        {
-          "line": 432,
-          "symbols": [
-            "NP2LEX_PYTHON"
-          ]
-        },
-        {
-          "line": 439,
-          "symbols": [
-            "NP2LEX_REBOL"
-          ]
-        },
-        {
-          "line": 446,
-          "symbols": [
-            "NP2LEX_RUBY"
-          ]
-        },
-        {
-          "line": 453,
-          "symbols": [
-            "NP2LEX_SAS"
-          ]
-        },
-        {
-          "line": 460,
-          "symbols": [
-            "NP2LEX_SCALA"
-          ]
-        },
-        {
-          "line": 473,
-          "symbols": [
-            "NP2LEX_SMALI"
-          ]
-        },
-        {
-          "line": 480,
-          "symbols": [
-            "NP2LEX_SWIFT"
-          ]
-        },
-        {
-          "line": 488,
-          "symbols": [
-            "NP2LEX_VHDL"
-          ]
-        },
-        {
-          "line": 499,
-          "symbols": [
-            "NP2LEX_VERILOG"
-          ]
-        },
-        {
-          "line": 507,
-          "symbols": [
-            "NP2LEX_VISUALBASIC"
-          ]
-        },
-        {
-          "line": 514,
-          "symbols": [
-            "NP2LEX_ZIG"
-          ]
-        }
-      ]
-    },
-    {
-      "path": "src/CompletionDocument.cpp",
-      "references": [
-        {
-          "line": 14,
-          "symbols": [
-            "GetCompletionCache",
-            "GetDocumentLexer"
-          ]
-        },
-        {
-          "line": 76,
-          "symbols": [
-            "GetDocumentLexer"
-          ]
-        },
-        {
-          "line": 105,
-          "symbols": [
-            "GetCompletionCache"
-          ]
-        }
-      ]
-    },
-    {
-      "path": "src/CompletionEngine.cpp",
-      "references": [
-        {
-          "line": 14,
-          "symbols": [
-            "LanguageDefinition"
-          ]
-        },
-        {
-          "line": 26,
-          "symbols": [
-            "NP2LEX_2NDTEXTFILE"
-          ]
-        },
-        {
-          "line": 27,
-          "symbols": [
-            "NP2LEX_ANSI"
-          ]
-        },
-        {
-          "line": 28,
-          "symbols": [
-            "NP2LEX_BATCH"
-          ]
-        },
-        {
-          "line": 29,
-          "symbols": [
-            "NP2LEX_BLOCKDIAG"
-          ]
-        },
-        {
-          "line": 30,
-          "symbols": [
-            "NP2LEX_CSV"
-          ]
-        },
-        {
-          "line": 31,
-          "symbols": [
-            "NP2LEX_GRAPHVIZ"
-          ]
-        },
-        {
-          "line": 32,
-          "symbols": [
-            "NP2LEX_LISP"
-          ]
-        },
-        {
-          "line": 33,
-          "symbols": [
-            "NP2LEX_SMALI"
-          ]
-        },
-        {
-          "line": 34,
-          "symbols": [
-            "NP2LEX_TEXTFILE"
-          ]
-        },
-        {
-          "line": 35,
-          "symbols": [
-            "NP2LEX_WINHEX"
-          ]
-        },
-        {
-          "line": 39,
-          "symbols": [
-            "NP2LEX_ACTIONSCRIPT"
-          ]
-        },
-        {
-          "line": 40,
-          "symbols": [
-            "NP2LEX_TYPESCRIPT"
-          ]
-        },
-        {
-          "line": 50,
-          "symbols": [
-            "NP2LEX_AUTOIT3"
-          ]
-        },
-        {
-          "line": 51,
-          "symbols": [
-            "NP2LEX_CIL"
-          ]
-        },
-        {
-          "line": 52,
-          "symbols": [
-            "NP2LEX_SCALA"
-          ]
-        },
-        {
-          "line": 56,
-          "symbols": [
-            "NP2LEX_AWK"
-          ]
-        },
-        {
-          "line": 62,
-          "symbols": [
-            "NP2LEX_BASH"
-          ]
-        },
-        {
-          "line": 68,
-          "symbols": [
-            "NP2LEX_CANGJIE"
-          ]
-        },
-        {
-          "line": 79,
-          "symbols": [
-            "NP2LEX_CPP"
-          ]
-        },
-        {
-          "line": 102,
-          "symbols": [
-            "NP2LEX_CSHARP"
-          ]
-        },
-        {
-          "line": 117,
-          "symbols": [
-            "NP2LEX_CSS"
-          ]
-        },
-        {
-          "line": 123,
-          "symbols": [
-            "NP2LEX_DART"
-          ]
-        },
-        {
-          "line": 135,
-          "symbols": [
-            "NP2LEX_DLANG"
-          ]
-        },
-        {
-          "line": 140,
+          "line": 144,
           "symbols": [
             "NP2LEX_ELIXIR"
           ]
         },
         {
-          "line": 146,
+          "line": 150,
           "symbols": [
             "NP2LEX_ERLANG"
           ]
         },
         {
-          "line": 154,
+          "line": 158,
           "symbols": [
             "NP2LEX_FORTRAN"
           ]
         },
         {
-          "line": 164,
+          "line": 168,
           "symbols": [
             "NP2LEX_FSHARP"
           ]
         },
         {
-          "line": 171,
+          "line": 177,
           "symbols": [
             "NP2LEX_GN"
           ]
         },
         {
-          "line": 176,
+          "line": 182,
           "symbols": [
             "NP2LEX_GO"
           ]
         },
         {
-          "line": 180,
+          "line": 186,
           "symbols": [
             "NP2LEX_GRADLE"
           ]
         },
         {
-          "line": 181,
+          "line": 187,
           "symbols": [
             "NP2LEX_GROOVY"
           ]
         },
         {
-          "line": 189,
+          "line": 195,
           "symbols": [
             "NP2LEX_HAXE"
           ]
         },
         {
-          "line": 195,
+          "line": 201,
           "symbols": [
             "NP2LEX_HTML"
           ]
         },
         {
-          "line": 196,
+          "line": 202,
           "symbols": [
             "NP2LEX_XML"
           ]
         },
         {
-          "line": 228,
+          "line": 234,
           "symbols": [
             "NP2LEX_JAVA"
           ]
         },
         {
-          "line": 236,
+          "line": 242,
           "symbols": [
             "NP2LEX_JAVASCRIPT"
           ]
         },
         {
-          "line": 242,
+          "line": 248,
           "symbols": [
             "NP2LEX_JULIA"
           ]
         },
         {
-          "line": 249,
+          "line": 255,
           "symbols": [
             "NP2LEX_KOTLIN"
           ]
         },
         {
-          "line": 258,
+          "line": 264,
           "symbols": [
             "NP2LEX_LATEX"
           ]
         },
         {
-          "line": 270,
+          "line": 276,
           "symbols": [
             "NP2LEX_LLVM"
           ]
         },
         {
-          "line": 271,
+          "line": 277,
           "symbols": [
             "NP2LEX_WASM"
           ]
         },
         {
-          "line": 278,
+          "line": 284,
           "symbols": [
             "NP2LEX_LUA"
           ]
         },
         {
-          "line": 282,
+          "line": 288,
           "symbols": [
             "NP2LEX_MAKEFILE"
           ]
         },
         {
-          "line": 283,
+          "line": 289,
           "symbols": [
             "NP2LEX_NSIS"
           ]
         },
         {
-          "line": 289,
+          "line": 295,
           "symbols": [
             "NP2LEX_MARKDOWN"
           ]
         },
         {
-          "line": 303,
+          "line": 309,
           "symbols": [
             "NP2LEX_NIM"
           ]
         },
         {
-          "line": 310,
+          "line": 316,
           "symbols": [
             "NP2LEX_OCAML"
           ]
         },
         {
-          "line": 314,
+          "line": 320,
           "symbols": [
             "NP2LEX_PERL"
           ]
         },
         {
-          "line": 323,
+          "line": 329,
           "symbols": [
             "NP2LEX_PHP"
           ]
         },
         {
-          "line": 359,
+          "line": 365,
           "symbols": [
             "NP2LEX_POWERBUILDER"
           ]
         },
         {
-          "line": 366,
+          "line": 372,
           "symbols": [
             "NP2LEX_POWERSHELL"
           ]
         },
         {
-          "line": 376,
+          "line": 382,
           "symbols": [
             "NP2LEX_PYTHON"
           ]
         },
         {
-          "line": 410,
+          "line": 416,
           "symbols": [
             "NP2LEX_REBOL"
           ]
         },
         {
-          "line": 421,
+          "line": 427,
           "symbols": [
             "NP2LEX_RESOURCESCRIPT"
           ]
         },
         {
-          "line": 432,
+          "line": 438,
           "symbols": [
             "NP2LEX_RLANG"
           ]
         },
         {
-          "line": 439,
+          "line": 445,
           "symbols": [
             "NP2LEX_RUBY"
           ]
         },
         {
-          "line": 448,
+          "line": 454,
           "symbols": [
             "NP2LEX_RUST"
           ]
         },
         {
-          "line": 461,
+          "line": 467,
           "symbols": [
             "NP2LEX_SQL"
           ]
         },
         {
-          "line": 478,
+          "line": 484,
           "symbols": [
             "NP2LEX_SWIFT"
           ]
         },
         {
-          "line": 487,
+          "line": 493,
           "symbols": [
             "NP2LEX_TCL"
           ]
         },
         {
-          "line": 492,
+          "line": 498,
           "symbols": [
             "NP2LEX_TEXINFO"
           ]
         },
         {
-          "line": 503,
+          "line": 509,
           "symbols": [
             "NP2LEX_TYPST"
           ]
         },
         {
-          "line": 514,
+          "line": 520,
           "symbols": [
             "NP2LEX_VERILOG"
           ]
         },
         {
-          "line": 519,
+          "line": 525,
           "symbols": [
             "NP2LEX_VHDL"
           ]
         },
         {
-          "line": 523,
+          "line": 530,
           "symbols": [
             "NP2LEX_VIM"
           ]
         },
         {
-          "line": 527,
+          "line": 534,
           "symbols": [
             "NP2LEX_ZIG"
           ]
         },
         {
-          "line": 562,
+          "line": 567,
           "symbols": [
             "GetCompletionCache",
             "LanguageDefinition"
           ]
         },
         {
-          "line": 574,
+          "line": 588,
           "symbols": [
             "GetCompletionExtraKeywords"
           ]
@@ -3596,26 +3596,26 @@
       "path": "src/CompletionEngine.h",
       "references": [
         {
-          "line": 12,
+          "line": 13,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 14,
+          "line": 15,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 18,
+          "line": 21,
           "symbols": [
             "GetCompletionCache",
             "LanguageDefinition"
           ]
         },
         {
-          "line": 20,
+          "line": 23,
           "symbols": [
             "GetCompletionExtraKeywords"
           ]
@@ -3626,121 +3626,121 @@
       "path": "src/CompletionIndent.cpp",
       "references": [
         {
-          "line": 59,
+          "line": 74,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 78,
+          "line": 95,
           "symbols": [
             "NP2LEX_AUTOIT3"
           ]
         },
         {
-          "line": 79,
+          "line": 96,
           "symbols": [
             "NP2LEX_BASH"
           ]
         },
         {
-          "line": 105,
+          "line": 122,
           "symbols": [
             "NP2LEX_CMAKE"
           ]
         },
         {
-          "line": 123,
+          "line": 140,
           "symbols": [
             "NP2LEX_CPP"
           ]
         },
         {
-          "line": 124,
+          "line": 141,
           "symbols": [
             "NP2LEX_RESOURCESCRIPT"
           ]
         },
         {
-          "line": 126,
+          "line": 143,
           "symbols": [
             "NP2LEX_INNOSETUP"
           ]
         },
         {
-          "line": 128,
+          "line": 145,
           "symbols": [
             "NP2LEX_JULIA"
           ]
         },
         {
-          "line": 137,
+          "line": 154,
           "symbols": [
             "NP2LEX_LUA"
           ]
         },
         {
-          "line": 144,
+          "line": 161,
           "symbols": [
             "NP2LEX_MAKEFILE"
           ]
         },
         {
-          "line": 156,
+          "line": 173,
           "symbols": [
             "NP2LEX_MATLAB"
           ]
         },
         {
-          "line": 181,
+          "line": 199,
           "symbols": [
             "NP2LEX_NSIS"
           ]
         },
         {
-          "line": 182,
+          "line": 200,
           "symbols": [
             "NP2LEX_PASCAL"
           ]
         },
         {
-          "line": 183,
+          "line": 201,
           "symbols": [
             "NP2LEX_RUBY"
           ]
         },
         {
-          "line": 190,
+          "line": 208,
           "symbols": [
             "NP2LEX_SQL"
           ]
         },
         {
-          "line": 221,
+          "line": 239,
           "symbols": [
             "NP2LEX_VISUALBASIC"
           ]
         },
         {
-          "line": 222,
+          "line": 240,
           "symbols": [
             "NP2LEX_VBSCRIPT"
           ]
         },
         {
-          "line": 223,
+          "line": 241,
           "symbols": [
             "NP2LEX_VERILOG"
           ]
         },
         {
-          "line": 224,
+          "line": 242,
           "symbols": [
             "NP2LEX_VHDL"
           ]
         },
         {
-          "line": 230,
+          "line": 248,
           "symbols": [
             "GetDocumentLexer"
           ]
@@ -3751,52 +3751,52 @@
       "path": "src/CompletionPair.cpp",
       "references": [
         {
-          "line": 12,
+          "line": 26,
           "symbols": [
             "GetCompletionCache",
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 13,
+          "line": 30,
           "symbols": [
             "GetCompletionCache",
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 14,
+          "line": 34,
           "symbols": [
             "GetCompletionCache",
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 36,
+          "line": 59,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 84,
+          "line": 107,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 154,
+          "line": 179,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 240,
+          "line": 274,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 314,
+          "line": 351,
           "symbols": [
             "NP2LEX_XML"
           ]
@@ -3807,20 +3807,20 @@
       "path": "src/EditAdvanced.cpp",
       "references": [
         {
-          "line": 438,
+          "line": 416,
           "symbols": [
             "GetDocumentLexer",
             "NP2LEX_XML"
           ]
         },
         {
-          "line": 648,
+          "line": 614,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 764,
+          "line": 720,
           "symbols": [
             "GetDocumentLexer"
           ]
@@ -3831,7 +3831,7 @@
       "path": "src/EditCaseMapping.cpp",
       "references": [
         {
-          "line": 141,
+          "line": 137,
           "symbols": [
             "GetDocumentLexer",
             "NP2LEX_RESOURCESCRIPT"
@@ -3843,854 +3843,854 @@
       "path": "src/EditComments.cpp",
       "references": [
         {
-          "line": 114,
+          "line": 109,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 116,
+          "line": 111,
           "symbols": [
             "NP2LEX_ASM"
           ]
         },
         {
-          "line": 126,
+          "line": 121,
           "symbols": [
             "NP2LEX_BASH"
           ]
         },
         {
-          "line": 129,
+          "line": 124,
           "symbols": [
             "NP2LEX_CSS"
           ]
         },
         {
-          "line": 133,
+          "line": 127,
           "symbols": [
             "NP2LEX_HTML"
           ]
         },
         {
-          "line": 134,
+          "line": 128,
           "symbols": [
             "NP2LEX_PHP"
           ]
         },
         {
-          "line": 135,
+          "line": 129,
           "symbols": [
             "NP2LEX_XML"
           ]
         },
         {
-          "line": 143,
+          "line": 137,
           "symbols": [
             "NP2LEX_INNOSETUP"
           ]
         },
         {
-          "line": 148,
+          "line": 142,
           "symbols": [
             "NP2LEX_VIM"
           ]
         },
         {
-          "line": 153,
+          "line": 147,
           "symbols": [
             "NP2LEX_MATLAB"
           ]
         },
         {
-          "line": 157,
+          "line": 151,
           "symbols": [
             "NP2LEX_ABAQUS"
           ]
         },
         {
-          "line": 161,
+          "line": 155,
           "symbols": [
             "NP2LEX_ACTIONSCRIPT"
+          ]
+        },
+        {
+          "line": 156,
+          "symbols": [
+            "NP2LEX_ASYMPTOTE"
+          ]
+        },
+        {
+          "line": 157,
+          "symbols": [
+            "NP2LEX_BLOCKDIAG"
+          ]
+        },
+        {
+          "line": 158,
+          "symbols": [
+            "NP2LEX_CANGJIE"
+          ]
+        },
+        {
+          "line": 159,
+          "symbols": [
+            "NP2LEX_CIL"
+          ]
+        },
+        {
+          "line": 160,
+          "symbols": [
+            "NP2LEX_CPP"
+          ]
+        },
+        {
+          "line": 161,
+          "symbols": [
+            "NP2LEX_CSHARP"
           ]
         },
         {
           "line": 162,
           "symbols": [
-            "NP2LEX_ASYMPTOTE"
+            "NP2LEX_DART"
           ]
         },
         {
           "line": 163,
           "symbols": [
-            "NP2LEX_BLOCKDIAG"
+            "NP2LEX_DLANG"
           ]
         },
         {
           "line": 164,
           "symbols": [
-            "NP2LEX_CANGJIE"
+            "NP2LEX_FSHARP"
           ]
         },
         {
           "line": 165,
           "symbols": [
-            "NP2LEX_CIL"
+            "NP2LEX_GO"
           ]
         },
         {
           "line": 166,
           "symbols": [
-            "NP2LEX_CPP"
+            "NP2LEX_GRADLE"
           ]
         },
         {
           "line": 167,
           "symbols": [
-            "NP2LEX_CSHARP"
+            "NP2LEX_GRAPHVIZ"
           ]
         },
         {
           "line": 168,
           "symbols": [
-            "NP2LEX_DART"
+            "NP2LEX_GROOVY"
           ]
         },
         {
           "line": 169,
           "symbols": [
-            "NP2LEX_DLANG"
+            "NP2LEX_HAXE"
           ]
         },
         {
           "line": 170,
           "symbols": [
-            "NP2LEX_FSHARP"
+            "NP2LEX_JAVA"
           ]
         },
         {
           "line": 171,
           "symbols": [
-            "NP2LEX_GO"
+            "NP2LEX_JAVASCRIPT"
           ]
         },
         {
           "line": 172,
           "symbols": [
-            "NP2LEX_GRADLE"
+            "NP2LEX_JSON"
           ]
         },
         {
           "line": 173,
           "symbols": [
-            "NP2LEX_GRAPHVIZ"
+            "NP2LEX_KOTLIN"
           ]
         },
         {
           "line": 174,
           "symbols": [
-            "NP2LEX_GROOVY"
+            "NP2LEX_PASCAL"
           ]
         },
         {
           "line": 175,
           "symbols": [
-            "NP2LEX_HAXE"
+            "NP2LEX_POWERBUILDER"
           ]
         },
         {
           "line": 176,
           "symbols": [
-            "NP2LEX_JAVA"
+            "NP2LEX_RESOURCESCRIPT"
           ]
         },
         {
           "line": 177,
           "symbols": [
-            "NP2LEX_JAVASCRIPT"
+            "NP2LEX_RUST"
           ]
         },
         {
           "line": 178,
           "symbols": [
-            "NP2LEX_JSON"
+            "NP2LEX_SCALA"
           ]
         },
         {
           "line": 179,
           "symbols": [
-            "NP2LEX_KOTLIN"
+            "NP2LEX_SWIFT"
           ]
         },
         {
           "line": 180,
           "symbols": [
-            "NP2LEX_PASCAL"
+            "NP2LEX_TYPESCRIPT"
           ]
         },
         {
           "line": 181,
           "symbols": [
-            "NP2LEX_POWERBUILDER"
+            "NP2LEX_TYPST"
           ]
         },
         {
           "line": 182,
           "symbols": [
-            "NP2LEX_RESOURCESCRIPT"
+            "NP2LEX_VERILOG"
           ]
         },
         {
           "line": 183,
           "symbols": [
-            "NP2LEX_RUST"
+            "NP2LEX_WINHEX"
           ]
         },
         {
           "line": 184,
           "symbols": [
-            "NP2LEX_SCALA"
-          ]
-        },
-        {
-          "line": 185,
-          "symbols": [
-            "NP2LEX_SWIFT"
-          ]
-        },
-        {
-          "line": 186,
-          "symbols": [
-            "NP2LEX_TYPESCRIPT"
-          ]
-        },
-        {
-          "line": 187,
-          "symbols": [
-            "NP2LEX_TYPST"
+            "NP2LEX_ZIG"
           ]
         },
         {
           "line": 188,
           "symbols": [
-            "NP2LEX_VERILOG"
+            "NP2LEX_APDL"
           ]
         },
         {
           "line": 189,
           "symbols": [
-            "NP2LEX_WINHEX"
+            "NP2LEX_FORTRAN"
           ]
         },
         {
-          "line": 190,
+          "line": 193,
           "symbols": [
-            "NP2LEX_ZIG"
+            "NP2LEX_AUTOHOTKEY"
           ]
         },
         {
           "line": 194,
           "symbols": [
-            "NP2LEX_APDL"
+            "NP2LEX_AUTOIT3"
           ]
         },
         {
           "line": 195,
           "symbols": [
-            "NP2LEX_FORTRAN"
-          ]
-        },
-        {
-          "line": 199,
-          "symbols": [
-            "NP2LEX_AUTOHOTKEY"
-          ]
-        },
-        {
-          "line": 200,
-          "symbols": [
-            "NP2LEX_AUTOIT3"
-          ]
-        },
-        {
-          "line": 201,
-          "symbols": [
             "NP2LEX_INI"
           ]
         },
         {
-          "line": 202,
+          "line": 196,
           "symbols": [
             "NP2LEX_LISP"
           ]
         },
         {
-          "line": 203,
+          "line": 197,
           "symbols": [
             "NP2LEX_LLVM"
           ]
         },
         {
-          "line": 204,
+          "line": 198,
           "symbols": [
             "NP2LEX_REBOL"
           ]
         },
         {
-          "line": 208,
+          "line": 202,
           "symbols": [
             "NP2LEX_AVISYNTH"
           ]
         },
         {
-          "line": 209,
+          "line": 203,
           "symbols": [
             "NP2LEX_AWK"
           ]
         },
         {
-          "line": 210,
+          "line": 204,
           "symbols": [
             "NP2LEX_CMAKE"
           ]
         },
         {
-          "line": 211,
+          "line": 205,
           "symbols": [
             "NP2LEX_COFFEESCRIPT"
           ]
         },
         {
-          "line": 212,
+          "line": 206,
           "symbols": [
             "NP2LEX_CONFIG"
           ]
         },
         {
-          "line": 213,
+          "line": 207,
           "symbols": [
             "NP2LEX_ELIXIR"
           ]
         },
         {
-          "line": 214,
+          "line": 208,
           "symbols": [
             "NP2LEX_GN"
           ]
         },
         {
-          "line": 215,
+          "line": 209,
           "symbols": [
             "NP2LEX_JAMFILE"
           ]
         },
         {
-          "line": 216,
+          "line": 210,
           "symbols": [
             "NP2LEX_JULIA"
           ]
         },
         {
-          "line": 217,
+          "line": 211,
           "symbols": [
             "NP2LEX_MAKEFILE"
           ]
         },
         {
-          "line": 218,
+          "line": 212,
           "symbols": [
             "NP2LEX_NIM"
           ]
         },
         {
-          "line": 219,
+          "line": 213,
           "symbols": [
             "NP2LEX_NSIS"
           ]
         },
         {
-          "line": 220,
+          "line": 214,
           "symbols": [
             "NP2LEX_PERL"
           ]
         },
         {
-          "line": 221,
+          "line": 215,
           "symbols": [
             "NP2LEX_POWERSHELL"
           ]
         },
         {
-          "line": 222,
+          "line": 216,
           "symbols": [
             "NP2LEX_PYTHON"
           ]
         },
         {
-          "line": 223,
+          "line": 217,
           "symbols": [
             "NP2LEX_RLANG"
           ]
         },
         {
-          "line": 224,
+          "line": 218,
           "symbols": [
             "NP2LEX_RUBY"
           ]
         },
         {
-          "line": 225,
+          "line": 219,
           "symbols": [
             "NP2LEX_SMALI"
           ]
         },
         {
-          "line": 226,
+          "line": 220,
           "symbols": [
             "NP2LEX_TCL"
           ]
         },
         {
-          "line": 227,
+          "line": 221,
           "symbols": [
             "NP2LEX_TOML"
           ]
         },
         {
-          "line": 228,
+          "line": 222,
           "symbols": [
             "NP2LEX_YAML"
           ]
         },
         {
-          "line": 232,
+          "line": 226,
           "symbols": [
             "NP2LEX_BATCH"
           ]
         },
         {
-          "line": 236,
+          "line": 230,
           "symbols": [
             "NP2LEX_ERLANG"
           ]
         },
         {
-          "line": 237,
+          "line": 231,
           "symbols": [
             "NP2LEX_LATEX"
+          ]
+        },
+        {
+          "line": 235,
+          "symbols": [
+            "NP2LEX_HASKELL"
+          ]
+        },
+        {
+          "line": 236,
+          "symbols": [
+            "NP2LEX_LUA"
+          ]
+        },
+        {
+          "line": 237,
+          "symbols": [
+            "NP2LEX_VHDL"
           ]
         },
         {
           "line": 241,
           "symbols": [
-            "NP2LEX_HASKELL"
-          ]
-        },
-        {
-          "line": 242,
-          "symbols": [
-            "NP2LEX_LUA"
-          ]
-        },
-        {
-          "line": 243,
-          "symbols": [
-            "NP2LEX_VHDL"
-          ]
-        },
-        {
-          "line": 247,
-          "symbols": [
             "NP2LEX_SQL"
           ]
         },
         {
-          "line": 251,
+          "line": 245,
           "symbols": [
             "NP2LEX_TEXINFO"
           ]
         },
         {
-          "line": 255,
+          "line": 249,
           "symbols": [
             "NP2LEX_VBSCRIPT"
           ]
         },
         {
-          "line": 256,
+          "line": 250,
           "symbols": [
             "NP2LEX_VISUALBASIC"
           ]
         },
         {
-          "line": 260,
+          "line": 254,
           "symbols": [
             "NP2LEX_WASM"
           ]
         },
         {
-          "line": 273,
+          "line": 267,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 275,
+          "line": 269,
           "symbols": [
             "NP2LEX_BLOCKDIAG"
           ]
         },
         {
-          "line": 276,
+          "line": 270,
           "symbols": [
             "NP2LEX_GRAPHVIZ"
           ]
         },
         {
-          "line": 282,
+          "line": 276,
           "symbols": [
             "NP2LEX_INNOSETUP"
           ]
         },
         {
-          "line": 293,
+          "line": 287,
           "symbols": [
             "NP2LEX_HTML"
           ]
         },
         {
-          "line": 294,
+          "line": 288,
           "symbols": [
             "NP2LEX_PHP"
           ]
         },
         {
-          "line": 295,
+          "line": 289,
           "symbols": [
             "NP2LEX_XML"
           ]
         },
         {
-          "line": 308,
+          "line": 302,
           "symbols": [
             "NP2LEX_MATLAB"
           ]
         },
         {
-          "line": 319,
+          "line": 313,
           "symbols": [
             "NP2LEX_ACTIONSCRIPT"
           ]
         },
         {
-          "line": 320,
+          "line": 314,
           "symbols": [
             "NP2LEX_ASM"
           ]
         },
         {
-          "line": 321,
+          "line": 315,
           "symbols": [
             "NP2LEX_ASYMPTOTE"
           ]
         },
         {
-          "line": 322,
+          "line": 316,
           "symbols": [
             "NP2LEX_AUTOHOTKEY"
           ]
         },
         {
-          "line": 323,
+          "line": 317,
           "symbols": [
             "NP2LEX_AVISYNTH"
           ]
         },
         {
-          "line": 324,
+          "line": 318,
           "symbols": [
             "NP2LEX_CANGJIE"
           ]
         },
         {
-          "line": 325,
+          "line": 319,
           "symbols": [
             "NP2LEX_CIL"
           ]
         },
         {
-          "line": 326,
+          "line": 320,
           "symbols": [
             "NP2LEX_CPP"
           ]
         },
         {
-          "line": 327,
+          "line": 321,
           "symbols": [
             "NP2LEX_CSHARP"
           ]
         },
         {
-          "line": 328,
+          "line": 322,
           "symbols": [
             "NP2LEX_CSS"
           ]
         },
         {
-          "line": 329,
+          "line": 323,
           "symbols": [
             "NP2LEX_DART"
           ]
         },
         {
-          "line": 330,
+          "line": 324,
           "symbols": [
             "NP2LEX_DLANG"
           ]
         },
         {
-          "line": 331,
+          "line": 325,
           "symbols": [
             "NP2LEX_GO"
           ]
         },
         {
-          "line": 332,
+          "line": 326,
           "symbols": [
             "NP2LEX_GRADLE"
           ]
         },
         {
-          "line": 333,
+          "line": 327,
           "symbols": [
             "NP2LEX_GROOVY"
           ]
         },
         {
-          "line": 334,
+          "line": 328,
           "symbols": [
             "NP2LEX_HAXE"
           ]
         },
         {
-          "line": 335,
+          "line": 329,
           "symbols": [
             "NP2LEX_JAVA"
           ]
         },
         {
-          "line": 336,
+          "line": 330,
           "symbols": [
             "NP2LEX_JAVASCRIPT"
           ]
         },
         {
-          "line": 337,
+          "line": 331,
           "symbols": [
             "NP2LEX_JSON"
           ]
         },
         {
-          "line": 338,
+          "line": 332,
           "symbols": [
             "NP2LEX_KOTLIN"
           ]
         },
         {
-          "line": 339,
+          "line": 333,
           "symbols": [
             "NP2LEX_NSIS"
           ]
         },
         {
-          "line": 340,
+          "line": 334,
           "symbols": [
             "NP2LEX_POWERBUILDER"
           ]
         },
         {
-          "line": 341,
+          "line": 335,
           "symbols": [
             "NP2LEX_RESOURCESCRIPT"
           ]
         },
         {
-          "line": 342,
+          "line": 336,
           "symbols": [
             "NP2LEX_RUST"
           ]
         },
         {
-          "line": 343,
+          "line": 337,
           "symbols": [
             "NP2LEX_SAS"
           ]
         },
         {
-          "line": 344,
+          "line": 338,
           "symbols": [
             "NP2LEX_SCALA"
           ]
         },
         {
-          "line": 345,
+          "line": 339,
           "symbols": [
             "NP2LEX_SQL"
           ]
         },
         {
-          "line": 346,
+          "line": 340,
           "symbols": [
             "NP2LEX_SWIFT"
           ]
         },
         {
-          "line": 347,
+          "line": 341,
           "symbols": [
             "NP2LEX_TYPESCRIPT"
           ]
         },
         {
-          "line": 348,
+          "line": 342,
           "symbols": [
             "NP2LEX_TYPST"
           ]
         },
         {
-          "line": 349,
+          "line": 343,
           "symbols": [
             "NP2LEX_VERILOG"
           ]
         },
         {
-          "line": 350,
+          "line": 344,
           "symbols": [
             "NP2LEX_VHDL"
           ]
         },
         {
-          "line": 355,
+          "line": 349,
           "symbols": [
             "NP2LEX_AUTOIT3"
           ]
         },
         {
-          "line": 361,
+          "line": 355,
           "symbols": [
             "NP2LEX_CMAKE"
           ]
         },
         {
-          "line": 366,
+          "line": 360,
           "symbols": [
             "NP2LEX_COFFEESCRIPT"
           ]
         },
         {
-          "line": 371,
+          "line": 365,
           "symbols": [
             "NP2LEX_FSHARP"
           ]
         },
         {
-          "line": 372,
+          "line": 366,
           "symbols": [
             "NP2LEX_MATHEMATICA"
           ]
         },
         {
-          "line": 373,
+          "line": 367,
           "symbols": [
             "NP2LEX_OCAML"
           ]
         },
         {
-          "line": 378,
+          "line": 372,
           "symbols": [
             "NP2LEX_HASKELL"
           ]
         },
         {
-          "line": 383,
+          "line": 377,
           "symbols": [
             "NP2LEX_JAMFILE"
           ]
         },
         {
-          "line": 384,
+          "line": 378,
           "symbols": [
             "NP2LEX_LISP"
           ]
         },
         {
-          "line": 389,
+          "line": 383,
           "symbols": [
             "NP2LEX_JULIA"
           ]
         },
         {
-          "line": 394,
+          "line": 388,
           "symbols": [
             "NP2LEX_LATEX"
           ]
         },
         {
-          "line": 400,
+          "line": 394,
           "symbols": [
             "NP2LEX_LUA"
           ]
         },
         {
-          "line": 405,
+          "line": 399,
           "symbols": [
             "NP2LEX_MARKDOWN"
           ]
         },
         {
-          "line": 410,
+          "line": 404,
           "symbols": [
             "NP2LEX_NIM"
           ]
         },
         {
-          "line": 415,
+          "line": 409,
           "symbols": [
             "NP2LEX_PASCAL"
           ]
         },
         {
-          "line": 420,
+          "line": 414,
           "symbols": [
             "NP2LEX_POWERSHELL"
           ]
         },
         {
-          "line": 425,
+          "line": 419,
           "symbols": [
             "NP2LEX_REBOL"
           ]
         },
         {
-          "line": 431,
+          "line": 425,
           "symbols": [
             "NP2LEX_TEXINFO"
           ]
         },
         {
-          "line": 437,
+          "line": 431,
           "symbols": [
             "NP2LEX_WASM"
           ]
         },
         {
-          "line": 469,
+          "line": 461,
           "symbols": [
             "GetCompletionCache",
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 482,
+          "line": 476,
           "symbols": [
             "GetCompletionCache",
             "GetDocumentLexer"
@@ -4791,7 +4791,7 @@
       "path": "src/FileAssociations.cpp",
       "references": [
         {
-          "line": 106,
+          "line": 109,
           "symbols": [
             "LanguageCatalog"
           ]
@@ -4802,45 +4802,50 @@
       "path": "src/LanguageConfiguration.cpp",
       "references": [
         {
-          "line": 36,
+          "line": 62,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 103,
+          "line": 183,
           "symbols": [
             "LanguageStyle"
           ]
         },
         {
-          "line": 182,
+          "line": 360,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 193,
-          "symbols": [
-            "LanguageCatalog",
-            "LanguageDefinition"
-          ]
-        },
-        {
-          "line": 194,
+          "line": 396,
           "symbols": [
             "LanguageCatalog",
             "LanguageDefinition"
           ]
         },
         {
-          "line": 195,
+          "line": 400,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 196,
+          "line": 401,
+          "symbols": [
+            "LanguageCatalog"
+          ]
+        },
+        {
+          "line": 405,
+          "symbols": [
+            "LanguageDefinition"
+          ]
+        },
+        {
+          "line": 411,
           "symbols": [
             "LanguageCatalog"
           ]
@@ -4857,34 +4862,15 @@
           ]
         },
         {
-          "line": 19,
+          "line": 26,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 54,
+          "line": 61,
           "symbols": [
             "LanguageStyle"
-          ]
-        },
-        {
-          "line": 82,
-          "symbols": [
-            "LanguageDefinition"
-          ]
-        },
-        {
-          "line": 83,
-          "symbols": [
-            "LanguageDefinition"
-          ]
-        },
-        {
-          "line": 92,
-          "symbols": [
-            "LanguageCatalog",
-            "LanguageDefinition"
           ]
         },
         {
@@ -4895,6 +4881,25 @@
         },
         {
           "line": 94,
+          "symbols": [
+            "LanguageDefinition"
+          ]
+        },
+        {
+          "line": 103,
+          "symbols": [
+            "LanguageCatalog",
+            "LanguageDefinition"
+          ]
+        },
+        {
+          "line": 104,
+          "symbols": [
+            "LanguageDefinition"
+          ]
+        },
+        {
+          "line": 105,
           "symbols": [
             "LanguageDefinition"
           ]
@@ -4923,13 +4928,13 @@
       "path": "src/LexerDetection.cpp",
       "references": [
         {
-          "line": 40,
+          "line": 48,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 103,
+          "line": 111,
           "symbols": [
             "LanguageDefinition"
           ]
@@ -4957,7 +4962,7 @@
       "path": "src/PluginHost.cpp",
       "references": [
         {
-          "line": 307,
+          "line": 419,
           "symbols": [
             "GetDocumentLexer"
           ]
@@ -4968,18 +4973,6 @@
       "path": "src/Session.cpp",
       "references": [
         {
-          "line": 43,
-          "symbols": [
-            "LanguageCatalog"
-          ]
-        },
-        {
-          "line": 45,
-          "symbols": [
-            "LanguageCatalog"
-          ]
-        },
-        {
           "line": 74,
           "symbols": [
             "LanguageCatalog"
@@ -4987,6 +4980,18 @@
         },
         {
           "line": 77,
+          "symbols": [
+            "LanguageCatalog"
+          ]
+        },
+        {
+          "line": 131,
+          "symbols": [
+            "LanguageCatalog"
+          ]
+        },
+        {
+          "line": 148,
           "symbols": [
             "LanguageCatalog"
           ]
@@ -4999,180 +5004,195 @@
         {
           "line": 25,
           "symbols": [
-            "lexerCatalog"
+            "LanguageCatalog"
           ]
         },
         {
-          "line": 37,
+          "line": 46,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 177,
+          "line": 189,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 210,
+          "line": 249,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 213,
+          "line": 258,
           "symbols": [
             "NP2LEX_REBOL",
             "lexerCatalog"
           ]
         },
         {
-          "line": 214,
+          "line": 262,
           "symbols": [
             "NP2LEX_CONFIG",
             "lexerCatalog"
           ]
         },
         {
-          "line": 218,
+          "line": 271,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 228,
+          "line": 292,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 230,
+          "line": 298,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 234,
+          "line": 306,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 244,
+          "line": 317,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 248,
+          "line": 324,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 261,
+          "line": 346,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 307,
+          "line": 433,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 313,
+          "line": 446,
           "symbols": [
             "NP2LEX_MATLAB"
           ]
         },
         {
-          "line": 314,
+          "line": 451,
           "symbols": [
             "NP2LEX_CONFIG"
           ]
         },
         {
-          "line": 317,
+          "line": 465,
           "symbols": [
             "NP2LEX_HTML",
             "NP2LEX_XML"
           ]
         },
         {
-          "line": 319,
+          "line": 470,
           "symbols": [
             "NP2LEX_CSV"
           ]
         },
         {
-          "line": 330,
+          "line": 488,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 331,
+          "line": 489,
           "symbols": [
             "GetCompletionCache"
           ]
         },
         {
-          "line": 439,
+          "line": 596,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 443,
+          "line": 605,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 472,
+          "line": 651,
           "symbols": [
-            "GetCompletionCache",
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 535,
+          "line": 652,
+          "symbols": [
+            "GetCompletionCache"
+          ]
+        },
+        {
+          "line": 784,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 559,
+          "line": 831,
           "symbols": [
             "NP2LEX_TYPESCRIPT"
           ]
         },
         {
-          "line": 587,
+          "line": 894,
           "symbols": [
             "GetDocumentLexer",
-            "LanguageDefinition",
-            "lexerCatalog"
-          ]
-        },
-        {
-          "line": 588,
-          "symbols": [
-            "LanguageCatalog",
             "LanguageDefinition"
           ]
         },
         {
-          "line": 596,
+          "line": 896,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 628,
+          "line": 898,
+          "symbols": [
+            "LanguageDefinition"
+          ]
+        },
+        {
+          "line": 899,
+          "symbols": [
+            "LanguageCatalog"
+          ]
+        },
+        {
+          "line": 918,
+          "symbols": [
+            "lexerCatalog"
+          ]
+        },
+        {
+          "line": 1006,
           "symbols": [
             "NP2LEX_HTML",
             "NP2LEX_MARKDOWN",
@@ -5181,37 +5201,37 @@
           ]
         },
         {
-          "line": 650,
+          "line": 1056,
           "symbols": [
             "NP2LEX_CPP"
           ]
         },
         {
-          "line": 651,
+          "line": 1057,
           "symbols": [
             "NP2LEX_PYTHON"
           ]
         },
         {
-          "line": 652,
+          "line": 1058,
           "symbols": [
             "NP2LEX_JSON"
           ]
         },
         {
-          "line": 653,
+          "line": 1059,
           "symbols": [
             "NP2LEX_TEXTFILE"
           ]
         },
         {
-          "line": 659,
+          "line": 1069,
           "symbols": [
             "NP2LEX_CSV"
           ]
         },
         {
-          "line": 663,
+          "line": 1079,
           "symbols": [
             "NP2LEX_CSV",
             "NP2LEX_HTML",
@@ -5219,65 +5239,70 @@
           ]
         },
         {
-          "line": 687,
+          "line": 1111,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 697,
+          "line": 1124,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 704,
+          "line": 1139,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 705,
+          "line": 1140,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 713,
+          "line": 1151,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 716,
+          "line": 1154,
           "symbols": [
             "NP2LEX_HTML",
             "NP2LEX_MARKDOWN",
-            "NP2LEX_PHP",
             "NP2LEX_XML"
           ]
         },
         {
-          "line": 717,
+          "line": 1155,
+          "symbols": [
+            "NP2LEX_PHP"
+          ]
+        },
+        {
+          "line": 1156,
           "symbols": [
             "NP2LEX_MARKDOWN"
           ]
         },
         {
-          "line": 718,
+          "line": 1160,
           "symbols": [
             "NP2LEX_MARKDOWN",
             "NP2LEX_PHP"
           ]
         },
         {
-          "line": 720,
+          "line": 1162,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 734,
+          "line": 1181,
           "symbols": [
             "NP2LEX_HTML",
             "NP2LEX_PHP",
@@ -5285,61 +5310,61 @@
           ]
         },
         {
-          "line": 736,
+          "line": 1186,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 833,
+          "line": 1349,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 894,
+          "line": 1469,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 898,
+          "line": 1477,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 909,
+          "line": 1510,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1056,
+          "line": 1934,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 1064,
+          "line": 1942,
           "symbols": [
             "GetCompletionCache"
           ]
         },
         {
-          "line": 1129,
+          "line": 2107,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1130,
+          "line": 2111,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 1157,
+          "line": 2153,
           "symbols": [
             "GetDocumentLexer"
           ]
@@ -5391,19 +5416,19 @@
       "path": "src/ThemeConfiguration.cpp",
       "references": [
         {
-          "line": 45,
+          "line": 87,
           "symbols": [
             "LanguageCatalog"
           ]
         },
         {
-          "line": 123,
+          "line": 284,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 134,
+          "line": 297,
           "symbols": [
             "LanguageDefinition"
           ]
@@ -5414,26 +5439,31 @@
       "path": "src/ThemeDialog.cpp",
       "references": [
         {
-          "line": 56,
+          "line": 61,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 76,
+          "line": 96,
           "symbols": [
-            "LanguageCatalog",
             "LanguageDefinition"
           ]
         },
         {
-          "line": 326,
+          "line": 97,
           "symbols": [
             "LanguageCatalog"
           ]
         },
         {
-          "line": 469,
+          "line": 578,
+          "symbols": [
+            "LanguageCatalog"
+          ]
+        },
+        {
+          "line": 976,
           "symbols": [
             "LanguageCatalog"
           ]
@@ -5444,7 +5474,7 @@
       "path": "src/UpstreamUI.cpp",
       "references": [
         {
-          "line": 471,
+          "line": 677,
           "symbols": [
             "GetDocumentLexer"
           ]
@@ -5455,277 +5485,309 @@
   "applicationBindings": [
     {
       "path": "src/StyleManager.cpp",
-      "sha256": "1e2f075a7fcb095e31031f0d2229568ef20eec14ef810cbda7eee33da3f28827",
+      "sha256": "d1388cce776a6d7831fccd8cc685fc2c89bff3d6c38262270b61a6e318767c70",
       "rules": [
         {
-          "line": 159,
-          "text": "std::filesystem::path SchemeFilename(const EditorDocument& d){"
+          "line": 168,
+          "text": "std::filesystem::path SchemeFilename(const EditorDocument& d) {"
         },
         {
-          "line": 195,
+          "line": 217,
           "text": "int ResolveScheme(const EditorDocument& d) {"
         },
         {
-          "line": 198,
-          "text": "    auto filename=SchemeFilename(d);auto name=filename.wstring(),extension=filename.extension().wstring();"
+          "line": 220,
+          "text": "    auto filename = SchemeFilename(d);"
         },
         {
-          "line": 233,
-          "text": "int ActualScheme(const EditorDocument& d){return d.style.resolvedScheme>0 && d.style.resolvedScheme<static_cast<int>(Count)?d.style.resolvedScheme:ResolveScheme(d);}"
+          "line": 304,
+          "text": "                                                                                          : ResolveScheme(d);"
         },
         {
-          "line": 303,
+          "line": 427,
           "text": "int SchemeForCommand(UINT id) {"
         },
         {
-          "line": 307,
-          "text": "int Dialect(const EditorDocument& d, const LanguageDefinition& lexer,int* command=nullptr) {"
+          "line": 433,
+          "text": "int Dialect(const EditorDocument& d, const LanguageDefinition& lexer, int* command = nullptr) {"
         },
         {
-          "line": 310,
-          "text": "        auto filename=SchemeFilename(d);auto extension=filename.extension().wstring();for(auto& ch:extension)ch=static_cast<wchar_t>(towlower(ch));"
+          "line": 436,
+          "text": "        auto filename = SchemeFilename(d);"
         },
         {
-          "line": 313,
-          "text": "        if(lexer.rid==NP2LEX_MATLAB && extension==L\".m\"){int sniffedDialect=0;DetectObjCAndMatlab(d,sniffedDialect);if(sniffedDialect)id=sniffedDialect;}"
+          "line": 447,
+          "text": "            int sniffedDialect = 0;"
         },
         {
-          "line": 317,
-          "text": "    if(!d.style.dialect && (lexer.rid==NP2LEX_HTML || lexer.rid==NP2LEX_XML)){auto markup=DetectDocumentMarkupDialect(d);if(markup)id=markup;}"
+          "line": 448,
+          "text": "            DetectObjCAndMatlab(d, sniffedDialect);"
         },
         {
-          "line": 321,
+          "line": 449,
+          "text": "            if (sniffedDialect) id = sniffedDialect;"
+        },
+        {
+          "line": 466,
+          "text": "        auto markup = DetectDocumentMarkupDialect(d);"
+        },
+        {
+          "line": 473,
           "text": "    return lexer.defaultDialect;"
         },
         {
-          "line": 470,
-          "text": "    const auto requestConfiguration=d.style.configuration;const auto requestTheme=d.style.theme;const auto requestDialect=d.style.resolvedDialect;"
+          "line": 649,
+          "text": "    const auto requestDialect = d.style.resolvedDialect;"
         },
         {
-          "line": 495,
-          "text": "        state.completionDialect=state.resolvedDialect; state.completionTheme=state.theme; state.completionEpoch=d.completionEpoch;"
+          "line": 703,
+          "text": "        state.completionDialect = state.resolvedDialect;"
         },
         {
-          "line": 520,
-          "text": "    if(!state.completionKeywords || state.completionKeywords->configuration.lock()!=keywordOwner || state.completionKeywords->lexer!=&lexer || state.completionKeywords->dialect!=state.resolvedDialect){"
+          "line": 755,
+          "text": "        state.completionKeywords->lexer != &lexer || state.completionKeywords->dialect != state.resolvedDialect) {"
         },
         {
-          "line": 522,
-          "text": "        state.completionKeywords->lexer=&lexer; state.completionKeywords->dialect=state.resolvedDialect;"
+          "line": 759,
+          "text": "        state.completionKeywords->dialect = state.resolvedDialect;"
         },
         {
-          "line": 582,
-          "text": "        d.style.configuration!=requestConfiguration || d.style.theme!=requestTheme || d.style.resolvedDialect!=requestDialect || d.Send(SCI_GETSELECTIONS)!=1))return;"
+          "line": 880,
+          "text": "                        d.style.resolvedDialect != requestDialect || d.Send(SCI_GETSELECTIONS) != 1))"
         },
         {
-          "line": 589,
-          "text": "const char* const* DocumentCompletionExtraKeywords(const EditorDocument& document){auto snapshot=document.style.configuration?document.style.configuration:CurrentConfiguration();auto found=snapshot->dialectPointers.find(document.style.resolvedDialect);return found==snapshot->dialectPointers.end()?nullptr:found->second.data();}"
+          "line": 906,
+          "text": "    auto found = snapshot->dialectPointers.find(document.style.resolvedDialect);"
         },
         {
-          "line": 594,
-          "text": "bool SelectDocumentScheme(EditorDocument& document,const std::wstring& name) {"
+          "line": 916,
+          "text": "bool SelectDocumentScheme(EditorDocument& document, const std::wstring& name) {"
         },
         {
-          "line": 615,
-          "text": "    const auto selected=d.LargeFile()?1:ResolveScheme(d);"
+          "line": 982,
+          "text": "    const auto selected = d.LargeFile() ? 1 : ResolveScheme(d);"
         },
         {
-          "line": 658,
-          "text": "    const auto previousDialect=d.style.resolvedDialect;"
+          "line": 1068,
+          "text": "    const auto previousDialect = d.style.resolvedDialect;"
         },
         {
-          "line": 659,
-          "text": "    if(lexer.rid==NP2LEX_CSV && !d.style.csvConfigured){auto ext=SchemeFilename(d).extension().wstring();int delimiter=_wcsicmp(ext.c_str(),L\".tsv\")==0?'\\t':DetectDocumentCSVDelimiter(d);d.style.csvOptions=(static_cast<int>('\"')<<8)|(delimiter?delimiter:',');}"
+          "line": 1070,
+          "text": "        auto ext = SchemeFilename(d).extension().wstring();"
         },
         {
-          "line": 660,
-          "text": "    int effective=0;unsigned dialect=static_cast<unsigned>(Dialect(d,lexer,&effective));d.style.resolvedDialect=effective;"
+          "line": 1075,
+          "text": "    unsigned dialect = static_cast<unsigned>(Dialect(d, lexer, &effective));"
         },
         {
-          "line": 665,
-          "text": "    bool rulesChanged=d.style.appliedRules!=lexer.rulesVersion||d.style.appliedLexer!=lexer.iLexer||previousDialect!=effective||d.Send(SCI_GETLEXER)!=(d.LargeFile()?SCLEX_NULL:lexer.iLexer);"
+          "line": 1076,
+          "text": "    d.style.resolvedDialect = effective;"
         },
         {
-          "line": 897,
-          "text": "    int scheme=SchemeForCommand(id);"
+          "line": 1083,
+          "text": "                        previousDialect != effective ||"
         },
         {
-          "line": 898,
-          "text": "    if(scheme){UINT selected=d?static_cast<UINT>(d->style.dialect?d->style.dialect:d->style.resolvedDialect):0;if(d && !selected)selected=DefaultSchemeCommand(*GetDocumentLexer(*d));return {true,d!=nullptr,d && ActualScheme(*d)==scheme && selected==id};}"
+          "line": 1474,
+          "text": "    int scheme = SchemeForCommand(id);"
         },
         {
-          "line": 929,
-          "text": "    if(int scheme=SchemeForCommand(id)){"
+          "line": 1476,
+          "text": "        UINT selected = d ? static_cast<UINT>(d->style.dialect ? d->style.dialect : d->style.resolvedDialect) : 0;"
         },
         {
-          "line": 1098,
-          "text": "void LoadStylePreferences(const std::filesystem::path& path){"
+          "line": 1552,
+          "text": "    if (int scheme = SchemeForCommand(id)) {"
         },
         {
-          "line": 1123,
-          "text": "void SaveStylePreferences(const std::filesystem::path& path){"
+          "line": 2017,
+          "text": "void LoadStylePreferences(const std::filesystem::path& path) {"
         },
         {
-          "line": 1157,
-          "text": "        d.completionEpoch==d.style.completionEpoch && d.style.revision==d.style.completionRevision && !d.style.completionConfiguration.owner_before(d.style.configuration) && !d.style.configuration.owner_before(d.style.completionConfiguration) && GetDocumentLexer(d)==d.style.completionLexer && d.style.resolvedDialect==d.style.completionDialect && !d.style.completionTheme.owner_before(d.style.theme) && !d.style.theme.owner_before(d.style.completionTheme) &&"
+          "line": 2088,
+          "text": "void SaveStylePreferences(const std::filesystem::path& path) {"
+        },
+        {
+          "line": 2153,
+          "text": "               GetDocumentLexer(d) == d.style.completionLexer && d.style.resolvedDialect == d.style.completionDialect &&"
         }
       ]
     },
     {
       "path": "src/Session.cpp",
-      "sha256": "69dccba851a28292bb7136e18896983a1d362e57b03e9523e31d7858d72acea3",
+      "sha256": "a8a1f8214dd74e6f2716c73ab0574f2439b867f63fc2bb1eb1c964451e624cb8",
       "rules": [
         {
-          "line": 27,
-          "text": "    X(csvConfigured) X(csvOptions) X(tabWidth) X(indentWidth) X(tabsAsSpaces) X(useSchemeTabs) \\"
-        },
-        {
-          "line": 34,
-          "text": "void SaveStyle(AppSettings& profile, const std::wstring& section, const DocumentStyleState& style) {"
-        },
-        {
-          "line": 35,
-          "text": "#define WRITE_NUMBER(field) profile.WriteString(section.c_str(), L\"Style.\" SESSION_WIDEN(#field), std::to_wstring(style.field));"
-        },
-        {
-          "line": 38,
-          "text": "#define WRITE_STRING(field) profile.WriteString(section.c_str(), L\"Style.\" SESSION_WIDEN(#field), style.field);"
-        },
-        {
-          "line": 41,
-          "text": "    if(!style.themePath.empty()){auto relative=std::filesystem::path(style.themePath).lexically_relative(profile.path.parent_path());if(!relative.empty()&&*relative.begin()!=L\"..\")profile.WriteString(section.c_str(),L\"Style.themePath\",relative.generic_wstring());}"
-        },
-        {
-          "line": 48,
-          "text": "    for(const auto& [id,value]:style.semanticOverrides){keys+=ConfigurationWide(id)+L\" \";profile.WriteString(section.c_str(),(L\"Style.Semantic.\"+ConfigurationWide(id)).c_str(),value);}"
-        },
-        {
-          "line": 49,
-          "text": "    profile.WriteString(section.c_str(),L\"Style.SemanticKeys\",keys);keys.clear();"
-        },
-        {
-          "line": 52,
-          "text": "        profile.WriteString(section.c_str(), (L\"Style.Override.\" + std::to_wstring(key)).c_str(), value);"
-        },
-        {
-          "line": 54,
-          "text": "    profile.WriteString(section.c_str(), L\"Style.OverrideKeys\", keys);"
-        },
-        {
-          "line": 57,
-          "text": "    profile.WriteString(section.c_str(), L\"Style.CompletionOptions\", keys);"
+          "line": 43,
+          "text": "    X(useSchemeTabs)                                                                                                   \\"
         },
         {
           "line": 59,
+          "text": "void SaveStyle(AppSettings& profile, const std::wstring& section, const DocumentStyleState& style) {"
+        },
+        {
+          "line": 61,
+          "text": "    profile.WriteString(section.c_str(), L\"Style.\" SESSION_WIDEN(#field), std::to_wstring(style.field));"
+        },
+        {
+          "line": 64,
+          "text": "#define WRITE_STRING(field) profile.WriteString(section.c_str(), L\"Style.\" SESSION_WIDEN(#field), style.field);"
+        },
+        {
+          "line": 70,
+          "text": "            profile.WriteString(section.c_str(), L\"Style.themePath\", relative.generic_wstring());"
+        },
+        {
+          "line": 84,
+          "text": "        profile.WriteString(section.c_str(), (L\"Style.Semantic.\" + ConfigurationWide(id)).c_str(), value);"
+        },
+        {
+          "line": 86,
+          "text": "    profile.WriteString(section.c_str(), L\"Style.SemanticKeys\", keys);"
+        },
+        {
+          "line": 90,
+          "text": "        profile.WriteString(section.c_str(), (L\"Style.Override.\" + std::to_wstring(key)).c_str(), value);"
+        },
+        {
+          "line": 92,
+          "text": "    profile.WriteString(section.c_str(), L\"Style.OverrideKeys\", keys);"
+        },
+        {
+          "line": 96,
+          "text": "    profile.WriteString(section.c_str(), L\"Style.CompletionOptions\", keys);"
+        },
+        {
+          "line": 98,
           "text": "void RestoreStyle(const AppSettings& profile, const std::wstring& section, DocumentStyleState& style) {"
         },
         {
-          "line": 60,
-          "text": "#define READ_NUMBER(field) style.field = static_cast<decltype(style.field)>(std::clamp(Number(profile, section, L\"Style.\" SESSION_WIDEN(#field), style.field), static_cast<long long>(INT_MIN), static_cast<long long>(INT_MAX)));"
+          "line": 101,
+          "text": "        std::clamp(Number(profile, section, L\"Style.\" SESSION_WIDEN(#field), style.field),                             \\"
         },
         {
-          "line": 63,
-          "text": "#define READ_STRING(field) style.field = profile.ReadString(section.c_str(), L\"Style.\" SESSION_WIDEN(#field), style.field.c_str());"
-        },
-        {
-          "line": 67,
-          "text": "    std::wistringstream overrides(profile.ReadString(section.c_str(), L\"Style.OverrideKeys\")); unsigned key;"
-        },
-        {
-          "line": 68,
-          "text": "    while (overrides >> key){auto value=profile.ReadString(section.c_str(), (L\"Style.Override.\" + std::to_wstring(key)).c_str());try{ValidateLegacyStyle(value);style.overrides[key]=std::move(value);}catch(const std::exception& error){RecordConfigurationDiagnostic(profile.path,error);}}"
-        },
-        {
-          "line": 69,
-          "text": "    std::wistringstream options(profile.ReadString(section.c_str(), L\"Style.CompletionOptions\")); int option, value;"
-        },
-        {
-          "line": 75,
-          "text": "    style.semanticOverrides.clear();std::wistringstream semantic(profile.ReadString(section.c_str(),L\"Style.SemanticKeys\"));std::wstring id;"
-        },
-        {
-          "line": 76,
-          "text": "    while(semantic>>id){auto value=profile.ReadString(section.c_str(),(L\"Style.Semantic.\"+id).c_str());try{ValidateLegacyStyle(value);style.semanticOverrides[ConfigurationUtf8(id)]=std::move(value);}catch(const std::exception& error){RecordConfigurationDiagnostic(profile.path,error);}}"
-        },
-        {
-          "line": 78,
-          "text": "        unsigned index=key&255;if(index<language->iStyleCount)for(const auto& category:language->categories)if(category.group==ConfigurationUtf8(language->Styles[index].id))style.semanticOverrides.try_emplace(category.id,value);"
-        },
-        {
-          "line": 81,
-          "text": "    style.appliedTabScheme = -1;"
+          "line": 106,
+          "text": "    style.field = profile.ReadString(section.c_str(), L\"Style.\" SESSION_WIDEN(#field), style.field.c_str());"
         },
         {
           "line": 111,
+          "text": "    std::wistringstream overrides(profile.ReadString(section.c_str(), L\"Style.OverrideKeys\"));"
+        },
+        {
+          "line": 114,
+          "text": "        auto value = profile.ReadString(section.c_str(), (L\"Style.Override.\" + std::to_wstring(key)).c_str());"
+        },
+        {
+          "line": 116,
+          "text": "            ValidateLegacyStyle(value);"
+        },
+        {
+          "line": 122,
+          "text": "    std::wistringstream options(profile.ReadString(section.c_str(), L\"Style.CompletionOptions\"));"
+        },
+        {
+          "line": 136,
+          "text": "    std::wistringstream semantic(profile.ReadString(section.c_str(), L\"Style.SemanticKeys\"));"
+        },
+        {
+          "line": 139,
+          "text": "        auto value = profile.ReadString(section.c_str(), (L\"Style.Semantic.\" + id).c_str());"
+        },
+        {
+          "line": 141,
+          "text": "            ValidateLegacyStyle(value);"
+        },
+        {
+          "line": 151,
+          "text": "                if (index < language->iStyleCount)"
+        },
+        {
+          "line": 153,
+          "text": "                        if (category.group == ConfigurationUtf8(language->Styles[index].id))"
+        },
+        {
+          "line": 163,
+          "text": "    style.appliedTabScheme = -1;"
+        },
+        {
+          "line": 201,
           "text": "        SaveStyle(profile, section, d->style);"
         },
         {
-          "line": 145,
-          "text": "        write(L\"Scheme\", d->style.scheme); write(L\"Dialect\", d->style.dialect); write(L\"Dark\", d->style.dark); write(L\"Folding\", d->style.folding);"
+          "line": 251,
+          "text": "        write(L\"Scheme\", d->style.scheme);"
         },
         {
-          "line": 222,
-          "text": "        d->style.scheme = static_cast<int>(read(L\"Scheme\", 0)); d->style.dialect = static_cast<int>(read(L\"Dialect\", 0));"
+          "line": 252,
+          "text": "        write(L\"Dialect\", d->style.dialect);"
         },
         {
-          "line": 224,
-          "text": "        d->style.fontKind = static_cast<int>(read(L\"FontKind\", -1)); RestoreStyle(profile, section, d->style); d->ConfigureLexer();"
+          "line": 370,
+          "text": "        d->style.scheme = static_cast<int>(read(L\"Scheme\", 0));"
+        },
+        {
+          "line": 371,
+          "text": "        d->style.dialect = static_cast<int>(read(L\"Dialect\", 0));"
+        },
+        {
+          "line": 375,
+          "text": "        RestoreStyle(profile, section, d->style);"
         }
       ]
     },
     {
       "path": "src/CompletionEngine.cpp",
-      "sha256": "5014c359d11a354bfcb5ab11c73e7e73623f3752a08bd168eede65a0bc74efa2",
+      "sha256": "57494182c19f6649ab9c1e0290574db3227c8a4e780f6d4906149250cbba0b8f",
       "rules": [
         {
-          "line": 14,
+          "line": 15,
           "text": "void CompletionCache::Initialize(const LanguageDefinition* pLex) noexcept {"
         },
         {
-          "line": 569,
-          "text": "    if(entry.version!=lexer.rulesVersion || entry.cache.owner.get()!=&lexer){entry.cache={};entry.cache.Initialize(&lexer);entry.cache.owner=lexer.shared_from_this();entry.cache.extraKeywords=lexer.completionExtras.data();entry.version=lexer.rulesVersion;}"
+          "line": 579,
+          "text": "        entry.cache.Initialize(&lexer);"
         }
       ]
     },
     {
       "path": "src/LexerDetection.cpp",
-      "sha256": "0a54ca894facee45457c3812f43a83d5474df520c957a24617472b44c039be30",
+      "sha256": "81b51d205570283e20a080ca8af5832f28d11a9c1bd678128cfa3e92d6bf39ad",
       "rules": [
         {
           "line": 4,
           "text": "#include \"LexerDetection.h\""
         },
         {
-          "line": 18,
-          "text": "bool MatchCPPKeyword(const char *p, int index) noexcept {"
+          "line": 26,
+          "text": "bool MatchCPPKeyword(const char* p, int index) noexcept {"
         },
         {
-          "line": 40,
-          "text": "const LanguageDefinition* DetectObjCAndMatlab(const EditorDocument& d,int& dialect) {"
+          "line": 48,
+          "text": "const LanguageDefinition* DetectObjCAndMatlab(const EditorDocument& d, int& dialect) {"
         },
         {
-          "line": 57,
-          "text": "\t\t\t\tif (MatchCPPKeyword(p, 2)) {"
+          "line": 65,
+          "text": "                if (MatchCPPKeyword(p, 2)) {"
         },
         {
-          "line": 72,
-          "text": "\t\t\tif (MatchCPPKeyword(p, 3)) {"
+          "line": 80,
+          "text": "            if (MatchCPPKeyword(p, 3)) {"
         },
         {
-          "line": 103,
-          "text": "const LanguageDefinition* AutoDetectContent(const EditorDocument& d,bool bDotFile) {"
+          "line": 111,
+          "text": "const LanguageDefinition* AutoDetectContent(const EditorDocument& d, bool bDotFile) {"
         },
         {
-          "line": 140,
-          "text": "\t\t\t\t\tif (MatchCPPKeyword(p, 2)) {"
+          "line": 148,
+          "text": "                    if (MatchCPPKeyword(p, 2)) {"
         },
         {
-          "line": 203,
+          "line": 212,
           "text": "int DetectDocumentMarkupDialect(const EditorDocument& d) {"
         },
         {
-          "line": 309,
-          "text": "int DetectDocumentCSVDelimiter(const EditorDocument& d){"
+          "line": 319,
+          "text": "int DetectDocumentCSVDelimiter(const EditorDocument& d) {"
         }
       ]
     }

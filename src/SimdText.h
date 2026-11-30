@@ -20,4 +20,4 @@ Utf8Metrics MeasureUtf8(std::string_view text, size_t column = 0, size_t tabWidt
 int DetectUtf16(std::string_view text) noexcept;
 // 0: no recommendation; 1..8: spaces; 9: tabs.
 int DetectIndentation(std::string_view text) noexcept;
-}
+} // namespace simd

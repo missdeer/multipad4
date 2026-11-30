@@ -6,7 +6,7 @@
 #include "ThreadPool.h"
 class MainFrame;
 class SearchDialog {
-public:
+  public:
     ~SearchDialog();
     HWND hwnd = nullptr;
     MainFrame* owner = nullptr;
@@ -16,7 +16,11 @@ public:
     RECT savedPosition{};
     bool hasSavedPosition = false;
     int page = 0, layoutWidth = 0, layoutHeight = 0;
-    struct ControlLayout { HWND control; RECT rectangle; bool right, stretch; };
+    struct ControlLayout {
+        HWND control;
+        RECT rectangle;
+        bool right, stretch;
+    };
     std::vector<ControlLayout> controls;
     BOOL PreTranslateMessage(MSG* message);
     void Open(MainFrame& frame, EditorDocument& target, bool replace);
@@ -33,7 +37,8 @@ public:
     bool CommittingReplacement() const;
     void ServiceReplacement();
     static INT_PTR CALLBACK Procedure(HWND hwnd, UINT message, WPARAM w, LPARAM l);
-private:
+
+  private:
 #ifdef MULTIPAD4_TESTING
 #include "../tests/hooks/SearchDialog.h.01.inc"
 #endif
@@ -91,7 +96,10 @@ private:
     };
     std::shared_ptr<ReplaceWork> replaceWork;
     files::ReplacePattern replacePattern;
-    struct DeferredOpen { std::filesystem::path path; std::optional<files::Encoding> encoding; };
+    struct DeferredOpen {
+        std::filesystem::path path;
+        std::optional<files::Encoding> encoding;
+    };
     std::vector<DeferredOpen> deferredOpens;
     unsigned long long fileGeneration = 0;
     struct OpenSearch {

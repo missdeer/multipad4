@@ -8,15 +8,12 @@
 #include <vector>
 namespace {
 int HexDigit(char character) {
-    if (character >= '0' && character <= '9')
-        return character - '0';
-    if (character >= 'a' && character <= 'f')
-        return character - 'a' + 10;
-    if (character >= 'A' && character <= 'F')
-        return character - 'A' + 10;
+    if (character >= '0' && character <= '9') return character - '0';
+    if (character >= 'a' && character <= 'f') return character - 'a' + 10;
+    if (character >= 'A' && character <= 'F') return character - 'A' + 10;
     return -1;
 }
-static int ConvertNumRadix(char *tch, uint64_t num, int radix) noexcept {
+static int ConvertNumRadix(char* tch, uint64_t num, int radix) noexcept {
     switch (radix) {
     case 16:
         return sprintf(tch,
@@ -47,7 +44,7 @@ static int ConvertNumRadix(char *tch, uint64_t num, int radix) noexcept {
         buf[index--] = 'O';
         buf[index] = '0';
         length += 2;
-        strcat(tch, buf + index);
+        memcpy(tch, buf + index, length + 1);
         return length;
     } break;
 
@@ -74,7 +71,7 @@ static int ConvertNumRadix(char *tch, uint64_t num, int radix) noexcept {
         buf[index--] = 'b';
         buf[index] = '0';
         length += 2;
-        strcat(tch, buf + index);
+        memcpy(tch, buf + index, length + 1);
         return length;
     } break;
     }
@@ -82,10 +79,10 @@ static int ConvertNumRadix(char *tch, uint64_t num, int radix) noexcept {
 }
 
 } // namespace
-std::string ConvertNumbers(const std::string &input, int radix) {
+std::string ConvertNumbers(const std::string& input, int radix) {
     std::vector<char> buffer(input.size() * 6 + 32, 0);
-    char *pszOut = buffer.data();
-    const char *p = input.c_str();
+    char* pszOut = buffer.data();
+    const char* p = input.c_str();
     uint64_t value = 0;
     size_t cch = 0;
     while (*p) {
@@ -179,15 +176,13 @@ std::string ConvertNumbers(const std::string &input, int radix) {
     }
     return std::string(pszOut, cch);
 }
-std::string ModifyNumber(const std::string &input, bool increase) {
-    if (input.empty() || input.size() >= 32)
-        return input;
-    const char *prefix = strpbrk(input.c_str(), "xX");
+std::string ModifyNumber(const std::string& input, bool increase) {
+    if (input.empty() || input.size() >= 32) return input;
+    const char* prefix = strpbrk(input.c_str(), "xX");
     int radix = prefix ? 16 : 10;
-    char *end = nullptr;
+    char* end = nullptr;
     unsigned number = static_cast<unsigned>(strtoul(input.c_str(), &end, radix));
-    if (end == input.c_str())
-        return input;
+    if (end == input.c_str()) return input;
     if (increase)
         ++number;
     else if (number)

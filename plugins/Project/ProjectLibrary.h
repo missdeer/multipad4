@@ -31,4 +31,4 @@ bool AddMember(Project& project, Member member);
 bool Contains(const Project& project, const std::filesystem::path& path);
 Library ReadLibrary(const std::filesystem::path& path, bool allowMissing);
 void SaveLibrary(const std::filesystem::path& path, const Library& library);
-}
+} // namespace project

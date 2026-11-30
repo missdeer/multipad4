@@ -4,19 +4,19 @@
 #include "resource.h"
 #include <ctime>
 namespace {
-void Replace(EditorDocument &d, LRESULT start, LRESULT end, const std::string &text) {
+void Replace(EditorDocument& d, LRESULT start, LRESULT end, const std::string& text) {
     d.Send(SCI_BEGINUNDOACTION);
     d.Send(SCI_SETTARGETRANGE, start, end);
     d.Send(SCI_REPLACETARGET, text.size(), reinterpret_cast<LPARAM>(text.data()));
     d.Send(SCI_SETSEL, start, start + text.size());
     d.Send(SCI_ENDUNDOACTION);
 }
-std::string Selected(EditorDocument &d) {
+std::string Selected(EditorDocument& d) {
     auto start = d.Send(SCI_GETSELECTIONSTART), end = d.Send(SCI_GETSELECTIONEND);
     return d.Range(start, end - start);
 }
-std::string Shebang(EditorDocument &d) {
-    const auto *lexer = GetDocumentLexer(d);
+std::string Shebang(EditorDocument& d) {
+    const auto* lexer = GetDocumentLexer(d);
     std::string name;
     switch (lexer->rid) {
     case NP2LEX_AWK:
@@ -72,10 +72,9 @@ std::string Shebang(EditorDocument &d) {
     return text;
 }
 } // namespace
-CommandState ExtraEditState(const EditorDocument *d, UINT id) {
+CommandState ExtraEditState(const EditorDocument* d, UINT id) {
     bool modifies = true, supported = false;
-    if (id >= IDM_INSERT_UNICODE_LRM && id <= IDM_INSERT_UNICODE_SHY)
-        supported = true;
+    if (id >= IDM_INSERT_UNICODE_LRM && id <= IDM_INSERT_UNICODE_SHY) supported = true;
     switch (id) {
     case IDM_EDIT_SELECTLINE_BLOCK:
     case IDM_EDIT_SAVEFIND:
@@ -97,12 +96,10 @@ CommandState ExtraEditState(const EditorDocument *d, UINT id) {
     }
     return {supported, supported && d && (!modifies || !d->Send(SCI_GETREADONLY)), false};
 }
-bool ExecuteExtraEdit(EditorDocument &d, UINT id, const std::function<bool(bool)> &confirmWrap) {
+bool ExecuteExtraEdit(EditorDocument& d, UINT id, const std::function<bool(bool)>& confirmWrap) {
     auto state = ExtraEditState(&d, id);
-    if (!state.supported)
-        return false;
-    if (!state.enabled)
-        return true;
+    if (!state.supported) return false;
+    if (!state.enabled) return true;
     if (id == CMD_CTRLENTER) {
         const bool autoIndent = d.style.autoIndent;
         d.style.autoIndent = !autoIndent;
@@ -139,13 +136,11 @@ bool ExecuteExtraEdit(EditorDocument &d, UINT id, const std::function<bool(bool)
                  end = d.Send(SCI_WORDENDPOSITION, pos, TRUE);
             selection = d.Range(start, end - start);
         }
-        if (selection.empty())
-            break;
+        if (selection.empty()) break;
         d.search.findText = files::FromUtf8(selection);
         d.search.regex = d.search.wildcard = d.search.transformBackslashes = false;
         d.search.lastMatchStart = d.search.lastMatchEnd = -1;
-        if (id != IDM_EDIT_SAVEFIND)
-            d.FindNext(id == CMD_FINDPREVSEL, confirmWrap);
+        if (id != IDM_EDIT_SAVEFIND) d.FindNext(id == CMD_FINDPREVSEL, confirmWrap);
         break;
     }
     case IDM_EDIT_REPLACENEXT:
@@ -157,11 +152,9 @@ bool ExecuteExtraEdit(EditorDocument &d, UINT id, const std::function<bool(bool)
         const bool backwards = id == IDM_EDIT_SELTOPREV;
         const auto oldAnchor = d.Send(SCI_GETANCHOR), oldCaret = d.Send(SCI_GETCURRENTPOS);
         struct RestoreWrap {
-            bool &value;
+            bool& value;
             bool old;
-            ~RestoreWrap() {
-                value = old;
-            }
+            ~RestoreWrap() { value = old; }
         } restore{d.search.wrap, d.search.wrap};
         d.search.wrap = false;
         if (d.FindNext(backwards)) {
@@ -180,22 +173,20 @@ bool ExecuteExtraEdit(EditorDocument &d, UINT id, const std::function<bool(bool)
         localtime_s(&local, &now);
         auto specification = d.runtime.timestampTemplate;
         auto delimiter = specification.find(L'|');
-        if (delimiter == std::wstring::npos)
-            break;
+        if (delimiter == std::wstring::npos) break;
         auto pattern = specification.substr(0, delimiter), format = specification.substr(delimiter + 1);
-        auto trim = [](std::wstring &text) {
-            auto first = text.find_first_not_of(L" ");
+        auto trim = [](std::wstring& text) {
+            auto first = text.find_first_not_of(L' ');
             if (first == std::wstring::npos)
                 text.clear();
             else {
                 text.erase(0, first);
-                text.resize(text.find_last_not_of(L" ") + 1);
+                text.resize(text.find_last_not_of(L' ') + 1);
             }
         };
         trim(pattern);
         trim(format);
-        if (pattern.empty() || format.empty())
-            break;
+        if (pattern.empty() || format.empty()) break;
         wchar_t replacement[256]{};
         if (!wcsftime(replacement, 256, format.c_str(), &local))
             throw std::runtime_error("Timestamp template is invalid or too long; document retained.");
@@ -216,8 +207,7 @@ bool ExecuteExtraEdit(EditorDocument &d, UINT id, const std::function<bool(bool)
         auto caret = d.Send(SCI_GETCURRENTPOS), anchor = d.Send(SCI_GETANCHOR);
         auto line = d.Send(SCI_LINEFROMPOSITION, caret), start = line;
         auto level = d.Send(SCI_GETFOLDLEVEL, line);
-        if (!(level & SC_FOLDLEVELHEADERFLAG))
-            start = d.Send(SCI_GETFOLDPARENT, line);
+        if (!(level & SC_FOLDLEVELHEADERFLAG)) start = d.Send(SCI_GETFOLDPARENT, line);
         if (start < 0) {
             d.Send(SCI_SELECTALL);
             break;

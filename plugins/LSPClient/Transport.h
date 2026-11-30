@@ -19,11 +19,13 @@ class Transport {
     std::atomic<bool> stopped{false};
     std::string failure;
     void Fail(const char* message);
-public:
-    Transport(const std::wstring& command, const std::filesystem::path& root, const std::filesystem::path& stderrFile = {});
+
+  public:
+    Transport(const std::wstring& command, const std::filesystem::path& root,
+              const std::filesystem::path& stderrFile = {});
     ~Transport();
-    void Send(Json value);
+    void Send(const Json& value);
     std::deque<Json> Poll();
     std::string Error();
 };
-}
+} // namespace lsp

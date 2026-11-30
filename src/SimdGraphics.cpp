@@ -11,12 +11,12 @@ bool BitmapMergeAlpha(HBITMAP hbmp, COLORREF crDest) noexcept {
     BITMAP bmp{};
     if (GetObject(hbmp, sizeof(BITMAP), &bmp)) {
         if (bmp.bmBitsPixel == 32 && bmp.bmBits && bmp.bmWidth > 0 && bmp.bmHeight > 0) {
-            //StopWatch watch;
-            //watch.Start();
+            // StopWatch watch;
+            // watch.Start();
 #if NP2_USE_AVX2
-            #define BitmapMergeAlpha_Tag    "sse4 2x1"
+#define BitmapMergeAlpha_Tag "sse4 2x1"
             const ULONG count = (bmp.bmHeight * bmp.bmWidth) / 2U;
-            uint64_t *prgba = static_cast<uint64_t *>(bmp.bmBits);
+            uint64_t* prgba = static_cast<uint64_t*>(bmp.bmBits);
 
             const __m128i i16x8Back = rgba_to_bgra_epi16x8_sse4_si32(crDest);
             for (ULONG x = 0; x < count; x++, prgba++) {
@@ -28,9 +28,9 @@ bool BitmapMergeAlpha(HBITMAP hbmp, COLORREF crDest) noexcept {
             }
 
 #elif NP2_USE_SSE2
-            #define BitmapMergeAlpha_Tag    "sse2 1x1"
+#define BitmapMergeAlpha_Tag "sse2 1x1"
             const ULONG count = bmp.bmHeight * bmp.bmWidth;
-            uint32_t *prgba = static_cast<uint32_t *>(bmp.bmBits);
+            uint32_t* prgba = static_cast<uint32_t*>(bmp.bmBits);
 
             const __m128i i16x4Back = rgba_to_bgra_epi16_sse2_si32(crDest);
             for (ULONG x = 0; x < count; x++, prgba++) {
@@ -42,9 +42,9 @@ bool BitmapMergeAlpha(HBITMAP hbmp, COLORREF crDest) noexcept {
             }
 
 #else
-            #define BitmapMergeAlpha_Tag    "scalar"
+#define BitmapMergeAlpha_Tag "scalar"
             const ULONG count = bmp.bmHeight * bmp.bmWidth;
-            RGBQUAD *prgba = static_cast<RGBQUAD *>(bmp.bmBits);
+            RGBQUAD* prgba = static_cast<RGBQUAD*>(bmp.bmBits);
 
             const BYTE red = GetRValue(crDest);
             const BYTE green = GetGValue(crDest);
@@ -61,13 +61,14 @@ bool BitmapMergeAlpha(HBITMAP hbmp, COLORREF crDest) noexcept {
             if ((bmp.bmHeight * bmp.bmWidth) & 1) {
                 auto* pixel = static_cast<uint32_t*>(bmp.bmBits) + bmp.bmHeight * bmp.bmWidth - 1;
                 auto color = unpack_color_epi16_sse2_ptr32(pixel);
-                color = mm_alpha_blend_epi16(color, rgba_to_bgra_epi16_sse2_si32(crDest), _mm_shufflelo_epi16(color, 0xff));
+                color =
+                    mm_alpha_blend_epi16(color, rgba_to_bgra_epi16_sse2_si32(crDest), _mm_shufflelo_epi16(color, 0xff));
                 *pixel = pack_color_epi16_sse2_si32(color) | 0xff000000U;
             }
 #endif
-            //watch.Stop();
-            //watch.ShowLog("BitmapMergeAlpha " BitmapMergeAlpha_Tag);
-            #undef BitmapMergeAlpha_Tag
+// watch.Stop();
+// watch.ShowLog("BitmapMergeAlpha " BitmapMergeAlpha_Tag);
+#undef BitmapMergeAlpha_Tag
             return true;
         }
     }
@@ -77,13 +78,13 @@ bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept {
     BITMAP bmp{};
     if (GetObject(hbmp, sizeof(BITMAP), &bmp)) {
         if (bmp.bmBitsPixel == 32 && bmp.bmBits && bmp.bmWidth > 0 && bmp.bmHeight > 0) {
-            //StopWatch watch;
-            //watch.Start();
-            //FILE *fp = fopen("bitmap.dat", "wb");
-            //fwrite(bmp.bmBits, 1, bmp.bmHeight*bmp.bmWidth*4, fp);
-            //fclose(fp);
-#if 0//NP2_USE_AVX512
-            #define BitmapAlphaBlend_Tag    "avx512 8x1"
+            // StopWatch watch;
+            // watch.Start();
+            // FILE *fp = fopen("bitmap.dat", "wb");
+            // fwrite(bmp.bmBits, 1, bmp.bmHeight*bmp.bmWidth*4, fp);
+            // fclose(fp);
+#if 0 // NP2_USE_AVX512
+#define BitmapAlphaBlend_Tag "avx512 8x1"
             const ULONG count = (bmp.bmHeight * bmp.bmWidth) / 8U;
             __m256i *prgba = static_cast<__m256i *>(bmp.bmBits);
 
@@ -102,12 +103,13 @@ bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept {
 
 #elif NP2_USE_AVX2
 #if 1
-            #define BitmapAlphaBlend_Tag    "avx2 4x1"
+#define BitmapAlphaBlend_Tag "avx2 4x1"
             const ULONG count = (bmp.bmHeight * bmp.bmWidth) / 4U;
-            __m128i *prgba = static_cast<__m128i *>(bmp.bmBits);
+            __m128i* prgba = static_cast<__m128i*>(bmp.bmBits);
 
             const __m256i i16x16Alpha = _mm256_broadcastw_epi16(_mm_cvtsi32_si128(alpha));
-            const __m256i i16x16Back = _mm256_broadcastq_epi64(_mm_mullo_epi16(rgba_to_bgra_epi16_sse4_si32(crDest), mm_xor_alpha_epi16(_mm256_castsi256_si128(i16x16Alpha))));
+            const __m256i i16x16Back = _mm256_broadcastq_epi64(_mm_mullo_epi16(
+                rgba_to_bgra_epi16_sse4_si32(crDest), mm_xor_alpha_epi16(_mm256_castsi256_si128(i16x16Alpha))));
             const __m256i i16x16_0x8081 = _mm256_broadcastsi128_si256(_mm_set1_epi16(-0x8000 | 0x81));
             for (ULONG x = 0; x < count; x++, prgba++) {
                 const __m256i origin = unpack_color_epi16_avx2_ptr128(prgba);
@@ -119,12 +121,13 @@ bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept {
                 _mm_storeu_si128(prgba, _mm256_castsi256_si128(i16x16Fore));
             }
 #else
-            #define BitmapAlphaBlend_Tag    "sse4 2x1"
+#define BitmapAlphaBlend_Tag "sse4 2x1"
             const ULONG count = (bmp.bmHeight * bmp.bmWidth) / 2U;
-            uint64_t *prgba = static_cast<uint64_t *>(bmp.bmBits);
+            uint64_t* prgba = static_cast<uint64_t*>(bmp.bmBits);
 
             const __m128i i16x8Alpha = _mm_broadcastw_epi16(_mm_cvtsi32_si128(alpha));
-            const __m128i i16x8Back = _mm_mullo_epi16(rgba_to_bgra_epi16x8_sse4_si32(crDest), mm_xor_alpha_epi16(i16x8Alpha));
+            const __m128i i16x8Back =
+                _mm_mullo_epi16(rgba_to_bgra_epi16x8_sse4_si32(crDest), mm_xor_alpha_epi16(i16x8Alpha));
             for (ULONG x = 0; x < count; x++, prgba++) {
                 const __m128i origin = unpack_color_epi16_sse4_ptr64(prgba);
                 __m128i i16x8Fore = _mm_mullo_epi16(origin, i16x8Alpha);
@@ -132,13 +135,13 @@ bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept {
                 i16x8Fore = mm_div_epu16_by_255(i16x8Fore);
                 i16x8Fore = _mm_blend_epi16(origin, i16x8Fore, 0x77);
                 i16x8Fore = pack_color_epi16_sse2_si128(i16x8Fore);
-                _mm_storel_epi64(reinterpret_cast<__m128i *>(prgba), i16x8Fore);
+                _mm_storel_epi64(reinterpret_cast<__m128i*>(prgba), i16x8Fore);
             }
 #endif // NP2_USE_AVX2
 #elif NP2_USE_SSE2
-            #define BitmapAlphaBlend_Tag    "sse2 1x4"
+#define BitmapAlphaBlend_Tag "sse2 1x4"
             const ULONG count = (bmp.bmHeight * bmp.bmWidth) / 4U;
-            __m128i *prgba = static_cast<__m128i *>(bmp.bmBits);
+            __m128i* prgba = static_cast<__m128i*>(bmp.bmBits);
 
             const __m128i i16x8Alpha = _mm_shuffle_epi32(mm_setlo_alpha_epi16(alpha), 0x44);
             __m128i i16x8Back = _mm_shuffle_epi32(rgba_to_bgra_epi16_sse2_si32(crDest), 0x44);
@@ -169,9 +172,9 @@ bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept {
             }
 
 #else
-            #define BitmapAlphaBlend_Tag    "scalar"
+#define BitmapAlphaBlend_Tag "scalar"
             const ULONG count = bmp.bmHeight * bmp.bmWidth;
-            RGBQUAD *prgba = static_cast<RGBQUAD *>(bmp.bmBits);
+            RGBQUAD* prgba = static_cast<RGBQUAD*>(bmp.bmBits);
 
             const WORD red = GetRValue(crDest) * (255 ^ alpha);
             const WORD green = GetGValue(crDest) * (255 ^ alpha);
@@ -186,13 +189,16 @@ bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept {
             auto* pixels = static_cast<RGBQUAD*>(bmp.bmBits);
             const size_t pixelsCount = static_cast<size_t>(bmp.bmHeight) * bmp.bmWidth;
             for (size_t i = pixelsCount & ~size_t(3); i < pixelsCount; ++i) {
-                pixels[i].rgbRed = static_cast<BYTE>((pixels[i].rgbRed * alpha + GetRValue(crDest) * (255 - alpha)) / 255);
-                pixels[i].rgbGreen = static_cast<BYTE>((pixels[i].rgbGreen * alpha + GetGValue(crDest) * (255 - alpha)) / 255);
-                pixels[i].rgbBlue = static_cast<BYTE>((pixels[i].rgbBlue * alpha + GetBValue(crDest) * (255 - alpha)) / 255);
+                pixels[i].rgbRed =
+                    static_cast<BYTE>((pixels[i].rgbRed * alpha + GetRValue(crDest) * (255 - alpha)) / 255);
+                pixels[i].rgbGreen =
+                    static_cast<BYTE>((pixels[i].rgbGreen * alpha + GetGValue(crDest) * (255 - alpha)) / 255);
+                pixels[i].rgbBlue =
+                    static_cast<BYTE>((pixels[i].rgbBlue * alpha + GetBValue(crDest) * (255 - alpha)) / 255);
             }
-            //watch.Stop();
-            //watch.ShowLog("BitmapAlphaBlend " BitmapAlphaBlend_Tag);
-            #undef BitmapAlphaBlend_Tag
+// watch.Stop();
+// watch.ShowLog("BitmapAlphaBlend " BitmapAlphaBlend_Tag);
+#undef BitmapAlphaBlend_Tag
             return true;
         }
     }
@@ -224,8 +230,8 @@ bool VerifyContrast(COLORREF cr1, COLORREF cr2) noexcept {
     const BYTE g2 = GetGValue(cr2);
     const BYTE b2 = GetBValue(cr2);
 
-    return  ((abs((3 * r1 + 5 * g1 + 1 * b1) - (3 * r2 + 6 * g2 + 1 * b2))) >= 400) ||
-            ((abs(r1 - r2) + abs(b1 - b2) + abs(g1 - g2)) >= 400);
+    return ((abs((3 * r1 + 5 * g1 + 1 * b1) - (3 * r2 + 6 * g2 + 1 * b2))) >= 400) ||
+           ((abs(r1 - r2) + abs(b1 - b2) + abs(g1 - g2)) >= 400);
 #endif
 }
 std::string NarrowAsciiTag(std::wstring_view text) {
@@ -234,7 +240,7 @@ std::string NarrowAsciiTag(std::wstring_view text) {
     for (; text.size() - at >= 16; at += 16) {
         const auto* input = reinterpret_cast<const __m128i*>(text.data() + at);
         _mm_storeu_si128(reinterpret_cast<__m128i*>(output.data() + at),
-            _mm_packus_epi16(_mm_loadu_si128(input), _mm_loadu_si128(input + 1)));
+                         _mm_packus_epi16(_mm_loadu_si128(input), _mm_loadu_si128(input + 1)));
     }
     if (at < text.size()) {
         wchar_t tail[16]{};
@@ -242,9 +248,9 @@ std::string NarrowAsciiTag(std::wstring_view text) {
         std::memcpy(tail, text.data() + at, (text.size() - at) * sizeof(wchar_t));
         const auto* input = reinterpret_cast<const __m128i*>(tail);
         _mm_storeu_si128(reinterpret_cast<__m128i*>(narrow),
-            _mm_packus_epi16(_mm_loadu_si128(input), _mm_loadu_si128(input + 1)));
+                         _mm_packus_epi16(_mm_loadu_si128(input), _mm_loadu_si128(input + 1)));
         std::memcpy(output.data() + at, narrow, text.size() - at);
     }
     return output;
 }
-}
+} // namespace simd

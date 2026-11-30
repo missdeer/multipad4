@@ -11,7 +11,7 @@
 namespace {
 constexpr uint32_t DefaultWordCharSet[8] = {0x00000000U, 0x03ff0000U, 0x87fffffeU, 0x07fffffeU,
                                             0xffffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU};
-bool BitTestEx(const uint32_t *values, unsigned value) {
+bool BitTestEx(const uint32_t* values, unsigned value) {
     return value < 256 && (values[value >> 5] & (1U << (value & 31)));
 }
 } // namespace
@@ -58,8 +58,8 @@ int AddStyleSeparator(const MultiPadLexerMetadata* pLex, int ch, int chPrev, int
     return SpaceOption_None;
 }
 
-void CodePretty(std::string &output, const MultiPadLexerMetadata* pLex, const char *styledText,
-                size_t textLength, unsigned eolMode, bool useTabs, unsigned tabWidth) {
+void CodePretty(std::string& output, const MultiPadLexerMetadata* pLex, const char* styledText, size_t textLength,
+                unsigned eolMode, bool useTabs, unsigned tabWidth) {
     char fmtbuf[128];
     std::string braceStack(1, '\0'); // sentinel
     memset(fmtbuf, 0, 4);
@@ -85,7 +85,7 @@ void CodePretty(std::string &output, const MultiPadLexerMetadata* pLex, const ch
     uint8_t braceTop = '\0';
     uint8_t stylePrev = styledText[0];
     uint8_t styleBefore = stylePrev;
-    const char *const textBuffer = styledText + textLength + 1;
+    const char* const textBuffer = styledText + textLength + 1;
     for (size_t offset = 0; offset < textLength; offset++) {
         if (fmtlen >= maxFmtLen) {
             // keep last character and eol in the buffer
@@ -367,8 +367,8 @@ void CodePretty(std::string &output, const MultiPadLexerMetadata* pLex, const ch
 
 } // namespace
 
-void FormatDocumentCode(HWND editor, const MultiPadLexerMetadata &styles, bool pretty) {
-    const auto *lexer = &styles;
+void FormatDocumentCode(HWND editor, const MultiPadLexerMetadata& styles, bool pretty) {
+    const auto* lexer = &styles;
     const auto send = [editor](UINT message, WPARAM w = 0, LPARAM l = 0) {
         return SendMessageW(editor, message, w, l);
     };
@@ -377,8 +377,7 @@ void FormatDocumentCode(HWND editor, const MultiPadLexerMetadata &styles, bool p
         start = 0;
         end = send(SCI_GETLENGTH);
     }
-    if (start == end)
-        return;
+    if (start == end) return;
     send(SCI_COLOURISE, 0, end);
     const auto length = static_cast<size_t>(end - start);
     std::vector<char> styled(length * 2 + 2, '\0');
@@ -405,8 +404,7 @@ void FormatDocumentCode(HWND editor, const MultiPadLexerMetadata &styles, bool p
                     continue;
                 }
                 int spacing = style != previousStyle ? AddStyleSeparator(lexer, character, previous, style) : 0;
-                if (spacing & SpaceOption_SpaceBefore)
-                    output += ' ';
+                if (spacing & SpaceOption_SpaceBefore) output += ' ';
                 output += character;
                 previous = character;
                 if (spacing & SpaceOption_SpaceAfter) {
@@ -417,8 +415,7 @@ void FormatDocumentCode(HWND editor, const MultiPadLexerMetadata &styles, bool p
             previousStyle = style;
         }
     }
-    if (output == std::string_view(text, length))
-        return;
+    if (output == std::string_view(text, length)) return;
     send(SCI_BEGINUNDOACTION);
     send(SCI_SETTARGETRANGE, start, end);
     send(SCI_REPLACETARGET, output.size(), reinterpret_cast<LPARAM>(output.data()));

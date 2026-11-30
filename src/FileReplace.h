@@ -22,5 +22,5 @@ struct ReplaceVersion {
 };
 ReplaceVersion ReplacementVersion(const std::filesystem::path& path);
 void CommitReplacement(const std::filesystem::path& path, const Text& text, const ReplaceVersion& version,
-    const std::atomic<bool>& cancel, const std::function<void()>& committed = {});
-}
+                       const std::atomic<bool>& cancel, const std::function<void()>& committed = {});
+} // namespace files

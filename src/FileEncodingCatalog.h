@@ -1,7 +1,10 @@
 #pragma once
 #include "FileIO.h"
 #include "resource.h"
-struct EncodingEntry { files::Encoding encoding; UINT label; };
+struct EncodingEntry {
+    files::Encoding encoding;
+    UINT label;
+};
 inline const EncodingEntry EncodingCatalog[] = {
     {files::Encoding::Utf8, IDS_ENCODING_UTF8},
     {files::Encoding::Utf8Bom, IDS_ENCODING_UTF8BOM},

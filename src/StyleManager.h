@@ -2,13 +2,14 @@
 #include "EditorCommands.h"
 #include "LanguageConfiguration.h"
 const LanguageDefinition* GetDocumentLexer(const EditorDocument& document);
-std::wstring DocumentGlobalStyleOverrides(const EditorDocument& document,unsigned index);
-const LanguageDefinition& DocumentLanguage(const EditorDocument& document,const std::string& id);
+std::wstring DocumentGlobalStyleOverrides(const EditorDocument& document, unsigned index);
+const LanguageDefinition& DocumentLanguage(const EditorDocument& document, const std::string& id);
 const char* const* DocumentCompletionExtraKeywords(const EditorDocument& document);
 bool SelectDocumentScheme(EditorDocument& document, const std::wstring& name);
-bool IsDocumentEscapeOrFormat(EditorDocument&,LRESULT before,int character,int previous,int style,bool punctuation);
-bool ApplyDocumentAutoCloseTag(EditorDocument& document,bool closeTags);
-void ApplyDocumentAutoPair(EditorDocument& document,int character,int option);
+bool IsDocumentEscapeOrFormat(EditorDocument&, LRESULT before, int character, int previous, int style,
+                              bool punctuation);
+bool ApplyDocumentAutoCloseTag(EditorDocument& document, bool closeTags);
+void ApplyDocumentAutoPair(EditorDocument& document, int character, int option);
 void ApplyDocumentAutoIndent(EditorDocument& document);
 void ApplyDocumentWrapSettings(EditorDocument& document);
 void SetDefaultTabsAsSpaces(bool spaces);

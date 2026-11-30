@@ -15,8 +15,9 @@ bool SameText(const std::wstring& left, const std::wstring& right) {
 
 bool AddMember(Project& project, Member member) {
     if (std::ranges::any_of(project.members, [&](const Member& existing) {
-        return existing.folder == member.folder && SameText(existing.path.native(), member.path.native());
-    })) return false;
+            return existing.folder == member.folder && SameText(existing.path.native(), member.path.native());
+        }))
+        return false;
     project.members.push_back(std::move(member));
     return true;
 }
@@ -61,7 +62,7 @@ std::string WritePath(const fs::path& path, const fs::path& directory) {
     const auto relative = path.lexically_relative(directory);
     return files::ToUtf8(!relative.empty() && *relative.begin() != L".." ? relative.native() : path.native());
 }
-}
+} // namespace
 
 Library ReadLibrary(const fs::path& path, bool allowMissing) {
     Library library;
@@ -79,9 +80,11 @@ Library ReadLibrary(const fs::path& path, bool allowMissing) {
     library.projects.clear();
     const auto directory = path.parent_path();
     for (const auto& value : data.at("projects")) {
-        Project entry{Text(value.at("name")), {}, ReadPath(value.at("base"), directory), value.at("autoLoad").get<bool>()};
+        Project entry{
+            Text(value.at("name")), {}, ReadPath(value.at("base"), directory), value.at("autoLoad").get<bool>()};
         if (entry.name.empty() || !value.at("members").is_array() ||
-            std::ranges::any_of(library.projects, [&](const Project& other) { return SameText(other.name, entry.name); }))
+            std::ranges::any_of(library.projects,
+                                [&](const Project& other) { return SameText(other.name, entry.name); }))
             throw std::runtime_error("Invalid project name or member list.");
         for (const auto& item : value.at("members")) {
             Member member{ReadPath(item.at("path"), directory), item.at("folder").get<bool>()};
@@ -101,20 +104,25 @@ void SaveLibrary(const fs::path& path, const Library& library) {
         auto members = json::array();
         for (const auto& item : entry.members)
             members.push_back({{"path", WritePath(item.path, directory)}, {"folder", item.folder}});
-        projects.push_back({{"name", files::ToUtf8(entry.name)}, {"members", std::move(members)},
-            {"base", WritePath(entry.base, directory)}, {"autoLoad", entry.autoLoad}});
+        projects.push_back({{"name", files::ToUtf8(entry.name)},
+                            {"members", std::move(members)},
+                            {"base", WritePath(entry.base, directory)},
+                            {"autoLoad", entry.autoLoad}});
     }
-    const json data{{"version", 1}, {"active", library.active}, {"description", files::ToUtf8(library.description)},
-        {"projects", std::move(projects)}};
+    const json data{{"version", 1},
+                    {"active", library.active},
+                    {"description", files::ToUtf8(library.description)},
+                    {"projects", std::move(projects)}};
 
     // Serialize the revision check and replacement across editor instances.
     const auto lockPath = path.native() + L".lock";
     const auto lock = CreateFileW(lockPath.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW,
-        FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+                                  FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
     if (lock == INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot lock the project library for saving.");
     try {
         if (ReadContents(path) != library.original)
-            throw std::runtime_error("The project library changed on disk. Reopen the command to load the latest version.");
+            throw std::runtime_error(
+                "The project library changed on disk. Reopen the command to load the latest version.");
         files::WriteAtomic(path, {data.dump(2) + '\n'});
     } catch (...) {
         CloseHandle(lock);
@@ -122,4 +130,4 @@ void SaveLibrary(const fs::path& path, const Library& library) {
     }
     CloseHandle(lock);
 }
-}
+} // namespace project

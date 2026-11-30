@@ -24,11 +24,10 @@ void AppendRtfText(std::string& out, std::wstring_view text) {
             out += "\\u" + std::to_string(static_cast<short>(c)) + "?";
     }
 }
-bool SetData(UINT format, const void *data, size_t size) {
+bool SetData(UINT format, const void* data, size_t size) {
     auto memory = GlobalAlloc(GMEM_MOVEABLE, size);
-    if (!memory)
-        return false;
-    auto *pointer = GlobalLock(memory);
+    if (!memory) return false;
+    auto* pointer = GlobalLock(memory);
     if (!pointer) {
         GlobalFree(memory);
         return false;
@@ -42,12 +41,15 @@ bool SetData(UINT format, const void *data, size_t size) {
     return true;
 }
 } // namespace
-void CopyRichText(EditorDocument &d) {
+void CopyRichText(EditorDocument& d) {
 #ifdef MULTIPAD4_RICH_TEXT_TEST
 #include "../tests/hooks/EditRichText.cpp.02.inc"
 #endif
     auto start = d.Send(SCI_GETSELECTIONSTART), end = d.Send(SCI_GETSELECTIONEND);
-    if (start == end) { start = 0; end = d.Send(SCI_GETLENGTH); }
+    if (start == end) {
+        start = 0;
+        end = d.Send(SCI_GETLENGTH);
+    }
     if (start == end) return;
     d.Send(SCI_COLOURISE, start, end);
     std::vector<char> styled;
@@ -57,7 +59,8 @@ void CopyRichText(EditorDocument &d) {
         if (last < end) last = d.Send(SCI_POSITIONBEFORE, last);
         if (last <= first) throw std::runtime_error("Cannot advance styled text range.");
         count = static_cast<size_t>(last - first);
-        if (count > ((std::numeric_limits<size_t>::max)() - 2) / 2) throw std::length_error("Styled text range is too large.");
+        if (count > ((std::numeric_limits<size_t>::max)() - 2) / 2)
+            throw std::length_error("Styled text range is too large.");
         // This fork returns N styles, NUL, N text bytes, NUL (not interleaved pairs).
         styled.resize(2 * count + 2);
         Sci_TextRangeFull range{{first, last}, styled.data()};
@@ -74,7 +77,10 @@ void CopyRichText(EditorDocument &d) {
         const auto last = readBlock(first);
         const auto* text = styled.data() + count + 1;
         for (size_t i = 0; i < count; i += characterBytes(static_cast<unsigned char>(text[i]))) {
-            if (styleSkipLF) { styleSkipLF = false; if (text[i] == '\n') continue; }
+            if (styleSkipLF) {
+                styleSkipLF = false;
+                if (text[i] == '\n') continue;
+            }
             styles.insert(static_cast<unsigned char>(styled[i]));
             styleSkipLF = text[i] == '\r';
         }
@@ -90,16 +96,22 @@ void CopyRichText(EditorDocument &d) {
         auto charset = d.Send(SCI_STYLEGETCHARACTERSET, style);
         out += "{\\f" + std::to_string(index++) + "\\fnil";
         if (charset != DEFAULT_CHARSET && charset != ANSI_CHARSET) out += "\\fcharset" + std::to_string(charset);
-        out += " "; AppendRtfText(out, RTF_UTF16(font)); out += ";}";
+        out += ' ';
+        AppendRtfText(out, RTF_UTF16(font));
+        out += ";}";
     }
     out += "}{\\colortbl;";
-    for (int style : styles) for (UINT message : {SCI_STYLEGETFORE, SCI_STYLEGETBACK}) {
-        auto color = static_cast<COLORREF>(d.Send(message, style));
-        out += "\\red" + std::to_string(GetRValue(color)) + "\\green" + std::to_string(GetGValue(color)) +
-            "\\blue" + std::to_string(GetBValue(color)) + ";";
-    }
-    out += "}";
-    struct Controls { std::array<std::string, 2> text; bool eolFilled = false, eolKnown = false; };
+    for (int style : styles)
+        for (UINT message : {SCI_STYLEGETFORE, SCI_STYLEGETBACK}) {
+            auto color = static_cast<COLORREF>(d.Send(message, style));
+            out += "\\red" + std::to_string(GetRValue(color)) + "\\green" + std::to_string(GetGValue(color)) +
+                   "\\blue" + std::to_string(GetBValue(color)) + ";";
+        }
+    out += '}';
+    struct Controls {
+        std::array<std::string, 2> text;
+        bool eolFilled = false, eolKnown = false;
+    };
     std::array<Controls, 256> controls;
     for (int style : styles) {
         const int id = ids[style];
@@ -109,7 +121,12 @@ void CopyRichText(EditorDocument &d) {
         suffix += d.Send(SCI_STYLEGETITALIC, style) ? "\\i" : "\\i0";
         suffix += d.Send(SCI_STYLEGETUNDERLINE, style) ? "\\ul" : "\\ulnone";
         suffix += d.Send(SCI_STYLEGETSTRIKE, style) ? "\\strike " : "\\strike0 ";
-        controls[style].text = {prefix + std::to_string(id * 2 + 2) + suffix, prefix + "0" + suffix};
+        controls[style].text[0] = prefix;
+        controls[style].text[0] += std::to_string(id * 2 + 2);
+        controls[style].text[0] += suffix;
+        controls[style].text[1] = prefix;
+        controls[style].text[1] += '0';
+        controls[style].text[1] += suffix;
         controls[style].eolFilled = d.Send(SCI_STYLEGETEOLFILLED, style) != 0;
         controls[style].eolKnown = true;
     }
@@ -119,7 +136,8 @@ void CopyRichText(EditorDocument &d) {
         if (nextLine > position && nextLine < end) {
             const auto style = static_cast<unsigned>(d.Send(SCI_GETSTYLEINDEXAT, nextLine - 1));
             if (!controls[style].eolKnown) {
-                controls[style].eolFilled = d.Send(SCI_STYLEGETEOLFILLED, style) != 0; controls[style].eolKnown = true;
+                controls[style].eolFilled = d.Send(SCI_STYLEGETEOLFILLED, style) != 0;
+                controls[style].eolKnown = true;
             }
             if (controls[style].eolFilled) return ids[style] * 2 + 2;
         }
@@ -140,34 +158,57 @@ void CopyRichText(EditorDocument &d) {
         size_t i = 0, unit = 0;
         while (i < count) {
             const char c = text[i];
-            if (skipLF) { skipLF = false; if (c == '\n') { ++i; ++unit; continue; } }
+            if (skipLF) {
+                skipLF = false;
+                if (c == '\n') {
+                    ++i;
+                    ++unit;
+                    continue;
+                }
+            }
             const auto style = static_cast<unsigned char>(styled[i]);
-            if (style != previous) { out += controls[style].text[ids[style] * 2 + 2 == background]; previous = style; }
+            if (style != previous) {
+                out += controls[style].text[ids[style] * 2 + 2 == background];
+                previous = style;
+            }
             if (c == '\r' || c == '\n') {
                 column = 0;
                 auto next = first + static_cast<LRESULT>(i) + 1;
-                const auto following = i + 1 < count ? static_cast<unsigned char>(text[i + 1]) :
-                    next < end ? static_cast<unsigned>(d.Send(SCI_GETCHARAT, next)) : 0;
+                const auto following = i + 1 < count ? static_cast<unsigned char>(text[i + 1])
+                                       : next < end  ? static_cast<unsigned>(d.Send(SCI_GETCHARAT, next))
+                                                     : 0;
                 skipLF = c == '\r' && next < end && following == '\n';
                 if (skipLF) ++next;
                 const int nextBackground = next < end ? lineBackground(next) : background;
                 if (nextBackground != background) {
                     background = nextBackground;
-                    out += "\\par\n\\pard\\box\\cbpat" + std::to_string(background) + " "; previous = -1;
-                } else out += "\\line\n";
-                ++i; ++unit;
+                    out += "\\par\n\\pard\\box\\cbpat" + std::to_string(background) + " ";
+                    previous = -1;
+                } else
+                    out += "\\line\n";
+                ++i;
+                ++unit;
             } else if (c == '\t') {
                 const auto padding = tabWidth - column % tabWidth;
-                if (useTabs) out += "\\tab "; else out.append(padding, ' ');
-                column += padding; ++i; ++unit;
+                if (useTabs)
+                    out += "\\tab ";
+                else
+                    out.append(padding, ' ');
+                column += padding;
+                ++i;
+                ++unit;
             } else {
                 const auto begin = unit;
                 size_t characters = 0;
                 do {
                     const auto bytes = characterBytes(static_cast<unsigned char>(text[i]));
-                    i += bytes; unit += bytes == 4 ? 2 : 1; ++characters;
-                } while (i < count && static_cast<unsigned char>(styled[i]) == style && text[i] != '\r' && text[i] != '\n' && text[i] != '\t');
-                AppendRtfText(out, std::wstring_view(wide).substr(begin, unit - begin)); column += characters;
+                    i += bytes;
+                    unit += bytes == 4 ? 2 : 1;
+                    ++characters;
+                } while (i < count && static_cast<unsigned char>(styled[i]) == style && text[i] != '\r' &&
+                         text[i] != '\n' && text[i] != '\t');
+                AppendRtfText(out, std::wstring_view(wide).substr(begin, unit - begin));
+                column += characters;
             }
         }
         first = last;
@@ -180,16 +221,14 @@ void CopyRichText(EditorDocument &d) {
         CloseClipboard();
     }
 }
-void ShowCharacterInfo(EditorDocument &d) {
+void ShowCharacterInfo(EditorDocument& d) {
     auto position = d.Send(SCI_GETSELECTIONSTART);
-    if (position >= d.Send(SCI_GETLENGTH))
-        return;
+    if (position >= d.Send(SCI_GETLENGTH)) return;
     auto next = d.Send(SCI_POSITIONAFTER, position);
     auto utf8 = d.Range(position, next - position);
     auto utf16 = RTF_UTF16(utf8);
     unsigned character = utf16[0];
-    if (utf16.size() == 2)
-        character = 0x10000 + ((utf16[0] - 0xD800) << 10) + (utf16[1] - 0xDC00);
+    if (utf16.size() == 2) character = 0x10000 + ((utf16[0] - 0xD800) << 10) + (utf16[1] - 0xDC00);
     char buffer[256]{};
     sprintf_s(buffer, "Unicode: U+%04X\nUTF-16:", character);
     std::string info = buffer;
@@ -203,7 +242,7 @@ void ShowCharacterInfo(EditorDocument &d) {
         info += buffer;
     }
     info += "\nHTML: &#" + std::to_string(character) + ";";
-    using CharName = int32_t(__cdecl *)(uint32_t, int, char *, int32_t, int *);
+    using CharName = int32_t(__cdecl*)(uint32_t, int, char*, int32_t, int*);
     HMODULE icu = LoadLibraryExW(L"icu.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (icu) {
         auto function = reinterpret_cast<CharName>(GetProcAddress(icu, "u_charName"));
@@ -214,8 +253,8 @@ void ShowCharacterInfo(EditorDocument &d) {
                 info += buffer;
             }
         }
-        using IntProperty = int32_t(__cdecl *)(uint32_t, int);
-        using PropertyName = const char *(__cdecl *)(int, int32_t, int);
+        using IntProperty = int32_t(__cdecl*)(uint32_t, int);
+        using PropertyName = const char*(__cdecl*)(int, int32_t, int);
         auto property = reinterpret_cast<IntProperty>(GetProcAddress(icu, "u_getIntPropertyValue"));
         auto name = reinterpret_cast<PropertyName>(GetProcAddress(icu, "u_getPropertyValueName"));
         if (property && name) {

@@ -11,7 +11,9 @@
 #include <unordered_map>
 #include "StatusStatistics.h"
 #include "SimdText.h"
-namespace files { struct ReplacePattern; }
+namespace files {
+struct ReplacePattern;
+}
 struct SearchState {
     std::wstring findText, replaceText;
     int flags = 0;
@@ -36,21 +38,32 @@ struct SearchMatch {
     std::optional<files::ReplacementTarget> replacementTarget;
 };
 struct OrdinarySearchResult {
-    struct Line { LRESULT number, start; std::shared_ptr<const std::string> text; };
+    struct Line {
+        LRESULT number, start;
+        std::shared_ptr<const std::string> text;
+    };
     std::shared_ptr<large::HitArchive> hits;
     std::vector<Line> lines;
 };
 struct EditorDocument {
     inline static unsigned long long nextSearchIdentity = 0;
     const unsigned long long searchIdentity = ++nextSearchIdentity;
-    ~EditorDocument() { fastView.reset(); if (hwnd && ::IsWindow(hwnd)) ::DestroyWindow(hwnd); }
-    struct LoadMetrics { files::ReadStats fileRead; double allocation = 0, readDecode = 0, lineScan = 0, insertion = 0, configure = 0;
-        simd::LineEndings endings; unsigned long long revision = 0; LRESULT document = 0;
+    ~EditorDocument() {
+        fastView.reset();
+        if (hwnd && ::IsWindow(hwnd)) ::DestroyWindow(hwnd);
+    }
+    struct LoadMetrics {
+        files::ReadStats fileRead;
+        double allocation = 0, readDecode = 0, lineScan = 0, insertion = 0, configure = 0;
+        simd::LineEndings endings;
+        unsigned long long revision = 0;
+        LRESULT document = 0;
     } loadMetrics;
     std::unique_ptr<FastFileView> fastView;
     bool FastView() const { return fastView && fastView->Active(); }
     HWND ViewWindow() const { return fastView ? fastView->Window() : hwnd; }
-    void OpenFastFile(const std::filesystem::path& source, const files::ReadOptions& options, std::optional<files::Encoding> forced = {});
+    void OpenFastFile(const std::filesystem::path& source, const files::ReadOptions& options,
+                      std::optional<files::Encoding> forced = {});
     HWND hwnd = nullptr;
     SciFnDirect directFunction = nullptr;
     sptr_t directPointer = 0;
@@ -84,16 +97,17 @@ struct EditorDocument {
             // Document-wide APIs are explicit on FastFileView/large::Document.
         }
         if (msg == SCI_GETCOLUMN && l == 0) l = -1;
-        if (directFunction && GetCurrentThreadId() == editorThread)
-            return directFunction(directPointer, msg, w, l);
+        if (directFunction && GetCurrentThreadId() == editorThread) return directFunction(directPointer, msg, w, l);
         return ::SendMessageW(hwnd, msg, w, l);
     }
     bool Modified() const { return encodingDirty || (FastView() ? fastView->Modified() : Send(SCI_GETMODIFY) != 0); }
     std::wstring Title() const;
     bool Create(HWND parent);
     void Load(const files::Text& text, int additionalDocumentOptions = 0);
-    void LoadFile(const std::filesystem::path& source, const files::ReadOptions& options = {}, std::optional<files::Encoding> forced = {});
-    void LoadStream(size_t reserve, int options, const std::function<files::Encoding(const files::ChunkConsumer&)>& produce);
+    void LoadFile(const std::filesystem::path& source, const files::ReadOptions& options = {},
+                  std::optional<files::Encoding> forced = {});
+    void LoadStream(size_t reserve, int options,
+                    const std::function<files::Encoding(const files::ChunkConsumer&)>& produce);
     bool LargeFile() const { return (Send(SCI_GETDOCUMENTOPTIONS) & SC_DOCUMENTOPTION_TEXT_LARGE) != 0; }
     void SaveStreaming(const std::filesystem::path& destination) const;
     std::string Range(size_t start, size_t length) const;
@@ -105,7 +119,8 @@ struct EditorDocument {
     std::string SearchReplacement();
     files::ReplacePattern SearchReplacePattern();
     void ValidateSearch(bool replacing = false);
-    std::vector<SearchMatch> MappedMatches(const large::Document::Snapshot& snapshot, const std::vector<large::SearchHit>& hits);
+    std::vector<SearchMatch> MappedMatches(const large::Document::Snapshot& snapshot,
+                                           const std::vector<large::SearchHit>& hits);
     bool ReplaceOne();
     size_t ReplaceAll(bool selectionOnly = false);
     std::vector<SearchMatch> CollectMatches(bool selectionOnly = false);
@@ -122,7 +137,7 @@ struct EditorDocument {
 };
 void HandleStyleNotification(EditorDocument& document, const SCNotification& notification);
 class EditorChild {
-public:
+  public:
     HWND owner = nullptr;
     HWND m_hWnd = nullptr, m_hWndClient = nullptr;
     EditorDocument* document = nullptr;
@@ -132,8 +147,11 @@ public:
     HICON GetIcon(bool large = true) const {
         return reinterpret_cast<HICON>(SendMessageW(m_hWnd, WM_GETICON, large ? ICON_BIG : ICON_SMALL, 0));
     }
-    ~EditorChild() { if (fileIcon) DestroyIcon(fileIcon); }
-private:
+    ~EditorChild() {
+        if (fileIcon) DestroyIcon(fileIcon);
+    }
+
+  private:
     static LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM w, LPARAM l);
     void Notify(const NMHDR& notification);
     HICON fileIcon = nullptr;
@@ -142,7 +160,7 @@ private:
 };
 // Document lookup follows the tab control order, including drag reordering.
 class EditorTabs {
-public:
+  public:
     HWND owner = nullptr, m_hWnd = nullptr;
     DocumentTabStrip* control = nullptr;
     std::vector<std::unique_ptr<EditorChild>> children;
@@ -156,7 +174,10 @@ public:
         auto found = childrenByWindow.find(window);
         return found == childrenByWindow.end() ? nullptr : found->second;
     }
-    void* GetPageData(int i) const { auto* child = Child(i); return child ? child->document : nullptr; }
+    void* GetPageData(int i) const {
+        auto* child = Child(i);
+        return child ? child->document : nullptr;
+    }
     int Position(const EditorDocument* document) const {
         if (!control || !document) return -1;
         for (HWND window = document->ViewWindow(); window && window != m_hWnd; window = ::GetParent(window)) {
@@ -186,7 +207,8 @@ public:
         }
     }
     bool AddPage(HWND editor, const wchar_t* title, int, void* data) {
-        auto child = std::make_unique<EditorChild>(); child->owner = owner;
+        auto child = std::make_unique<EditorChild>();
+        child->owner = owner;
         child->document = static_cast<EditorDocument*>(data);
         if (!child->Create(m_hWnd, title)) return false;
         child->UpdateFileIcon();
@@ -195,8 +217,10 @@ public:
             control->SyncSelection();
             return false;
         }
-        ::SetParent(editor, child->m_hWnd); child->m_hWndClient = editor;
-        ::ShowWindow(editor, SW_SHOW); child->UpdateLayout();
+        ::SetParent(editor, child->m_hWnd);
+        child->m_hWndClient = editor;
+        ::ShowWindow(editor, SW_SHOW);
+        child->UpdateLayout();
         childrenByWindow.emplace(child->m_hWnd, child.get());
         documentsById.emplace(child->document->searchIdentity, child->document);
         children.push_back(std::move(child));
@@ -207,7 +231,8 @@ public:
         return true;
     }
     void RemovePage(int i) {
-        auto* child = Child(i); if (!child) return;
+        auto* child = Child(i);
+        if (!child) return;
         childrenByWindow.erase(child->m_hWnd);
         documentsById.erase(child->document->searchIdentity);
         ::SendMessageW(m_hWnd, WM_MDIDESTROY, reinterpret_cast<WPARAM>(child->m_hWnd), 0);
@@ -215,4 +240,3 @@ public:
         std::erase_if(children, [child](const auto& p) { return p.get() == child; });
     }
 };
-

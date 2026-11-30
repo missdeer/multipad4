@@ -1,5 +1,8 @@
 #pragma once
-struct LexerBinding { const char* id; int engine, resource; };
+struct LexerBinding {
+    const char* id;
+    int engine, resource;
+};
 inline constexpr LexerBinding lexerBindings[] = {
     {"global", 1, 63200},
     {"text", 1, 63000},

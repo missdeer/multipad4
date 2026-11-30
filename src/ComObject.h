@@ -2,17 +2,19 @@
 #include <objbase.h>
 #include <oleauto.h>
 
-template<class Interface>
-class ComObject {
-public:
+template <class Interface> class ComObject {
+  public:
     ComObject() = default;
     ComObject(const ComObject&) = delete;
     ComObject& operator=(const ComObject&) = delete;
-    ~ComObject() { if (object) object->Release(); }
+    ~ComObject() {
+        if (object) object->Release();
+    }
     Interface* operator->() const { return object; }
     explicit operator bool() const { return object != nullptr; }
     Interface** Receive() { return &object; }
-private:
+
+  private:
     Interface* object = nullptr;
 };
 

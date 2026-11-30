@@ -41,38 +41,17 @@ constexpr UINT menuRequiresDoc[] = {
     IDM_EDIT_SELTOPREV,
 };
 constexpr UINT menuRequiresSelection[] = {
-    CMD_JUMP2SELEND,
-    CMD_JUMP2SELSTART,
-    IDM_EDIT_CHAR2HEX,
-    IDM_EDIT_COLUMNWRAP,
-    IDM_EDIT_CONVERTLOWERCASE,
-    IDM_EDIT_CONVERTSPACES,
-    IDM_EDIT_CONVERTSPACES2,
-    IDM_EDIT_CONVERTTABS,
-    IDM_EDIT_CONVERTTABS2,
-    IDM_EDIT_CONVERTUPPERCASE,
-    IDM_EDIT_COPYADD,
-    IDM_EDIT_COPYRTF,
-    IDM_EDIT_ESCAPECCHARS,
-    IDM_EDIT_HEX2CHAR,
-    IDM_EDIT_INVERTCASE,
-    IDM_EDIT_JOINLINES,
-    IDM_EDIT_JOINLINESEX,
-    IDM_EDIT_NUM2BIN,
-    IDM_EDIT_NUM2DEC,
-    IDM_EDIT_NUM2HEX,
-    IDM_EDIT_NUM2OCT,
-    IDM_EDIT_SENTENCECASE,
-    IDM_EDIT_SHOW_HEX,
-    IDM_EDIT_SPLITLINES,
-    IDM_EDIT_TITLECASE,
-    IDM_EDIT_UNESCAPECCHARS,
-    IDM_VIEW_SHOWEXCERPT,
+    CMD_JUMP2SELEND,           CMD_JUMP2SELSTART,         IDM_EDIT_CHAR2HEX,       IDM_EDIT_COLUMNWRAP,
+    IDM_EDIT_CONVERTLOWERCASE, IDM_EDIT_CONVERTSPACES,    IDM_EDIT_CONVERTSPACES2, IDM_EDIT_CONVERTTABS,
+    IDM_EDIT_CONVERTTABS2,     IDM_EDIT_CONVERTUPPERCASE, IDM_EDIT_COPYADD,        IDM_EDIT_COPYRTF,
+    IDM_EDIT_ESCAPECCHARS,     IDM_EDIT_HEX2CHAR,         IDM_EDIT_INVERTCASE,     IDM_EDIT_JOINLINES,
+    IDM_EDIT_JOINLINESEX,      IDM_EDIT_NUM2BIN,          IDM_EDIT_NUM2DEC,        IDM_EDIT_NUM2HEX,
+    IDM_EDIT_NUM2OCT,          IDM_EDIT_SENTENCECASE,     IDM_EDIT_SHOW_HEX,       IDM_EDIT_SPLITLINES,
+    IDM_EDIT_TITLECASE,        IDM_EDIT_UNESCAPECCHARS,   IDM_VIEW_SHOWEXCERPT,
 };
 } // namespace
-CommandState ConstrainUpstreamEditorState(const EditorDocument *document, UINT command, CommandState state) {
-    if (!state.supported || !state.enabled)
-        return state;
+CommandState ConstrainUpstreamEditorState(const EditorDocument* document, UINT command, CommandState state) {
+    if (!state.supported || !state.enabled) return state;
     for (UINT item : menuRequiresDoc)
         if (command == item && (!document || !document->Send(SCI_GETLENGTH))) {
             state.enabled = false;
@@ -90,8 +69,7 @@ CommandState ConstrainUpstreamEditorState(const EditorDocument *document, UINT c
         else {
             auto first = document->Send(SCI_LINEFROMPOSITION, document->Send(SCI_GETSELECTIONSTART));
             auto end = document->Send(SCI_GETSELECTIONEND), last = document->Send(SCI_LINEFROMPOSITION, end);
-            if (last > first && end <= document->Send(SCI_POSITIONFROMLINE, last))
-                --last;
+            if (last > first && end <= document->Send(SCI_POSITIONFROMLINE, last)) --last;
             state.enabled = last > first;
         }
     }

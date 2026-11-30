@@ -3,25 +3,23 @@
 #include "EditSelection.h"
 #include "resource.h"
 namespace {
-void Replace(EditorDocument &d, LRESULT start, LRESULT end, const std::string &input, const std::string &output) {
-    if (input == output)
-        return;
+void Replace(EditorDocument& d, LRESULT start, LRESULT end, const std::string& input, const std::string& output) {
+    if (input == output) return;
     d.Send(SCI_BEGINUNDOACTION);
     d.Send(SCI_SETTARGETRANGE, start, end);
     d.Send(SCI_REPLACETARGET, output.size(), reinterpret_cast<LPARAM>(output.data()));
     d.Send(SCI_ENDUNDOACTION);
 }
 } // namespace
-bool ExecuteWhitespaceEdit(EditorDocument &d, UINT id) {
+bool ExecuteWhitespaceEdit(EditorDocument& d, UINT id) {
     if (id != IDM_EDIT_TRIMLINES && id != IDM_EDIT_TRIMLEAD && id != IDM_EDIT_COMPRESSWS &&
         id != IDM_EDIT_CONVERTTABS && id != IDM_EDIT_CONVERTTABS2 && id != IDM_EDIT_CONVERTSPACES &&
         id != IDM_EDIT_CONVERTSPACES2)
         return false;
-    if (d.Send(SCI_GETREADONLY))
-        return true;
+    if (d.Send(SCI_GETREADONLY)) return true;
     if (id == IDM_EDIT_TRIMLINES || id == IDM_EDIT_TRIMLEAD) {
         struct Restore {
-            EditorDocument &d;
+            EditorDocument& d;
             SearchState saved;
             ~Restore() {
                 d.search = std::move(saved);
@@ -35,8 +33,7 @@ bool ExecuteWhitespaceEdit(EditorDocument &d, UINT id) {
         d.ReplaceAll(selection);
         return true;
     }
-    if (RejectRectangularEdit(d.hwnd))
-        return true;
+    if (RejectRectangularEdit(d.hwnd)) return true;
     const auto total = d.Send(SCI_GETLENGTH);
     auto start = d.Send(SCI_GETSELECTIONSTART), end = d.Send(SCI_GETSELECTIONEND);
     if (id == IDM_EDIT_COMPRESSWS) {
@@ -68,8 +65,7 @@ bool ExecuteWhitespaceEdit(EditorDocument &d, UINT id) {
         Replace(d, start, end, input, output);
         return true;
     }
-    if (start == end)
-        return true;
+    if (start == end) return true;
     start = d.Send(SCI_POSITIONFROMLINE, d.Send(SCI_LINEFROMPOSITION, start));
     auto input = d.Range(start, end - start);
     auto wide = files::FromUtf8(input);

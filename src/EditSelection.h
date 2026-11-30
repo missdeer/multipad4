@@ -4,8 +4,7 @@
 #include "Scintilla.h"
 #include "resource.h"
 inline bool RejectRectangularEdit(HWND editor) {
-    if (!SendMessageW(editor, SCI_SELECTIONISRECTANGLE, 0, 0))
-        return false;
+    if (!SendMessageW(editor, SCI_SELECTIONISRECTANGLE, 0, 0)) return false;
     wchar_t message[512]{};
     if (!LoadStringW(GetModuleHandleW(nullptr), IDS_SELRECT, message, _countof(message)))
         wcscpy_s(message, L"This command does not support rectangular selections.");

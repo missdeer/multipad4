@@ -4,7 +4,8 @@
 class DpiGuiFont {
     UniqueFont font;
     UINT dpi = 0;
-public:
+
+  public:
     bool Update(UINT value) {
         if (!value) value = USER_DEFAULT_SCREEN_DPI;
         if (font && dpi == value) return true;
@@ -12,7 +13,9 @@ public:
         if (!SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, value)) return false;
         UniqueFont replacement(CreateFontIndirectW(&metrics.lfMessageFont));
         if (!replacement) return false;
-        font.swap(replacement); dpi = value; return true;
+        font.swap(replacement);
+        dpi = value;
+        return true;
     }
     HFONT Get() const { return font.get(); }
     void Apply(HWND control) const {

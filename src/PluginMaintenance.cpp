@@ -17,22 +17,25 @@ namespace {
 namespace fs = std::filesystem;
 
 bool SameName(std::wstring_view a, std::wstring_view b) {
-    return CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
+    return CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(), static_cast<int>(b.size()), TRUE) ==
+           CSTR_EQUAL;
 }
 
 bool ValidFilename(std::wstring_view name) {
-    if (name.empty() || name.back() == L'.' || name.back() == L' ' ||
-        name.find_first_of(L"\\/:*?\"<>|") != name.npos) return false;
-    for (wchar_t ch : name) if (ch < 32) return false;
+    if (name.empty() || name.back() == L'.' || name.back() == L' ' || name.find_first_of(L"\\/:*?\"<>|") != name.npos)
+        return false;
+    for (wchar_t ch : name)
+        if (ch < 32) return false;
     auto stem = name.substr(0, name.find(L'.'));
-    while (!stem.empty() && stem.back() == L' ') stem.remove_suffix(1);
+    while (!stem.empty() && stem.back() == L' ')
+        stem.remove_suffix(1);
     for (auto device : {L"CON", L"PRN", L"AUX", L"NUL", L"CONIN$", L"CONOUT$"})
         if (SameName(stem, device)) return false;
     return !(stem.size() == 4 && (SameName(stem.substr(0, 3), L"COM") || SameName(stem.substr(0, 3), L"LPT")) &&
-        std::wstring_view(L"123456789\u00b9\u00b2\u00b3").find(stem.back()) != stem.npos);
+             std::wstring_view(L"123456789\u00b9\u00b2\u00b3").find(stem.back()) != stem.npos);
 }
 
-}
+} // namespace
 
 namespace packages {
 fs::path NewDirectory(const fs::path& parent, const wchar_t* prefix) {
@@ -52,7 +55,7 @@ bool DirectoryExists(const fs::path& path) {
         const auto error = GetLastError();
         if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return false;
         throw fs::filesystem_error("Cannot inspect package directory", path,
-            std::error_code(static_cast<int>(error), std::system_category()));
+                                   std::error_code(static_cast<int>(error), std::system_category()));
     }
     if ((attributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != FILE_ATTRIBUTE_DIRECTORY)
         throw std::runtime_error("Expected a regular directory: " + files::ToUtf8(path.wstring()));
@@ -102,9 +105,11 @@ fs::path ZipPath(std::string_view name, mz_uint16 flags) {
     const UINT codepage = utf8 ? CP_UTF8 : 437;
     const DWORD conversion = utf8 ? MB_ERR_INVALID_CHARS : 0;
     const int length = static_cast<int>(name.size());
+    // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): explicit byte length supports non-terminated ZIP names.
     int count = MultiByteToWideChar(codepage, conversion, name.data(), length, nullptr, 0);
     if (!count) throw std::runtime_error("Invalid ZIP filename encoding.");
     std::wstring wide(count, L'\0');
+    // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): explicit input and output lengths bound conversion.
     if (!MultiByteToWideChar(codepage, conversion, name.data(), length, wide.data(), count))
         throw std::runtime_error("Invalid ZIP filename encoding.");
     fs::path relative;
@@ -135,7 +140,8 @@ void ExtractZip(const fs::path& zip, const fs::path& target) {
         mz_zip_archive_file_stat entry{};
         if (!mz_zip_reader_file_stat(&archive, index, &entry)) throw std::runtime_error("Invalid ZIP entry.");
         if (((entry.m_external_attr >> 16) & 0170000) == 0120000 ||
-            (entry.m_external_attr & FILE_ATTRIBUTE_REPARSE_POINT)) throw std::runtime_error("Unsafe ZIP entry.");
+            (entry.m_external_attr & FILE_ATTRIBUTE_REPARSE_POINT))
+            throw std::runtime_error("Unsafe ZIP entry.");
         const auto length = mz_zip_reader_get_filename(&archive, index, nullptr, 0);
         if (length <= 1) throw std::runtime_error("Empty ZIP entry name.");
         std::string name(length, '\0');
@@ -148,10 +154,11 @@ void ExtractZip(const fs::path& zip, const fs::path& target) {
             continue;
         }
         fs::create_directories(destination.parent_path());
-        const HANDLE file = CreateFileW(destination.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        const HANDLE file =
+            CreateFileW(destination.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file == INVALID_HANDLE_VALUE)
             throw fs::filesystem_error("Cannot create ZIP entry", destination,
-                std::error_code(static_cast<int>(GetLastError()), std::system_category()));
+                                       std::error_code(static_cast<int>(GetLastError()), std::system_category()));
         std::unique_ptr<void, decltype(&CloseHandle)> close(file, CloseHandle);
         if (!mz_zip_reader_extract_to_callback(&archive, index, WriteZipEntry, file, 0))
             throw std::runtime_error(mz_zip_get_error_string(mz_zip_get_last_error(&archive)));
@@ -166,12 +173,12 @@ void VerifyDll(const fs::path& dll) {
     if (!file.read(reinterpret_cast<char*>(&dos), sizeof(dos)) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
         dos.e_lfanew < static_cast<LONG>(sizeof(dos)) || !file.seekg(dos.e_lfanew) ||
         !file.read(reinterpret_cast<char*>(&signature), sizeof(signature)) || signature != IMAGE_NT_SIGNATURE ||
-        !file.read(reinterpret_cast<char*>(&header), sizeof(header)) ||
-        header.Machine != IMAGE_FILE_MACHINE_AMD64 || !(header.Characteristics & IMAGE_FILE_DLL))
+        !file.read(reinterpret_cast<char*>(&header), sizeof(header)) || header.Machine != IMAGE_FILE_MACHINE_AMD64 ||
+        !(header.Characteristics & IMAGE_FILE_DLL))
         throw std::runtime_error("Package does not contain an x64 plugin DLL.");
 }
 
-}
+} // namespace
 
 fs::path StageZip(const std::wstring& url, const std::wstring& hash, const fs::path& directory, size_t maximumBytes) {
     const auto zip = directory / L"package.zip";
@@ -211,11 +218,12 @@ void CommitMoves(std::vector<FileMove>& moves, const fs::path& staging, bool& ke
             if (failure) keepStaging = true;
         }
         if (keepStaging)
-            throw std::runtime_error(std::string(error.what()) + "\nRollback incomplete. Backups: " + files::ToUtf8(staging.wstring()));
+            throw std::runtime_error(std::string(error.what()) +
+                                     "\nRollback incomplete. Backups: " + files::ToUtf8(staging.wstring()));
         throw;
     }
 }
-}
+} // namespace packages
 
 namespace {
 using namespace packages;
@@ -227,10 +235,11 @@ fs::path StagePackage(const PluginPackage& package, const fs::path& directory) {
     VerifyDll(extracted / dll);
     return extracted;
 }
-}
+} // namespace
 
 bool ValidPluginFolder(const std::wstring& name) {
-    return ValidFilename(name) && !SameName(name, L"Config") && !SameName(name, L"disabled") && !SameName(name, L"APIs");
+    return ValidFilename(name) && !SameName(name, L"Config") && !SameName(name, L"disabled") &&
+           !SameName(name, L"APIs");
 }
 
 std::filesystem::path CreatePluginTaskDirectory() {

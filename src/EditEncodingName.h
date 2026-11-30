@@ -1,7 +1,7 @@
 #pragma once
 #include "EditorDocument.h"
 // Preferred parse names from the pinned EditEncoding.cpp table.
-inline std::string InsertEncodingName(const EditorDocument &document) {
+inline std::string InsertEncodingName(const EditorDocument& document) {
     switch (document.encoding) {
     case files::Encoding::Utf8:
     case files::Encoding::Utf8Bom:

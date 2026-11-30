@@ -6,7 +6,7 @@
 #include <vector>
 #include <windows.h>
 class AppSettings {
-public:
+  public:
     std::filesystem::path path;
     bool persistent = true;
     bool portable = false;
@@ -18,10 +18,11 @@ public:
     void RecordRecentFile(const std::filesystem::path& file, int count);
     bool Save() const;
     bool SaveOption(UINT command) const;
-private:
+
+  private:
     bool EnsureProfile() const;
     mutable std::set<UINT> dirtyOptions;
-    mutable std::set<std::pair<std::wstring,std::wstring>> dirtyStrings, missingStrings;
+    mutable std::set<std::pair<std::wstring, std::wstring>> dirtyStrings, missingStrings;
     mutable std::vector<wchar_t> readBuffer;
     std::vector<std::wstring> recentSlots;
     bool recentValid = false;

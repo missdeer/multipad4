@@ -16,7 +16,8 @@ namespace {
 class StartupLock {
     HANDLE mutex = nullptr;
     bool owned = false;
-public:
+
+  public:
     bool Acquire() {
         mutex = CreateMutexW(nullptr, FALSE, L"Local\\MultiPad4.Startup");
         if (!mutex) return false;
@@ -25,13 +26,20 @@ public:
         return owned;
     }
     void Release() {
-        if (owned) { ReleaseMutex(mutex); owned = false; }
+        if (owned) {
+            ReleaseMutex(mutex);
+            owned = false;
+        }
     }
-    ~StartupLock() { Release(); if (mutex) CloseHandle(mutex); }
+    ~StartupLock() {
+        Release();
+        if (mutex) CloseHandle(mutex);
+    }
 };
 
 HWND FindReusableWindow(const AppSettings& settings) {
-    const auto portableDirectory = settings.portable ? settings.path.parent_path().parent_path() : std::filesystem::path{};
+    const auto portableDirectory =
+        settings.portable ? settings.path.parent_path().parent_path() : std::filesystem::path{};
     HWND window = nullptr;
     while ((window = FindWindowExW(nullptr, window, L"MultiPad4.MainFrame", nullptr))) {
         const bool portable = GetPropW(window, MainFrame::PortableWindowProperty) != nullptr;
@@ -56,7 +64,8 @@ void FinishPluginMaintenance(const PluginMaintenance& task) {
     const auto log = task.directory / L"result.log";
     try {
         StartupLock lock;
-        if (!lock.Acquire()) throw std::runtime_error("Could not synchronize plugin maintenance with MultiPad4 startup.");
+        if (!lock.Acquire())
+            throw std::runtime_error("Could not synchronize plugin maintenance with MultiPad4 startup.");
         ExecutePluginMaintenance(task);
     } catch (const std::exception& error) {
         failure = error.what();
@@ -69,7 +78,10 @@ void FinishPluginMaintenance(const PluginMaintenance& task) {
     LoadStringW(GetModuleHandleW(nullptr), IDS_PLUGINADM_TITLE, title, _countof(title));
     if (!failure.empty()) {
         auto message = std::wstring(L"Plugin operation failed.");
-        try { message += L"\n\n" + files::FromUtf8(failure); } catch (const std::exception&) {}
+        try {
+            message += L"\n\n" + files::FromUtf8(failure);
+        } catch (const std::exception&) {
+        }
         message += L"\n\nLog: " + log.wstring();
         MessageBoxW(nullptr, message.c_str(), title, MB_OK | MB_ICONERROR);
     }
@@ -78,7 +90,8 @@ void FinishPluginMaintenance(const PluginMaintenance& task) {
     const auto session = task.directory / L"session.ini";
     const auto args = L"/n /session \"" + session.wstring() + L"\"";
     const auto hr = OleInitialize(nullptr);
-    const bool started = length && length < _countof(exe) &&
+    const bool started =
+        length && length < _countof(exe) &&
         reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", exe, args.c_str(), nullptr, SW_SHOWNORMAL)) > 32;
     if (SUCCEEDED(hr)) OleUninitialize();
     if (!started) {
@@ -86,8 +99,8 @@ void FinishPluginMaintenance(const PluginMaintenance& task) {
         MessageBoxW(nullptr, message.c_str(), title, MB_OK | MB_ICONERROR);
     }
 }
-}
-int RunApplication(HINSTANCE instance,int show,const ApplicationStartup& startup) {
+} // namespace
+int RunApplication(HINSTANCE instance, int show, const ApplicationStartup& startup) {
     int count = 0;
     std::unique_ptr<wchar_t*, decltype(&LocalFree)> arguments(CommandLineToArgvW(GetCommandLineW(), &count), LocalFree);
     auto args = arguments.get();
@@ -103,8 +116,12 @@ int RunApplication(HINSTANCE instance,int show,const ApplicationStartup& startup
     INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_WIN95_CLASSES | ICC_BAR_CLASSES};
     InitCommonControlsEx(&controls);
     SetCurrentProcessExplicitAppUserModelID(L"MultiPad4.Editor");
-    extern UINT g_uSystemDPI; g_uSystemDPI = GetDpiForSystem();
-    if (!Scintilla_RegisterClasses(instance)) { OleUninitialize(); return 2; }
+    extern UINT g_uSystemDPI;
+    g_uSystemDPI = GetDpiForSystem();
+    if (!Scintilla_RegisterClasses(instance)) {
+        OleUninitialize();
+        return 2;
+    }
 
     int result = 0;
     std::optional<PluginMaintenance> pendingPluginMaintenance;
@@ -114,18 +131,21 @@ int RunApplication(HINSTANCE instance,int show,const ApplicationStartup& startup
         MainFrame frame;
         StartupLock startupLock;
         bool startupReady = startup.isolated || startupLock.Acquire();
-        frame.plugins.enabled=startup.pluginsEnabled;
-        frame.plugins.onlyModule=startup.onlyPlugin;
-        frame.plugins.bundledModules=startup.bundledModules;
+        frame.plugins.enabled = startup.pluginsEnabled;
+        frame.plugins.onlyModule = startup.onlyPlugin;
+        frame.plugins.bundledModules = startup.bundledModules;
         frame.settings.Initialize(startup.isolated);
-        SetThreadUILanguage(startup.isolated ? MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US) : LanguageForCommand(frame.settings.Get(IDM_LANG_USER_DEFAULT, IDM_LANG_USER_DEFAULT)));
+        SetThreadUILanguage(startup.isolated
+                                ? MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US)
+                                : LanguageForCommand(frame.settings.Get(IDM_LANG_USER_DEFAULT, IDM_LANG_USER_DEFAULT)));
         SetConfigurationUserDirectory(frame.settings.path.parent_path());
         if (frame.settings.persistent) LoadStylePreferences(frame.settings.path.c_str());
         if (frame.settings.persistent) LoadEditPreferences(frame.settings.path);
         ParsedCommandLine options;
         bool reused = !startupReady;
         if (!startupReady) {
-            MessageBoxW(nullptr, L"Cannot synchronize with another MultiPad4 startup. Please try again.", L"MultiPad4", MB_ICONERROR);
+            MessageBoxW(nullptr, L"Cannot synchronize with another MultiPad4 startup. Please try again.", L"MultiPad4",
+                        MB_ICONERROR);
             result = 6;
         }
         if (startupReady && !startup.isolated) {
@@ -133,33 +153,51 @@ int RunApplication(HINSTANCE instance,int show,const ApplicationStartup& startup
                 options = ParseCommandLine(GetCommandLineW());
                 if (!options.appId.empty()) SetCurrentProcessExplicitAppUserModelID(options.appId.c_str());
                 if (RelaunchElevatedIfRequested(options)) reused = true;
-                bool singleInstance = options.singleFileInstance || frame.settings.Get(IDM_VIEW_SINGLEFILEINSTANCE, 1) != 0;
-                bool reuse = options.reuseWindow >= 0 ? options.reuseWindow != 0 : singleInstance || frame.settings.Get(IDM_VIEW_REUSEWINDOW) != 0;
+                bool singleInstance =
+                    options.singleFileInstance || frame.settings.Get(IDM_VIEW_SINGLEFILEINSTANCE, 1) != 0;
+                bool reuse = options.reuseWindow >= 0 ? options.reuseWindow != 0
+                                                      : singleInstance || frame.settings.Get(IDM_VIEW_REUSEWINDOW) != 0;
                 if (!reused && reuse && !updateRestart) {
                     if (HWND existing = FindReusableWindow(frame.settings)) {
                         auto text = std::filesystem::current_path().wstring() + L"\n" + GetCommandLineW();
-                        COPYDATASTRUCT data{0x4D503434, static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t)), text.data()};
-                        DWORD_PTR accepted = 0; AllowSetForegroundWindow(ASFW_ANY);
-                        reused = SendMessageTimeoutW(existing, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG, 5000, &accepted) && accepted;
+                        COPYDATASTRUCT data{0x4D503434, static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t)),
+                                            text.data()};
+                        DWORD_PTR accepted = 0;
+                        AllowSetForegroundWindow(ASFW_ANY);
+                        reused = SendMessageTimeoutW(existing, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data),
+                                                     SMTO_ABORTIFHUNG, 5000, &accepted) &&
+                                 accepted;
                         if (!reused && singleInstance) {
-                            MessageBoxW(nullptr, L"The existing MultiPad4 window could not accept the command. Please try again when it is available.", L"MultiPad4", MB_ICONERROR);
-                            reused = true; result = 6;
+                            MessageBoxW(nullptr,
+                                        L"The existing MultiPad4 window could not accept the command. Please try again "
+                                        L"when it is available.",
+                                        L"MultiPad4", MB_ICONERROR);
+                            reused = true;
+                            result = 6;
                         }
                     }
                 }
             } catch (const std::exception& error) {
-                auto text = files::FromUtf8(error.what()); MessageBoxW(nullptr, text.c_str(), L"Command Line", MB_ICONERROR); reused = true; result = 5;
+                auto text = files::FromUtf8(error.what());
+                MessageBoxW(nullptr, text.c_str(), L"Command Line", MB_ICONERROR);
+                reused = true;
+                result = 5;
             }
         }
-        frame.appUpdater.enabled = MULTIPAD4_UPDATE_ASSET[0] && frame.settings.persistent && !options.print && !options.help;
+        frame.appUpdater.enabled =
+            MULTIPAD4_UPDATE_ASSET[0] && frame.settings.persistent && !options.print && !options.help;
         if (updateRestart) frame.appUpdater.nextCheck = std::chrono::steady_clock::now() + std::chrono::hours(24);
         RECT rect{80, 60, 1280, 860};
-        if (reused) {}
-        else if (!frame.Create(rect, instance)) result = 3;
-        else if(startup.run)result=startup.run(frame);
+        if (reused) {
+        } else if (!frame.Create(rect, instance))
+            result = 3;
+        else if (startup.run)
+            result = startup.run(frame);
         else {
-            frame.ShowWindow(frame.runtime.restoredShowCmd == SW_SHOWMAXIMIZED ? SW_SHOWMAXIMIZED : show); frame.UpdateWindow();
-            frame.exitSessionEligible = !options.print && !options.help && options.sessionFile.empty() && options.reuseWindow != 0;
+            frame.ShowWindow(frame.runtime.restoredShowCmd == SW_SHOWMAXIMIZED ? SW_SHOWMAXIMIZED : show);
+            frame.UpdateWindow();
+            frame.exitSessionEligible =
+                !options.print && !options.help && options.sessionFile.empty() && options.reuseWindow != 0;
             bool restoredUpdate = false;
             try {
                 if (updateRestart) {
@@ -170,9 +208,16 @@ int RunApplication(HINSTANCE instance,int show,const ApplicationStartup& startup
                         std::filesystem::remove(snapshot, ignored);
                     }
                     restoredUpdate = true;
-                } else RestoreExitSession(frame);
-            } catch (const std::exception& error) { frame.Error(error); }
-            try { ApplyCommandLine(frame, options); } catch (const std::exception& error) { frame.Error(error); }
+                } else
+                    RestoreExitSession(frame);
+            } catch (const std::exception& error) {
+                frame.Error(error);
+            }
+            try {
+                ApplyCommandLine(frame, options);
+            } catch (const std::exception& error) {
+                frame.Error(error);
+            }
             if (frame.documents.empty()) frame.NewDocument();
             frame.plugins.Ready();
             startupLock.Release();
@@ -195,7 +240,7 @@ int RunApplication(HINSTANCE instance,int show,const ApplicationStartup& startup
         }
     }
     Scintilla_ReleaseResources();
-    if(startup.beforeOleShutdown)result=startup.beforeOleShutdown(result);
+    if (startup.beforeOleShutdown) result = startup.beforeOleShutdown(result);
     OleUninitialize();
     if (pendingPluginMaintenance) FinishPluginMaintenance(*pendingPluginMaintenance);
     if (pendingUpdate) LaunchAppUpdateWorker(*pendingUpdate, updateSettingsPath);

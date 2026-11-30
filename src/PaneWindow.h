@@ -3,9 +3,8 @@
 #include "WinWindow.h"
 #include "DpiFont.h"
 
-template<class Derived>
-class PaneWindow : public WinWindow {
-public:
+template <class Derived> class PaneWindow : public WinWindow {
+  public:
     HWND Create(HWND owner, RECT rect, const wchar_t* title, HINSTANCE instance = GetModuleHandleW(nullptr)) {
         const auto name = Derived::WindowClass;
         WNDCLASSW type{};
@@ -17,8 +16,9 @@ public:
         type.lpszClassName = name;
         if (!RegisterClassW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return nullptr;
         return CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT, name, title,
-            WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN,
-            rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, owner, nullptr, instance, this);
+                               WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN, rect.left,
+                               rect.top, rect.right - rect.left, rect.bottom - rect.top, owner, nullptr, instance,
+                               this);
     }
 
     bool IsDocking() const { return Placement().side != PaneSide::Floating; }
@@ -27,13 +27,14 @@ public:
     void Hide() { SetVisible(false); }
     void Show() { SetVisible(true); }
 
-private:
+  private:
     PaneInteraction interaction;
     DpiGuiFont guiFont;
     void UpdateGuiFont(UINT dpi) {
         if (!guiFont.Update(dpi)) return;
         for (HWND child = ::GetWindow(m_hWnd, GW_CHILD); child; child = ::GetWindow(child, GW_HWNDNEXT)) {
-            wchar_t type[32]{}; ::GetClassNameW(child, type, 32);
+            wchar_t type[32]{};
+            ::GetClassNameW(child, type, 32);
             if (_wcsicmp(type, L"Scintilla") != 0) guiFont.Apply(child);
         }
         ::RedrawWindow(m_hWnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN);

@@ -8,9 +8,15 @@
 namespace {
 constexpr DWORD childStyle = WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
 constexpr DWORD floatStyle = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN;
-int Scale(HWND window, int value) { return MulDiv(value, GetDpiForWindow(window), 96); }
-int Width(const RECT& rect) { return rect.right - rect.left; }
-int Height(const RECT& rect) { return rect.bottom - rect.top; }
+int Scale(HWND window, int value) {
+    return MulDiv(value, GetDpiForWindow(window), 96);
+}
+int Width(const RECT& rect) {
+    return rect.right - rect.left;
+}
+int Height(const RECT& rect) {
+    return rect.bottom - rect.top;
+}
 RECT ScreenRect(HWND window) {
     RECT rect{};
     GetWindowRect(window, &rect);
@@ -33,18 +39,26 @@ RECT CloseButtonRect(HWND pane, RECT caption) {
     return caption;
 }
 
-int Thickness(const DockPlacement& placement) { return IsHorizontal(placement.side) ? placement.height : placement.width; }
+int Thickness(const DockPlacement& placement) {
+    return IsHorizontal(placement.side) ? placement.height : placement.width;
+}
 DockPlacement* GetPlacement(HWND pane) {
     DWORD process = 0;
     GetWindowThreadProcessId(pane, &process);
-    return process == GetCurrentProcessId() ? static_cast<DockPlacement*>(GetPropW(pane, dockPlacementProperty)) : nullptr;
+    return process == GetCurrentProcessId() ? static_cast<DockPlacement*>(GetPropW(pane, dockPlacementProperty))
+                                            : nullptr;
 }
-}
+} // namespace
 
-bool IsHorizontal(PaneSide side) { return side == PaneSide::Top || side == PaneSide::Bottom; }
+bool IsHorizontal(PaneSide side) {
+    return side == PaneSide::Top || side == PaneSide::Bottom;
+}
 
 void LayoutDockPanes(HWND frame, RECT& area) {
-    struct Pane { HWND window; const DockPlacement* placement; };
+    struct Pane {
+        HWND window;
+        const DockPlacement* placement;
+    };
     std::array<std::vector<Pane>, 4> sides;
     for (HWND window = GetWindow(frame, GW_CHILD); window; window = GetWindow(window, GW_HWNDNEXT)) {
         auto* placement = GetPlacement(window);
@@ -66,9 +80,11 @@ void LayoutDockPanes(HWND frame, RECT& area) {
         const bool trailing = side == PaneSide::Right || side == PaneSide::Bottom;
         for (auto first = panes.begin(); first != panes.end();) {
             const auto bar = first->placement->bar;
-            const auto end = std::find_if(first, panes.end(), [bar](const Pane& pane) { return pane.placement->bar != bar; });
+            const auto end =
+                std::find_if(first, panes.end(), [bar](const Pane& pane) { return pane.placement->bar != bar; });
             int thickness = minimumPane;
-            for (auto entry = first; entry != end; ++entry) thickness = std::max(thickness, Thickness(*entry->placement));
+            for (auto entry = first; entry != end; ++entry)
+                thickness = std::max(thickness, Thickness(*entry->placement));
             const auto available = horizontal ? Height(area) : Width(area);
             thickness = std::min(thickness, std::max(0, available - minimumEditor));
             RECT strip = area;
@@ -76,8 +92,10 @@ void LayoutDockPanes(HWND frame, RECT& area) {
             LONG& stripEnd = horizontal ? strip.bottom : strip.right;
             LONG& areaNear = horizontal ? area.top : area.left;
             LONG& areaFar = horizontal ? area.bottom : area.right;
-            if (trailing) areaFar = stripStart = stripEnd - thickness;
-            else areaNear = stripEnd = stripStart + thickness;
+            if (trailing)
+                areaFar = stripStart = stripEnd - thickness;
+            else
+                areaNear = stripEnd = stripStart + thickness;
 
             LONG& start = horizontal ? strip.left : strip.top;
             LONG& finish = horizontal ? strip.right : strip.bottom;
@@ -86,16 +104,17 @@ void LayoutDockPanes(HWND frame, RECT& area) {
             const LONG minimumSegment = std::min<LONG>(minimumPane, length / static_cast<LONG>(end - first));
             for (auto entry = first; entry != end; ++entry) {
                 const auto next = entry + 1;
-                if (next == end) finish = fullFinish;
+                if (next == end)
+                    finish = fullFinish;
                 else {
                     const float position = next->placement->position;
                     const LONG desired = position > 0 ? fullStart + static_cast<LONG>(length * position)
-                        : start + (fullFinish - start) / static_cast<LONG>(end - entry);
+                                                      : start + (fullFinish - start) / static_cast<LONG>(end - entry);
                     finish = std::clamp(desired, start + minimumSegment,
-                        fullFinish - minimumSegment * static_cast<LONG>(end - next));
+                                        fullFinish - minimumSegment * static_cast<LONG>(end - next));
                 }
                 SetWindowPos(entry->window, nullptr, strip.left, strip.top, Width(strip), Height(strip),
-                    SWP_NOZORDER | SWP_NOACTIVATE);
+                             SWP_NOZORDER | SWP_NOACTIVATE);
                 start = finish;
             }
             first = end;
@@ -145,11 +164,12 @@ bool PaneInteraction::Apply(const DockPlacement& requested) {
         }
     }
     if (docked) {
-        SetWindowPos(pane, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        SetWindowPos(pane, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     } else {
         const auto& rect = placement.floating;
         SetWindowPos(pane, nullptr, rect.left, rect.top, Width(rect), Height(rect),
-            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
     SendMessageW(frame, WM_DOCK_LAYOUT, 0, 0);
     if (requested.visible) ShowWindow(pane, SW_SHOWNOACTIVATE);
@@ -182,7 +202,7 @@ void PaneInteraction::MoveDrag(POINT screen) {
         const auto side = placement.side;
         const bool horizontal = IsHorizontal(side);
         const int desired = horizontal ? Height(initialRect) + (side == PaneSide::Top ? dy : -dy)
-            : Width(initialRect) + (side == PaneSide::Left ? dx : -dx);
+                                       : Width(initialRect) + (side == PaneSide::Left ? dx : -dx);
         for (const auto& member : resizedBar) {
             if (auto* target = GetPlacement(member.window)) {
                 int& thickness = horizontal ? target->height : target->width;
@@ -209,7 +229,7 @@ void PaneInteraction::MoveDrag(POINT screen) {
         return;
     }
     SetWindowPos(pane, nullptr, initialRect.left + dx, initialRect.top + dy, 0, 0,
-        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 void PaneInteraction::EndDrag(bool cancel) {
@@ -223,8 +243,8 @@ void PaneInteraction::EndDrag(bool cancel) {
             }
         }
         Apply(beforeDrag);
-    }
-    else if (!resizing && placement.side == PaneSide::Floating) DockAt(last);
+    } else if (!resizing && placement.side == PaneSide::Floating)
+        DockAt(last);
 }
 
 void PaneInteraction::DockAt(POINT screen) {
@@ -244,7 +264,7 @@ void PaneInteraction::DockAt(POINT screen) {
         const bool trailing = next.side == PaneSide::Right || next.side == PaneSide::Bottom;
         const int perpendicular = horizontal ? screen.y : screen.x;
         const int distance = trailing ? perpendicular - (horizontal ? rect.top : rect.left)
-            : (horizontal ? rect.bottom : rect.right) - perpendicular;
+                                      : (horizontal ? rect.bottom : rect.right) - perpendicular;
         if (distance < Scale(frame, 5)) {
             ++next.bar;
             for (HWND peer = GetWindow(frame, GW_CHILD); peer; peer = GetWindow(peer, GW_HWNDNEXT)) {
@@ -253,8 +273,8 @@ void PaneInteraction::DockAt(POINT screen) {
             }
         } else {
             for (HWND peer = GetWindow(frame, GW_CHILD); peer; peer = GetWindow(peer, GW_HWNDNEXT)) {
-                if (const auto* other = GetPlacement(peer); other && other->visible &&
-                    other->side == next.side && other->bar == next.bar) {
+                if (const auto* other = GetPlacement(peer);
+                    other && other->visible && other->side == next.side && other->bar == next.bar) {
                     const auto bounds = ScreenRect(peer);
                     UnionRect(&rect, &rect, &bounds);
                 }
@@ -262,8 +282,10 @@ void PaneInteraction::DockAt(POINT screen) {
             const int offset = horizontal ? screen.x - rect.left : screen.y - rect.top;
             const int length = horizontal ? Width(rect) : Height(rect);
             if (length > 0) next.position = static_cast<float>(offset) / static_cast<float>(length);
-            if (horizontal) next.height = target->height;
-            else next.width = target->width;
+            if (horizontal)
+                next.height = target->height;
+            else
+                next.width = target->width;
         }
         break;
     }
@@ -306,11 +328,20 @@ void PaneInteraction::PaintCaption(HDC dc) {
     const int edge = Scale(pane, 5);
     RECT splitter{0, 0, Width(screen), Height(screen)};
     switch (placement.side) {
-    case PaneSide::Left: splitter.left = splitter.right - edge; break;
-    case PaneSide::Top: splitter.top = splitter.bottom - edge; break;
-    case PaneSide::Right: splitter.right = edge; break;
-    case PaneSide::Bottom: splitter.bottom = edge; break;
-    default: break;
+    case PaneSide::Left:
+        splitter.left = splitter.right - edge;
+        break;
+    case PaneSide::Top:
+        splitter.top = splitter.bottom - edge;
+        break;
+    case PaneSide::Right:
+        splitter.right = edge;
+        break;
+    case PaneSide::Bottom:
+        splitter.bottom = edge;
+        break;
+    default:
+        break;
     }
     FillRect(dc, &splitter, GetSysColorBrush(COLOR_3DFACE));
     RestoreDC(dc, saved);
@@ -344,9 +375,12 @@ bool PaneInteraction::Dispatch(UINT message, WPARAM w, LPARAM l, LRESULT& result
             if ((placement.side == PaneSide::Left && point.x >= rect.right - edge) ||
                 (placement.side == PaneSide::Right && point.x < rect.left + edge) ||
                 (placement.side == PaneSide::Top && point.y >= rect.bottom - edge) ||
-                (placement.side == PaneSide::Bottom && point.y < rect.top + edge)) result = Splitter;
-            else if (PtInRect(&caption, point)) result = PtInRect(&close, point) ? Close : HTCAPTION;
-            else result = HTCLIENT;
+                (placement.side == PaneSide::Bottom && point.y < rect.top + edge))
+                result = Splitter;
+            else if (PtInRect(&caption, point))
+                result = PtInRect(&close, point) ? Close : HTCAPTION;
+            else
+                result = HTCLIENT;
             return true;
         }
         break;
@@ -390,8 +424,14 @@ bool PaneInteraction::Dispatch(UINT message, WPARAM w, LPARAM l, LRESULT& result
         }
         break;
     case WM_NCLBUTTONDOWN:
-        if (w == Close) { PostMessageW(pane, WM_CLOSE, 0, 0); return true; }
-        if (w == HTCAPTION || w == Splitter) { StartDrag(point, w == Splitter); return true; }
+        if (w == Close) {
+            PostMessageW(pane, WM_CLOSE, 0, 0);
+            return true;
+        }
+        if (w == HTCAPTION || w == Splitter) {
+            StartDrag(point, w == Splitter);
+            return true;
+        }
         break;
     case WM_NCLBUTTONDBLCLK:
         if (docked && w == HTCAPTION) {
@@ -403,17 +443,30 @@ bool PaneInteraction::Dispatch(UINT message, WPARAM w, LPARAM l, LRESULT& result
         }
         break;
     case WM_MOUSEMOVE:
-        if (moving) { ClientToScreen(pane, &point); MoveDrag(point); return true; }
+        if (moving) {
+            ClientToScreen(pane, &point);
+            MoveDrag(point);
+            return true;
+        }
         break;
     case WM_LBUTTONUP:
-        if (moving) { EndDrag(false); return true; }
+        if (moving) {
+            EndDrag(false);
+            return true;
+        }
         break;
     case WM_KEYDOWN:
-        if (moving && w == VK_ESCAPE) { EndDrag(true); return true; }
+        if (moving && w == VK_ESCAPE) {
+            EndDrag(true);
+            return true;
+        }
         break;
     case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
-        if (moving) { EndDrag(true); return true; }
+        if (moving) {
+            EndDrag(true);
+            return true;
+        }
         break;
     case WM_NCDESTROY:
         RemovePropW(pane, dockPlacementProperty);

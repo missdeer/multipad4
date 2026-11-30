@@ -9,8 +9,11 @@ constexpr UINT WM_FILE_CHANGE = WM_APP + 0x105;
 
 // Subscriptions share one outstanding directory read, independent of UI dispatch.
 class DirectoryWatch {
-public:
-    struct Change { UINT_PTR identity, token; DWORD error; };
+  public:
+    struct Change {
+        UINT_PTR identity, token;
+        DWORD error;
+    };
     DirectoryWatch(HWND owner, UINT_PTR document, const std::filesystem::path& path);
     ~DirectoryWatch();
     DirectoryWatch(const DirectoryWatch&) = delete;
@@ -23,7 +26,8 @@ public:
     const std::filesystem::path path;
     const UINT_PTR token;
     std::atomic<DWORD> error{ERROR_SUCCESS};
-private:
+
+  private:
     struct State;
     std::shared_ptr<State> state;
 };

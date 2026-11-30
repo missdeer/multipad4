@@ -10,15 +10,20 @@ struct SearchOptions {
 };
 struct SearchHit {
     Position start = 0, end = 0;
-    struct Capture { Position start = 0, end = 0; bool matched = false; };
+    struct Capture {
+        Position start = 0, end = 0;
+        bool matched = false;
+    };
     std::vector<Capture> captures;
     Position line = 0, lineStart = 0; // Optional precomputed coordinates for disk search pages.
 };
 // Fixed-size offsets are spooled to a temporary file; Find All/marking need
 // memory for one displayed page rather than one object per match.
 class HitArchive {
-    struct Impl; std::unique_ptr<Impl> impl;
-public:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+
+  public:
     explicit HitArchive(bool retainOffsets = true);
     ~HitArchive();
     void Append(const SearchHit& hit);
@@ -32,8 +37,10 @@ public:
 class Search {
     struct Impl;
     std::unique_ptr<Impl> impl;
-public:
-    Search(Document::Snapshot snapshot, files::Encoding encoding, SearchOptions options, const std::atomic<bool>* cancel = nullptr, bool independentReads = false);
+
+  public:
+    Search(Document::Snapshot snapshot, files::Encoding encoding, SearchOptions options,
+           const std::atomic<bool>* cancel = nullptr, bool independentReads = false);
     ~Search();
     void SetCancellation(const std::atomic<bool>* cancel);
     void Rebase(Document::Snapshot snapshot);
@@ -45,4 +52,4 @@ public:
     std::string Substitute(const SearchHit& hit, std::string_view utf8Replacement, bool expandCaptures) const;
     Position Size() const;
 };
-}
+} // namespace large

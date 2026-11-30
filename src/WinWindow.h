@@ -6,8 +6,7 @@
 #include <memory>
 #include <algorithm>
 
-template<class Handle, auto Close>
-struct WinDeleter {
+template <class Handle, auto Close> struct WinDeleter {
     using pointer = Handle;
     void operator()(Handle handle) const { Close(handle); }
 };
@@ -16,7 +15,7 @@ using UniqueFont = std::unique_ptr<std::remove_pointer_t<HFONT>, WinDeleter<HFON
 using UniqueHandle = std::unique_ptr<void, WinDeleter<HANDLE, CloseHandle>>;
 
 class WinWindow {
-public:
+  public:
     HWND m_hWnd = nullptr;
     operator HWND() const { return m_hWnd; }
     BOOL IsWindow() const { return ::IsWindow(m_hWnd); }
@@ -48,9 +47,13 @@ public:
     HWND GetWindow(UINT relation) const { return ::GetWindow(m_hWnd, relation); }
     DWORD GetStyle() const { return static_cast<DWORD>(GetWindowLongPtrW(m_hWnd, GWL_STYLE)); }
     DWORD GetExStyle() const { return static_cast<DWORD>(GetWindowLongPtrW(m_hWnd, GWL_EXSTYLE)); }
-    LRESULT SendMessage(UINT message, WPARAM w = 0, LPARAM l = 0) const { return ::SendMessageW(m_hWnd, message, w, l); }
+    LRESULT SendMessage(UINT message, WPARAM w = 0, LPARAM l = 0) const {
+        return ::SendMessageW(m_hWnd, message, w, l);
+    }
     BOOL PostMessage(UINT message, WPARAM w = 0, LPARAM l = 0) const { return ::PostMessageW(m_hWnd, message, w, l); }
-    int MessageBox(const wchar_t* text, const wchar_t* title, UINT flags) const { return ::MessageBoxW(m_hWnd, text, title, flags); }
+    int MessageBox(const wchar_t* text, const wchar_t* title, UINT flags) const {
+        return ::MessageBoxW(m_hWnd, text, title, flags);
+    }
     UINT_PTR SetTimer(UINT_PTR id, UINT interval) const { return ::SetTimer(m_hWnd, id, interval, nullptr); }
     BOOL KillTimer(UINT_PTR id) const { return ::KillTimer(m_hWnd, id); }
     void DragAcceptFiles(BOOL accept) const { ::DragAcceptFiles(m_hWnd, accept); }
@@ -64,8 +67,10 @@ inline void CenterWindow(HWND window, HWND owner) {
     if (!owner || IsIconic(owner) || !GetWindowRect(owner, &relative)) relative = monitor.rcWork;
     const LONG width = dialog.right - dialog.left, height = dialog.bottom - dialog.top;
     const auto& work = monitor.rcWork;
-    const LONG x = std::clamp(relative.left + (relative.right - relative.left - width) / 2, work.left, std::max(work.left, work.right - width));
-    const LONG y = std::clamp(relative.top + (relative.bottom - relative.top - height) / 2, work.top, std::max(work.top, work.bottom - height));
+    const LONG x = std::clamp(relative.left + (relative.right - relative.left - width) / 2, work.left,
+                              std::max(work.left, work.right - width));
+    const LONG y = std::clamp(relative.top + (relative.bottom - relative.top - height) / 2, work.top,
+                              std::max(work.top, work.bottom - height));
     SetWindowPos(window, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 

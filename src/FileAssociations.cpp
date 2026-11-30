@@ -51,13 +51,13 @@ std::wstring DefaultIconKey(const std::wstring& extension) {
 bool ValidExtension(const std::wstring& extension) {
     constexpr std::wstring_view alphanumeric = L"abcdefghijklmnopqrstuvwxyz0123456789";
     return extension.size() > 1 && extension.size() <= 80 && extension.front() == L'.' &&
-        alphanumeric.find(extension[1]) != std::wstring_view::npos &&
-        extension.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz0123456789_-", 1) == std::wstring::npos;
+           alphanumeric.find(extension[1]) != std::wstring_view::npos &&
+           extension.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz0123456789_-", 1) == std::wstring::npos;
 }
 
 LSTATUS SetString(HKEY root, const std::wstring& key, const wchar_t* name, const std::wstring& value) {
     return RegSetKeyValueW(root, key.c_str(), name, REG_SZ, value.c_str(),
-        static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+                           static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
 }
 
 LSTATUS DeleteValue(HKEY root, const std::wstring& key, const wchar_t* name) {
@@ -68,23 +68,25 @@ LSTATUS DeleteValue(HKEY root, const std::wstring& key, const wchar_t* name) {
 bool Registered(const std::wstring& extension) {
     wchar_t value[128]{};
     DWORD bytes = sizeof(value);
-    return RegGetValueW(HKEY_CURRENT_USER, FileTypes, extension.c_str(), RRF_RT_REG_SZ, nullptr, value, &bytes) == ERROR_SUCCESS &&
-        value == ProgId(extension);
+    return RegGetValueW(HKEY_CURRENT_USER, FileTypes, extension.c_str(), RRF_RT_REG_SZ, nullptr, value, &bytes) ==
+               ERROR_SUCCESS &&
+           value == ProgId(extension);
 }
 
 bool IsDefault(const std::wstring& extension) {
     wchar_t value[128]{};
     DWORD length = _countof(value);
     return AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_PROGID, extension.c_str(), nullptr, value, &length) == S_OK &&
-        _wcsicmp(value, ProgId(extension).c_str()) == 0;
+           _wcsicmp(value, ProgId(extension).c_str()) == 0;
 }
 
 bool NeedsIconUpdate(const std::filesystem::path& executable, const std::wstring& extension) {
     const auto expected = DefaultIconValue(executable, extension);
     std::wstring value(expected.size() + 1, L'\0');
     DWORD bytes = static_cast<DWORD>(value.size() * sizeof(wchar_t));
-    return RegGetValueW(HKEY_CURRENT_USER, DefaultIconKey(extension).c_str(), nullptr, RRF_RT_REG_SZ,
-        nullptr, value.data(), &bytes) != ERROR_SUCCESS || expected != value.c_str();
+    return RegGetValueW(HKEY_CURRENT_USER, DefaultIconKey(extension).c_str(), nullptr, RRF_RT_REG_SZ, nullptr,
+                        value.data(), &bytes) != ERROR_SUCCESS ||
+           expected != value.c_str();
 }
 
 const wchar_t* Text(const wchar_t* english, const wchar_t* chinese) {
@@ -92,7 +94,8 @@ const wchar_t* Text(const wchar_t* english, const wchar_t* chinese) {
 }
 
 void Lower(std::wstring& text) {
-    for (auto& character : text) character = static_cast<wchar_t>(towlower(character));
+    for (auto& character : text)
+        character = static_cast<wchar_t>(towlower(character));
 }
 
 struct FileType {
@@ -118,7 +121,8 @@ std::vector<FileType> CatalogFileTypes() {
             }
         };
         add(language.extensions);
-        for (const auto& variant : language.variants) add(variant.extensions);
+        for (const auto& variant : language.variants)
+            add(variant.extensions);
     }
     std::vector<FileType> rows;
     rows.reserve(types.size());
@@ -142,11 +146,13 @@ struct Dialog {
 };
 
 void UpdateStatus(HWND window, const Dialog& dialog) {
-    const auto selected = std::count_if(dialog.rows.begin(), dialog.rows.end(), [](const FileType& row) { return row.checked; });
+    const auto selected =
+        std::count_if(dialog.rows.begin(), dialog.rows.end(), [](const FileType& row) { return row.checked; });
     const bool pending = std::any_of(dialog.rows.begin(), dialog.rows.end(), [](const FileType& row) {
         return row.checked != row.registered || row.needsIconUpdate;
     });
-    const auto status = std::to_wstring(selected) + L" / " + std::to_wstring(dialog.rows.size()) + Text(L" checked", L" \u9879\u5df2\u52fe\u9009");
+    const auto status = std::to_wstring(selected) + L" / " + std::to_wstring(dialog.rows.size()) +
+                        Text(L" checked", L" \u9879\u5df2\u52fe\u9009");
     SetDlgItemTextW(window, IDC_ASSOCIATION_STATUS, status.c_str());
     EnableWindow(GetDlgItem(window, IDOK), pending);
     EnableWindow(GetDlgItem(window, IDC_ASSOCIATION_DEFAULTS), pending || selected != 0);
@@ -158,8 +164,8 @@ void LoadImages(Dialog& dialog) {
     if (!images) return;
     for (auto& row : dialog.rows) {
         const int id = IconResourceId(row.extension);
-        HICON icon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(id),
-            IMAGE_ICON, size, size, 0));
+        HICON icon =
+            static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(id), IMAGE_ICON, size, size, 0));
         row.image = icon ? ImageList_AddIcon(images, icon) : -1;
         if (icon) DestroyIcon(icon);
     }
@@ -231,15 +237,21 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lPar
         SetDlgItemTextW(window, IDC_ASSOCIATION_SELECT, Text(L"Select all", L"\u5168\u9009"));
         SetDlgItemTextW(window, IDC_ASSOCIATION_CLEAR, Text(L"Select none", L"\u5168\u4e0d\u9009"));
         SetDlgItemTextW(window, IDC_ASSOCIATION_INVERT, Text(L"Invert selection", L"\u53cd\u9009"));
-        SetDlgItemTextW(window, IDC_ASSOCIATION_DEFAULTS, Text(L"Save and open Default Apps...", L"\u4fdd\u5b58\u5e76\u6253\u5f00\u9ed8\u8ba4\u5e94\u7528"));
-        SetDlgItemTextW(window, IDC_ASSOCIATION_DEFAULTS_HELP,
+        SetDlgItemTextW(
+            window, IDC_ASSOCIATION_DEFAULTS,
+            Text(L"Save and open Default Apps...", L"\u4fdd\u5b58\u5e76\u6253\u5f00\u9ed8\u8ba4\u5e94\u7528"));
+        SetDlgItemTextW(
+            window, IDC_ASSOCIATION_DEFAULTS_HELP,
             Text(L"To make MultiPad4 open a file type by default, choose it for that extension in Windows Settings.",
-                L"\u8981\u8ba9 MultiPad4 \u9ed8\u8ba4\u6253\u5f00\u67d0\u7c7b\u6587\u4ef6\uff0c\u8bf7\u5728 Windows \u8bbe\u7f6e\u4e2d\u4e3a\u8be5\u6269\u5c55\u540d\u9009\u62e9 MultiPad4\u3002"));
+                 L"\u8981\u8ba9 MultiPad4 \u9ed8\u8ba4\u6253\u5f00\u67d0\u7c7b\u6587\u4ef6\uff0c\u8bf7\u5728 Windows "
+                 L"\u8bbe\u7f6e\u4e2d\u4e3a\u8be5\u6269\u5c55\u540d\u9009\u62e9 MultiPad4\u3002"));
         SetDlgItemTextW(window, IDOK, Text(L"Save registration", L"\u4fdd\u5b58\u6ce8\u518c"));
         SetDlgItemTextW(window, IDCANCEL, Text(L"Close", L"\u5173\u95ed"));
         SendDlgItemMessageW(window, IDC_ASSOCIATION_FILTER, EM_SETLIMITTEXT, 127, 0);
-        ListView_SetExtendedListViewStyle(dialog.list, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
-        const wchar_t* columns[] = {Text(L"Extension", L"\u6269\u5c55\u540d"), Text(L"Language", L"\u8bed\u8a00"), Text(L"Windows default", L"Windows \u9ed8\u8ba4\u5e94\u7528")};
+        ListView_SetExtendedListViewStyle(dialog.list, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER |
+                                                           LVS_EX_LABELTIP);
+        const wchar_t* columns[] = {Text(L"Extension", L"\u6269\u5c55\u540d"), Text(L"Language", L"\u8bed\u8a00"),
+                                    Text(L"Windows default", L"Windows \u9ed8\u8ba4\u5e94\u7528")};
         for (int index = 0; index < _countof(columns); ++index) {
             LVCOLUMNW column{};
             column.mask = LVCF_TEXT;
@@ -271,7 +283,8 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lPar
         const auto& change = *reinterpret_cast<const NMLISTVIEW*>(lParam);
         if (change.hdr.code == LVN_ITEMCHANGED && change.iItem >= 0 && (change.uChanged & LVIF_STATE) &&
             ((change.uOldState ^ change.uNewState) & LVIS_STATEIMAGEMASK)) {
-            dialog->rows[static_cast<size_t>(change.lParam)].checked = (change.uNewState & LVIS_STATEIMAGEMASK) == INDEXTOSTATEIMAGEMASK(2);
+            dialog->rows[static_cast<size_t>(change.lParam)].checked =
+                (change.uNewState & LVIS_STATEIMAGEMASK) == INDEXTOSTATEIMAGEMASK(2);
             UpdateStatus(window, *dialog);
         }
         return FALSE;
@@ -281,7 +294,9 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lPar
     case IDC_ASSOCIATION_FILTER:
         if (HIWORD(wParam) == EN_CHANGE) Populate(window, *dialog);
         return TRUE;
-    case IDC_ASSOCIATION_SELECT: case IDC_ASSOCIATION_CLEAR: case IDC_ASSOCIATION_INVERT: {
+    case IDC_ASSOCIATION_SELECT:
+    case IDC_ASSOCIATION_CLEAR:
+    case IDC_ASSOCIATION_INVERT: {
         const auto command = LOWORD(wParam);
         for (auto& row : dialog->rows)
             row.checked = command == IDC_ASSOCIATION_INVERT ? !row.checked : command == IDC_ASSOCIATION_SELECT;
@@ -297,7 +312,8 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lPar
         UpdateStatus(window, *dialog);
         return TRUE;
     }
-    case IDOK: case IDC_ASSOCIATION_DEFAULTS: {
+    case IDOK:
+    case IDC_ASSOCIATION_DEFAULTS: {
         LSTATUS status = ERROR_SUCCESS;
         std::wstring failed;
         for (auto& row : dialog->rows) {
@@ -307,7 +323,7 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lPar
             }
             if (status == ERROR_SUCCESS && !row.checked && row.isDefault && row.needsIconUpdate) {
                 status = SetString(HKEY_CURRENT_USER, DefaultIconKey(row.extension), nullptr,
-                    DefaultIconValue(dialog->executable, row.extension));
+                                   DefaultIconValue(dialog->executable, row.extension));
             }
             if (status != ERROR_SUCCESS) {
                 failed = row.extension;
@@ -318,22 +334,29 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lPar
         RefreshDefaults(*dialog);
         UpdateStatus(window, *dialog);
         if (status != ERROR_SUCCESS) {
-            const auto error = std::wstring(Text(L"Could not update association for ", L"\u65e0\u6cd5\u66f4\u65b0\u6587\u4ef6\u5173\u8054\uff1a")) +
-                failed + L" (" + std::to_wstring(status) + L").";
+            const auto error = std::wstring(Text(L"Could not update association for ",
+                                                 L"\u65e0\u6cd5\u66f4\u65b0\u6587\u4ef6\u5173\u8054\uff1a")) +
+                               failed + L" (" + std::to_wstring(status) + L").";
             MessageBoxW(window, error.c_str(), AppName, MB_OK | MB_ICONERROR);
         } else if (LOWORD(wParam) == IDC_ASSOCIATION_DEFAULTS) {
-            const bool registered = std::any_of(dialog->rows.begin(), dialog->rows.end(), [](const FileType& row) { return row.registered; });
-            const auto uri = registered ? L"ms-settings:defaultapps?registeredAppUser=MultiPad4" : L"ms-settings:defaultapps";
+            const bool registered = std::any_of(dialog->rows.begin(), dialog->rows.end(),
+                                                [](const FileType& row) { return row.registered; });
+            const auto uri =
+                registered ? L"ms-settings:defaultapps?registeredAppUser=MultiPad4" : L"ms-settings:defaultapps";
             if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", uri, nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
-                MessageBoxW(window, Text(L"Registration was saved, but Windows Default Apps could not be opened.",
-                    L"\u6ce8\u518c\u5df2\u4fdd\u5b58\uff0c\u4f46\u65e0\u6cd5\u6253\u5f00 Windows \u9ed8\u8ba4\u5e94\u7528\u3002"), AppName, MB_OK | MB_ICONERROR);
+                MessageBoxW(window,
+                            Text(L"Registration was saved, but Windows Default Apps could not be opened.",
+                                 L"\u6ce8\u518c\u5df2\u4fdd\u5b58\uff0c\u4f46\u65e0\u6cd5\u6253\u5f00 Windows "
+                                 L"\u9ed8\u8ba4\u5e94\u7528\u3002"),
+                            AppName, MB_OK | MB_ICONERROR);
         }
         return TRUE;
     }
-    default: return FALSE;
+    default:
+        return FALSE;
     }
 }
-}
+} // namespace
 
 int DocumentIconResourceId(const std::filesystem::path& path) {
     auto extension = path.extension().wstring();
@@ -345,7 +368,8 @@ int DocumentIconResourceId(const std::filesystem::path& path) {
     return IconResourceId(extension);
 }
 
-LSTATUS SetFileAssociation(HKEY root, const std::wstring& extension, const std::filesystem::path& executable, bool enable) {
+LSTATUS SetFileAssociation(HKEY root, const std::wstring& extension, const std::filesystem::path& executable,
+                           bool enable) {
     if (!ValidExtension(extension) || !executable.is_absolute()) return ERROR_INVALID_PARAMETER;
     const auto progId = ProgId(extension);
     const auto openWith = Classes + extension + L"\\OpenWithProgids";
@@ -357,19 +381,33 @@ LSTATUS SetFileAssociation(HKEY root, const std::wstring& extension, const std::
         const auto opened = RegOpenKeyExW(root, FileTypes, 0, KEY_QUERY_VALUE, &key);
         if (opened == ERROR_FILE_NOT_FOUND || opened == ERROR_PATH_NOT_FOUND) return ERROR_SUCCESS;
         if (opened != ERROR_SUCCESS) return opened;
-        const auto status = RegQueryInfoKeyW(key, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &valueCount, nullptr, nullptr, nullptr, nullptr);
+        const auto status = RegQueryInfoKeyW(key, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &valueCount,
+                                             nullptr, nullptr, nullptr, nullptr);
         RegCloseKey(key);
         return status == ERROR_SUCCESS && !valueCount ? DeleteValue(root, RegisteredApps, AppName) : status;
     }
 
     const auto classKey = Classes + progId;
-    if (const auto status = SetString(root, classKey, nullptr, std::wstring(AppName) + L" " + extension + L" file"); status != ERROR_SUCCESS) return status;
-    if (const auto status = SetString(root, classKey + L"\\shell\\open\\command", nullptr, Quoted(executable) + L" \"%1\""); status != ERROR_SUCCESS) return status;
-    if (const auto status = SetString(root, DefaultIconKey(extension), nullptr, DefaultIconValue(executable, extension)); status != ERROR_SUCCESS) return status;
-    if (const auto status = SetString(root, Capabilities, L"ApplicationName", AppName); status != ERROR_SUCCESS) return status;
-    if (const auto status = SetString(root, Capabilities, L"ApplicationDescription", L"MultiPad4 text and source code editor"); status != ERROR_SUCCESS) return status;
+    if (const auto status = SetString(root, classKey, nullptr, std::wstring(AppName) + L" " + extension + L" file");
+        status != ERROR_SUCCESS)
+        return status;
+    if (const auto status =
+            SetString(root, classKey + L"\\shell\\open\\command", nullptr, Quoted(executable) + L" \"%1\"");
+        status != ERROR_SUCCESS)
+        return status;
+    if (const auto status =
+            SetString(root, DefaultIconKey(extension), nullptr, DefaultIconValue(executable, extension));
+        status != ERROR_SUCCESS)
+        return status;
+    if (const auto status = SetString(root, Capabilities, L"ApplicationName", AppName); status != ERROR_SUCCESS)
+        return status;
+    if (const auto status =
+            SetString(root, Capabilities, L"ApplicationDescription", L"MultiPad4 text and source code editor");
+        status != ERROR_SUCCESS)
+        return status;
     if (const auto status = SetString(root, openWith, progId.c_str(), L""); status != ERROR_SUCCESS) return status;
-    if (const auto status = SetString(root, RegisteredApps, AppName, Capabilities); status != ERROR_SUCCESS) return status;
+    if (const auto status = SetString(root, RegisteredApps, AppName, Capabilities); status != ERROR_SUCCESS)
+        return status;
     return SetString(root, FileTypes, extension.c_str(), progId);
 }
 
@@ -378,6 +416,7 @@ void ShowFileAssociations(HWND owner) {
     const DWORD length = GetModuleFileNameW(nullptr, executable, _countof(executable));
     if (!length || length == _countof(executable)) throw std::runtime_error("Cannot locate the MultiPad4 executable.");
     Dialog dialog{executable, CatalogFileTypes()};
-    if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_FILE_ASSOCIATIONS), owner,
-        Procedure, reinterpret_cast<LPARAM>(&dialog)) == -1) throw std::runtime_error("Cannot open File Associations.");
+    if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_FILE_ASSOCIATIONS), owner, Procedure,
+                        reinterpret_cast<LPARAM>(&dialog)) == -1)
+        throw std::runtime_error("Cannot open File Associations.");
 }

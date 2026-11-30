@@ -19,7 +19,9 @@ bool runningCommand = false;
 HWND pane = nullptr;
 void RefreshPane();
 
-bool PaneShown() { return pane && (GetWindowLongPtrW(pane, GWL_STYLE) & WS_VISIBLE); }
+bool PaneShown() {
+    return pane && (GetWindowLongPtrW(pane, GWL_STYLE) & WS_VISIBLE);
+}
 
 LRESULT Host(UINT message, WPARAM w = 0, LPARAM l = 0) {
     return SendMessageW(host._nppHandle, message, w, l);
@@ -29,12 +31,14 @@ void Report(HWND owner, const std::exception& error) {
     MessageBoxW(owner, files::FromUtf8(error.what()).c_str(), L"Project", MB_OK | MB_ICONERROR);
 }
 
-template<void (*Action)()>
-void RunCommand() {
+template <void (*Action)()> void RunCommand() {
     if (runningCommand) return;
     runningCommand = true;
-    try { Action(); }
-    catch (const std::exception& error) { Report(host._nppHandle, error); }
+    try {
+        Action();
+    } catch (const std::exception& error) {
+        Report(host._nppHandle, error);
+    }
     if (PaneShown()) RefreshPane();
     runningCommand = false;
 }
@@ -65,13 +69,15 @@ CurrentLibrary LoadCurrent() {
     const auto stored = files::FromUtf8(files::ReadWithEncoding(choice, files::Encoding::Utf8).utf8);
     const fs::path path(stored);
     if (stored.find(L'\0') != std::wstring::npos || !path.is_absolute())
-        throw std::runtime_error("Invalid project library location. Choose Open Project Library or Use Default Library.");
+        throw std::runtime_error(
+            "Invalid project library location. Choose Open Project Library or Use Default Library.");
     return {path, ReadLibrary(path, false)};
 }
 
-template<typename T>
-struct ReleaseCom { void operator()(T* object) const { object->Release(); } };
-template<typename T> using ComPtr = std::unique_ptr<T, ReleaseCom<T>>;
+template <typename T> struct ReleaseCom {
+    void operator()(T* object) const { object->Release(); }
+};
+template <typename T> using ComPtr = std::unique_ptr<T, ReleaseCom<T>>;
 
 void Check(HRESULT result) {
     if (FAILED(result)) throw std::runtime_error("The Windows file picker could not complete the request.");
@@ -89,7 +95,7 @@ std::vector<fs::path> PickPaths(HWND owner, Pick kind, const fs::path& initial =
     const bool save = kind == Pick::NewLibrary;
     IFileDialog* raw = nullptr;
     Check(CoCreateInstance(save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
-        IID_IFileDialog, reinterpret_cast<void**>(&raw)));
+                           IID_IFileDialog, reinterpret_cast<void**>(&raw)));
     const ComPtr<IFileDialog> picker(raw);
     FILEOPENDIALOGOPTIONS flags = 0;
     Check(picker->GetOptions(&flags));
@@ -109,7 +115,8 @@ std::vector<fs::path> PickPaths(HWND owner, Pick kind, const fs::path& initial =
     if (!initial.empty()) {
         IShellItem* folder = nullptr;
         if (SUCCEEDED(SHCreateItemFromParsingName(initial.c_str(), nullptr, IID_IShellItem,
-            reinterpret_cast<void**>(&folder)))) picker->SetFolder(ComPtr<IShellItem>(folder).get());
+                                                  reinterpret_cast<void**>(&folder))))
+            picker->SetFolder(ComPtr<IShellItem>(folder).get());
     }
     const auto shown = picker->Show(owner);
     if (shown == HRESULT_FROM_WIN32(ERROR_CANCELLED)) return {};
@@ -149,7 +156,9 @@ fs::path BufferPath(WPARAM buffer) {
 std::vector<WPARAM> OpenBuffers() {
     std::vector<WPARAM> buffers;
     const auto count = Host(NPPM_GETNBOPENFILES, 0, ALL_OPEN_FILES);
-    for (LRESULT i = 0; i < count; ++i) buffers.push_back(Host(NPPM_GETBUFFERIDFROMPOS, i));
+    buffers.reserve(count);
+    for (LRESULT i = 0; i < count; ++i)
+        buffers.push_back(Host(NPPM_GETBUFFERIDFROMPOS, i));
     return buffers;
 }
 
@@ -165,21 +174,29 @@ void OpenMembers(const std::vector<Member>& members) {
     auto open = [&](const fs::path& path) {
         if (!seen.insert(path).second) return;
         std::error_code error;
-        if (!fs::is_regular_file(path, error)) ++unavailable;
-        else Host(NPPM_DOOPEN, 0, reinterpret_cast<LPARAM>(path.c_str()));
+        if (!fs::is_regular_file(path, error))
+            ++unavailable;
+        else
+            Host(NPPM_DOOPEN, 0, reinterpret_cast<LPARAM>(path.c_str()));
     };
     for (const auto& member : members) {
-        if (!member.folder) { open(member.path); continue; }
+        if (!member.folder) {
+            open(member.path);
+            continue;
+        }
         std::error_code error;
         std::set<fs::path, PathOrder> entries;
         const fs::directory_iterator end;
         for (fs::directory_iterator it(member.path, error); !error && it != end; it.increment(error)) {
             std::error_code status;
-            if (it->is_regular_file(status)) entries.insert(it->path());
-            else if (status) ++unavailable;
+            if (it->is_regular_file(status))
+                entries.insert(it->path());
+            else if (status)
+                ++unavailable;
         }
         if (error) ++unavailable;
-        for (const auto& path : entries) open(path);
+        for (const auto& path : entries)
+            open(path);
     }
     if (unavailable) {
         const auto message = std::to_wstring(unavailable) + L" project file or folder entries were unavailable.";
@@ -239,7 +256,10 @@ INT_PTR CALLBACK ListProc(HWND dialog, UINT message, WPARAM w, LPARAM l) {
         return TRUE;
     }
     if (message != WM_COMMAND) return FALSE;
-    if (LOWORD(w) == IDCANCEL) { EndDialog(dialog, IDCANCEL); return TRUE; }
+    if (LOWORD(w) == IDCANCEL) {
+        EndDialog(dialog, IDCANCEL);
+        return TRUE;
+    }
     if (LOWORD(w) == IDOK || (LOWORD(w) == PROJECT_LIST && HIWORD(w) == LBN_DBLCLK)) {
         const int index = Selected(dialog, PROJECT_LIST);
         if (index >= 0) {
@@ -251,7 +271,11 @@ INT_PTR CALLBACK ListProc(HWND dialog, UINT message, WPARAM w, LPARAM l) {
     return FALSE;
 }
 
-struct TextInput { const wchar_t* title; const wchar_t* label; std::wstring value; };
+struct TextInput {
+    const wchar_t* title;
+    const wchar_t* label;
+    std::wstring value;
+};
 INT_PTR CALLBACK TextProc(HWND dialog, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_INITDIALOG) {
         auto& input = *reinterpret_cast<TextInput*>(l);
@@ -263,13 +287,20 @@ INT_PTR CALLBACK TextProc(HWND dialog, UINT message, WPARAM w, LPARAM l) {
         return TRUE;
     }
     if (message != WM_COMMAND) return FALSE;
-    if (LOWORD(w) == IDCANCEL) { EndDialog(dialog, IDCANCEL); return TRUE; }
+    if (LOWORD(w) == IDCANCEL) {
+        EndDialog(dialog, IDCANCEL);
+        return TRUE;
+    }
     if (LOWORD(w) == IDOK) {
         auto& input = *reinterpret_cast<TextInput*>(GetWindowLongPtrW(dialog, DWLP_USER));
         wchar_t value[256]{};
         GetDlgItemTextW(dialog, PROJECT_INPUT, value, _countof(value));
-        try { input.value = value; }
-        catch (const std::exception& error) { Report(dialog, error); return TRUE; }
+        try {
+            input.value = value;
+        } catch (const std::exception& error) {
+            Report(dialog, error);
+            return TRUE;
+        }
         EndDialog(dialog, IDOK);
         return TRUE;
     }
@@ -292,14 +323,15 @@ struct Manager {
         EnableWindow(GetDlgItem(dialog, PROJECT_DOWN), selected > 0 && selected + 1 < current.library.projects.size());
         EnableWindow(GetDlgItem(dialog, PROJECT_REMOVE_MEMBER), member >= 0);
         EnableWindow(GetDlgItem(dialog, PROJECT_MEMBER_UP), member > 0);
-        EnableWindow(GetDlgItem(dialog, PROJECT_MEMBER_DOWN), member >= 0 && static_cast<size_t>(member + 1) < count);
+        EnableWindow(GetDlgItem(dialog, PROJECT_MEMBER_DOWN), member >= 0 && (static_cast<size_t>(member) + 1) < count);
         EnableWindow(GetDlgItem(dialog, PROJECT_SORT), count > 1);
         EnableWindow(GetDlgItem(dialog, PROJECT_CLEAR_BASE), !Entry().base.empty());
     }
 
     void ShowEntry(HWND dialog, int member = -1) {
         std::vector<std::wstring> members;
-        for (const auto& entry : Entry().members) members.push_back(MemberLabel(entry));
+        for (const auto& entry : Entry().members)
+            members.push_back(MemberLabel(entry));
         FillList(GetDlgItem(dialog, PROJECT_MEMBERS), members, member);
         SetDlgItemTextW(dialog, PROJECT_BASE, Entry().base.c_str());
         CheckDlgButton(dialog, PROJECT_AUTO_LOAD, Entry().autoLoad ? BST_CHECKED : BST_UNCHECKED);
@@ -326,12 +358,14 @@ struct Manager {
         if (first == std::wstring::npos) throw std::runtime_error("Enter a project name.");
         auto name = input.value.substr(first, input.value.find_last_not_of(L" \t") - first + 1);
         if (std::ranges::any_of(entries, [&](const Project& entry) {
-            return (add || &entry != &Entry()) && SameText(entry.name, name);
-        })) throw std::runtime_error("A project with this name already exists.");
+                return (add || &entry != &Entry()) && SameText(entry.name, name);
+            }))
+            throw std::runtime_error("A project with this name already exists.");
         if (add) {
             entries.push_back({std::move(name), {}, {}, false});
             selected = entries.size() - 1;
-        } else Entry().name = std::move(name);
+        } else
+            Entry().name = std::move(name);
         changed = true;
         ShowProjects(dialog);
     }
@@ -346,15 +380,19 @@ struct Manager {
         if (!selected) return;
         if (command == PROJECT_REMOVE) {
             entries.erase(entries.begin() + selected);
-            if (library.active == selected) library.active = 0;
-            else if (library.active > selected) --library.active;
+            if (library.active == selected)
+                library.active = 0;
+            else if (library.active > selected)
+                --library.active;
             selected = (std::min)(selected, entries.size() - 1);
         } else {
             const auto target = command == PROJECT_UP ? selected - 1 : selected + 1;
             if (target == 0 || target >= entries.size()) return;
             std::swap(entries[selected], entries[target]);
-            if (library.active == selected) library.active = target;
-            else if (library.active == target) library.active = selected;
+            if (library.active == selected)
+                library.active = target;
+            else if (library.active == target)
+                library.active = selected;
             selected = target;
         }
         changed = true;
@@ -366,13 +404,17 @@ struct Manager {
         auto& members = entry.members;
         int member = Selected(dialog, PROJECT_MEMBERS);
         switch (command) {
-        case PROJECT_ADD_FILES: case PROJECT_ADD_FOLDER: case PROJECT_SET_BASE: {
+        case PROJECT_ADD_FILES:
+        case PROJECT_ADD_FOLDER:
+        case PROJECT_SET_BASE: {
             const bool folder = command != PROJECT_ADD_FILES;
             auto paths = PickPaths(dialog, folder ? Pick::Folder : Pick::Files, entry.base);
             if (paths.empty()) return;
-            if (command == PROJECT_SET_BASE) entry.base = std::move(paths.front());
-            else for (auto& path : paths) if (AddMember(entry, {std::move(path), folder}))
-                member = static_cast<int>(members.size() - 1);
+            if (command == PROJECT_SET_BASE)
+                entry.base = std::move(paths.front());
+            else
+                for (auto& path : paths)
+                    if (AddMember(entry, {std::move(path), folder})) member = static_cast<int>(members.size() - 1);
             break;
         }
         case PROJECT_REMOVE_MEMBER:
@@ -380,7 +422,8 @@ struct Manager {
             members.erase(members.begin() + member);
             member = (std::min)(member, static_cast<int>(members.size()) - 1);
             break;
-        case PROJECT_MEMBER_UP: case PROJECT_MEMBER_DOWN: {
+        case PROJECT_MEMBER_UP:
+        case PROJECT_MEMBER_DOWN: {
             const int target = member + (command == PROJECT_MEMBER_UP ? -1 : 1);
             if (member < 0 || target < 0 || static_cast<size_t>(target) >= members.size()) return;
             std::swap(members[member], members[target]);
@@ -393,9 +436,14 @@ struct Manager {
             });
             member = -1;
             break;
-        case PROJECT_CLEAR_BASE: entry.base.clear(); break;
-        case PROJECT_AUTO_LOAD: entry.autoLoad = IsDlgButtonChecked(dialog, PROJECT_AUTO_LOAD) == BST_CHECKED; break;
-        default: return;
+        case PROJECT_CLEAR_BASE:
+            entry.base.clear();
+            break;
+        case PROJECT_AUTO_LOAD:
+            entry.autoLoad = IsDlgButtonChecked(dialog, PROJECT_AUTO_LOAD) == BST_CHECKED;
+            break;
+        default:
+            return;
         }
         changed = true;
         ShowEntry(dialog, member);
@@ -407,10 +455,16 @@ INT_PTR CALLBACK ManagerProc(HWND dialog, UINT message, WPARAM w, LPARAM l) {
     auto* manager = reinterpret_cast<Manager*>(GetWindowLongPtrW(dialog, DWLP_USER));
     if (!manager) return FALSE;
     try {
-        if (message == WM_INITDIALOG) { manager->ShowProjects(dialog); return TRUE; }
+        if (message == WM_INITDIALOG) {
+            manager->ShowProjects(dialog);
+            return TRUE;
+        }
         if (message != WM_COMMAND) return FALSE;
         const int command = LOWORD(w);
-        if (command == IDCANCEL) { EndDialog(dialog, IDCANCEL); return TRUE; }
+        if (command == IDCANCEL) {
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+        }
         if (command == IDOK) {
             if (manager->changed) SaveLibrary(manager->current.path, manager->current.library);
             EndDialog(dialog, IDOK);
@@ -422,11 +476,17 @@ INT_PTR CALLBACK ManagerProc(HWND dialog, UINT message, WPARAM w, LPARAM l) {
                 manager->selected = selected;
                 manager->ShowEntry(dialog);
             }
-        } else if (command == PROJECT_MEMBERS) manager->UpdateButtons(dialog);
-        else if (command >= PROJECT_NEW && command <= PROJECT_DOWN) manager->ProjectCommand(dialog, command);
-        else manager->MemberCommand(dialog, command);
+        } else if (command == PROJECT_MEMBERS)
+            manager->UpdateButtons(dialog);
+        else if (command >= PROJECT_NEW && command <= PROJECT_DOWN)
+            manager->ProjectCommand(dialog, command);
+        else
+            manager->MemberCommand(dialog, command);
         return TRUE;
-    } catch (const std::exception& error) { Report(dialog, error); return TRUE; }
+    } catch (const std::exception& error) {
+        Report(dialog, error);
+        return TRUE;
+    }
 }
 
 void EditProjects() {
@@ -448,15 +508,17 @@ void Activate(CurrentLibrary& current, size_t index) {
 void SelectProject() {
     auto current = LoadCurrent();
     const auto& library = current.library;
-    ListChoice choice{L"Select Project", library.description.empty() ? L"Projects" : library.description.c_str(), {},
-        static_cast<int>(library.active)};
-    for (const auto& entry : library.projects) choice.items.push_back(entry.name);
+    ListChoice choice{L"Select Project",
+                      library.description.empty() ? L"Projects" : library.description.c_str(),
+                      {},
+                      static_cast<int>(library.active)};
+    for (const auto& entry : library.projects)
+        choice.items.push_back(entry.name);
     if (ShowDialog(host._nppHandle, PROJECT_PICK, ListProc, reinterpret_cast<LPARAM>(&choice)) == IDOK)
         Activate(current, choice.index);
 }
 
-template<bool Next>
-void CycleProject() {
+template <bool Next> void CycleProject() {
     auto current = LoadCurrent();
     const auto count = current.library.projects.size();
     if (count > 1) Activate(current, (current.library.active + (Next ? 1 : count - 1)) % count);
@@ -466,13 +528,13 @@ void ProjectFiles() {
     const auto current = LoadCurrent();
     const auto& entry = current.library.projects[current.library.active];
     ListChoice choice{L"Open Project File or Folder", entry.name.c_str(), {}, 0};
-    for (const auto& member : entry.members) choice.items.push_back(MemberLabel(member));
+    for (const auto& member : entry.members)
+        choice.items.push_back(MemberLabel(member));
     if (ShowDialog(host._nppHandle, PROJECT_PICK, ListProc, reinterpret_cast<LPARAM>(&choice)) == IDOK)
         OpenMembers({entry.members[choice.index]});
 }
 
-template<bool All, bool Remove = false>
-void UpdateMembers() {
+template <bool All, bool Remove = false> void UpdateMembers() {
     auto current = LoadCurrent();
     auto& entry = current.library.projects[current.library.active];
     const auto buffers = All ? OpenBuffers() : std::vector<WPARAM>{static_cast<WPARAM>(Host(NPPM_GETCURRENTBUFFERID))};
@@ -482,9 +544,10 @@ void UpdateMembers() {
         if (path.empty()) continue;
         if constexpr (Remove) {
             changed |= std::erase_if(entry.members, [&](const Member& member) {
-                return !member.folder && SameText(member.path.native(), path.native());
-            }) != 0;
-        } else changed |= AddMember(entry, {std::move(path), false});
+                           return !member.folder && SameText(member.path.native(), path.native());
+                       }) != 0;
+        } else
+            changed |= AddMember(entry, {std::move(path), false});
     }
     if (changed) SaveLibrary(current.path, current.library);
 }
@@ -503,15 +566,16 @@ void CloseProject() {
     }
 }
 
-template<bool New>
-void SwitchLibrary() {
+template <bool New> void SwitchLibrary() {
     const auto config = ConfigDir();
     const auto paths = PickPaths(host._nppHandle, New ? Pick::NewLibrary : Pick::Library, config);
     if (paths.empty()) return;
     if constexpr (New) {
-        if (fs::exists(paths.front())) throw std::runtime_error("Choose an unused file name for the new project library.");
+        if (fs::exists(paths.front()))
+            throw std::runtime_error("Choose an unused file name for the new project library.");
         SaveLibrary(paths.front(), Library{});
-    } else ReadLibrary(paths.front(), false);
+    } else
+        ReadLibrary(paths.front(), false);
     files::WriteAtomic(config / LibrarySelection, {files::ToUtf8(paths.front().native())});
 }
 
@@ -525,7 +589,8 @@ void DescribeLibrary() {
     auto current = LoadCurrent();
     TextInput input{L"Project Library Description", L"&Description", current.library.description};
     if (ShowDialog(host._nppHandle, PROJECT_TEXT, TextProc, reinterpret_cast<LPARAM>(&input)) != IDOK ||
-        input.value == current.library.description) return;
+        input.value == current.library.description)
+        return;
     current.library.description = std::move(input.value);
     SaveLibrary(current.path, current.library);
 }
@@ -551,7 +616,9 @@ void RefreshPane() {
         const int selected = Selected(pane, PROJECT_PANE_FILES);
         int index = -1;
         std::vector<std::wstring> labels;
-        for (const auto& member : entry.members) labels.push_back(MemberLabel(member));
+        labels.reserve(entry.members.size());
+        for (const auto& member : entry.members)
+            labels.push_back(MemberLabel(member));
         if (sameLibrary && selected >= 0) {
             const auto& old = paneLibrary->library.projects[paneLibrary->library.active];
             if (SameText(old.name, entry.name) && static_cast<size_t>(selected) < old.members.size()) {
@@ -608,36 +675,44 @@ INT_PTR CALLBACK PaneProc(HWND dialog, UINT message, WPARAM w, LPARAM) {
         const HWND selector = GetDlgItem(dialog, PROJECT_PANE_SELECTOR);
         SendMessageW(selector, CB_GETDROPPEDCONTROLRECT, 0, reinterpret_cast<LPARAM>(&combo));
         SetWindowPos(selector, nullptr, 0, 0, width, combo.bottom - combo.top,
-            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         RECT footer{};
         GetWindowRect(GetDlgItem(dialog, PROJECT_PANE_OPEN), &footer);
         const int buttonHeight = footer.bottom - footer.top;
         const auto bottom = (std::max)(files.top, bounds.bottom - buttonHeight - units.top);
         MoveWindow(GetDlgItem(dialog, PROJECT_PANE_FILES), units.left, files.top, width,
-            (std::max)(0L, bottom - files.top - units.top), TRUE);
-        MoveWindow(GetDlgItem(dialog, PROJECT_PANE_STATUS), units.left, files.top, width, buttonHeight + units.top, TRUE);
+                   (std::max)(0L, bottom - files.top - units.top), TRUE);
+        MoveWindow(GetDlgItem(dialog, PROJECT_PANE_STATUS), units.left, files.top, width, buttonHeight + units.top,
+                   TRUE);
         for (int id : {PROJECT_PANE_OPEN, PROJECT_PANE_EDIT}) {
             RECT button{};
             GetWindowRect(GetDlgItem(dialog, id), &button);
             MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT*>(&button), 2);
             SetWindowPos(GetDlgItem(dialog, id), nullptr, button.left, bottom, 0, 0,
-                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         return TRUE;
     }
     case WM_COMMAND:
         switch (LOWORD(w)) {
         case PROJECT_PANE_SELECTOR:
-            if (HIWORD(w) == CBN_SELENDOK || (HIWORD(w) == CBN_SELCHANGE &&
-                !SendDlgItemMessageW(dialog, PROJECT_PANE_SELECTOR, CB_GETDROPPEDSTATE, 0, 0)))
+            if (HIWORD(w) == CBN_SELENDOK ||
+                (HIWORD(w) == CBN_SELCHANGE &&
+                 !SendDlgItemMessageW(dialog, PROJECT_PANE_SELECTOR, CB_GETDROPPEDSTATE, 0, 0)))
                 RunCommand<SelectPaneProject>();
             return TRUE;
         case PROJECT_PANE_FILES:
-            if (HIWORD(w) == LBN_DBLCLK) RunCommand<OpenPaneMember>();
-            else if (HIWORD(w) == LBN_SELCHANGE) UpdatePaneButtons();
+            if (HIWORD(w) == LBN_DBLCLK)
+                RunCommand<OpenPaneMember>();
+            else if (HIWORD(w) == LBN_SELCHANGE)
+                UpdatePaneButtons();
             return TRUE;
-        case PROJECT_PANE_OPEN: RunCommand<OpenPaneMember>(); return TRUE;
-        case PROJECT_PANE_EDIT: RunCommand<EditProjects>(); return TRUE;
+        case PROJECT_PANE_OPEN:
+            RunCommand<OpenPaneMember>();
+            return TRUE;
+        case PROJECT_PANE_EDIT:
+            RunCommand<EditProjects>();
+            return TRUE;
         }
         break;
     case WM_NCDESTROY:
@@ -694,24 +769,40 @@ FuncItem commands[]{
     {L"&Use Default Library", RunCommand<UseDefault>},
     {L"Library &Description...", RunCommand<DescribeLibrary>},
 };
-}
+} // namespace
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) instance = module;
     return TRUE;
 }
 
-extern "C" __declspec(dllexport) BOOL isUnicode() { return TRUE; }
-extern "C" __declspec(dllexport) const wchar_t* getName() { return L"Project"; }
-extern "C" __declspec(dllexport) const wchar_t* multipadGetMainMenuLabel() { return L"P&roject"; }
-extern "C" __declspec(dllexport) void setInfo(NppData data) { host = data; }
-extern "C" __declspec(dllexport) FuncItem* getFuncsArray(int* count) { *count = _countof(commands); return commands; }
+extern "C" __declspec(dllexport) BOOL isUnicode() {
+    return TRUE;
+}
+extern "C" __declspec(dllexport) const wchar_t* getName() {
+    return L"Project";
+}
+extern "C" __declspec(dllexport) const wchar_t* multipadGetMainMenuLabel() {
+    return L"P&roject";
+}
+extern "C" __declspec(dllexport) void setInfo(NppData data) {
+    host = data;
+}
+extern "C" __declspec(dllexport) FuncItem* getFuncsArray(int* count) {
+    *count = _countof(commands);
+    return commands;
+}
 extern "C" __declspec(dllexport) void beNotified(SCNotification*) {}
-extern "C" __declspec(dllexport) LRESULT messageProc(UINT, WPARAM, LPARAM) { return TRUE; }
-extern "C" __declspec(dllexport) BOOL multipadSupportsFastView() { return TRUE; }
+extern "C" __declspec(dllexport) LRESULT messageProc(UINT, WPARAM, LPARAM) {
+    return TRUE;
+}
+extern "C" __declspec(dllexport) BOOL multipadSupportsFastView() {
+    return TRUE;
+}
 extern "C" __declspec(dllexport) BOOL multipadPreTranslateMessage(MSG* message) {
     if (!PaneShown() || !IsChild(pane, message->hwnd)) return FALSE;
-    if (message->hwnd == GetDlgItem(pane, PROJECT_PANE_FILES) && message->message == WM_KEYDOWN && message->wParam == VK_RETURN) {
+    if (message->hwnd == GetDlgItem(pane, PROJECT_PANE_FILES) && message->message == WM_KEYDOWN &&
+        message->wParam == VK_RETURN) {
         RunCommand<OpenPaneMember>();
         return TRUE;
     }
@@ -722,7 +813,8 @@ extern "C" __declspec(dllexport) BOOL multipadCommandEnabled(UINT id) {
     for (const auto& command : commands) {
         if (command._cmdID != static_cast<int>(id)) continue;
         if (command._pFunc == RunCommand<TogglePane>) Host(NPPM_SETMENUITEMCHECK, id, PaneShown());
-        if (command._pFunc == RunCommand<UpdateMembers<false>> || command._pFunc == RunCommand<UpdateMembers<false, true>>)
+        if (command._pFunc == RunCommand<UpdateMembers<false>> ||
+            command._pFunc == RunCommand<UpdateMembers<false, true>>)
             return Host(MPM_GETBUFFERFILEPATH, Host(NPPM_GETCURRENTBUFFERID)) > 0;
         if (command._pFunc == RunCommand<UpdateMembers<true>>) return Host(NPPM_GETNBOPENFILES, 0, ALL_OPEN_FILES) > 0;
         break;

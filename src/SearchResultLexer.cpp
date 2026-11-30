@@ -48,16 +48,20 @@ void Colourise(HWND editor, const std::vector<Line>& lines, size_t first, size_t
         send(SCI_STARTSTYLING, start);
         send(SCI_SETSTYLING, length, line.style);
         int level = SC_FOLDLEVELBASE + 2;
-        if (line.style == SearchHeader) level = SC_FOLDLEVELBASE | SC_FOLDLEVELHEADERFLAG;
-        else if (line.style == FileHeader) level = (SC_FOLDLEVELBASE + 1) | SC_FOLDLEVELHEADERFLAG;
+        if (line.style == SearchHeader)
+            level = SC_FOLDLEVELBASE | SC_FOLDLEVELHEADERFLAG;
+        else if (line.style == FileHeader)
+            level = (SC_FOLDLEVELBASE + 1) | SC_FOLDLEVELHEADERFLAG;
         else {
             if (line.numberEnd > line.numberStart) {
                 send(SCI_STARTSTYLING, start + line.numberStart);
                 send(SCI_SETSTYLING, line.numberEnd - line.numberStart, LineNumber);
             }
             for (auto [a, b] : line.segments) {
-                a = std::clamp<LRESULT>(a, 0, length); b = std::clamp<LRESULT>(b, a, length);
-                send(SCI_STARTSTYLING, start + a); send(SCI_SETSTYLING, b - a, Match);
+                a = std::clamp<LRESULT>(a, 0, length);
+                b = std::clamp<LRESULT>(b, a, length);
+                send(SCI_STARTSTYLING, start + a);
+                send(SCI_SETSTYLING, b - a, Match);
             }
         }
         send(SCI_SETFOLDLEVEL, i, level);
@@ -65,4 +69,4 @@ void Colourise(HWND editor, const std::vector<Line>& lines, size_t first, size_t
     }
     send(SCI_STARTSTYLING, endStyled);
 }
-}
+} // namespace SearchResultLexer

@@ -4,13 +4,24 @@
 #include "OpenDocumentsPaneTests.h"
 #include "QAArtifacts.h"
 #include <source_location>
+#include <richedit.h>
 inline void RunDpiFontTests(MainFrame& frame) {
     auto require = [](bool value, std::source_location at = std::source_location::current()) {
         if (!value) throw std::runtime_error("DPI font regression at line " + std::to_string(at.line()));
     };
-    auto fontHeight = [&](HWND control) {
+    auto fontHeight = [&](HWND control) -> LONG {
+        wchar_t type[32]{};
+        GetClassNameW(control, type, _countof(type));
+        if (_wcsicmp(type, MSFTEDIT_CLASS) == 0) {
+            CHARFORMAT2W format{sizeof(format)};
+            SendMessageW(control, EM_GETCHARFORMAT, SCF_DEFAULT, reinterpret_cast<LPARAM>(&format));
+            require((format.dwMask & CFM_SIZE) != 0);
+            return MulDiv(abs(format.yHeight), GetDpiForWindow(control), 1440);
+        }
         LOGFONTW value{}; const auto font = reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0));
-        require(font && GetObjectW(font, sizeof(value), &value) == sizeof(value)); return abs(value.lfHeight);
+        if (!font || GetObjectW(font, sizeof(value), &value) != sizeof(value))
+            throw std::runtime_error("DPI font unavailable for control " + std::to_string(GetDlgCtrlID(control)));
+        return abs(value.lfHeight);
     };
     auto* d = frame.NewDocument(); require(d != nullptr); d->Load({"DPI scaling: editor text and native controls\n中文文件浏览器\n"});
     auto* peer = frame.NewDocument(); require(peer != nullptr); peer->Load({"Independent document"});
