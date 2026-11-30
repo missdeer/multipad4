@@ -5,3 +5,4 @@
 CMakeUserPresets.json
 *.user
 /hang-dialog.png
+__pycache__/
