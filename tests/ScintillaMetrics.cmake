@@ -1,5 +1,10 @@
 # Applied only to the Scintilla test variant.
 string(PREPEND text "#include \"LexerMetrics.h\"\n")
+string(PREPEND text "#include \"LayoutMetrics.h\"\n")
+string(REPLACE "cb.GetCharRange(buffer, position, lengthRetrieve);"
+"layoutMetrics::Count(layoutMetrics::copied, lengthRetrieve);\n\t\tcb.GetCharRange(buffer, position, lengthRetrieve);" text "${text}")
+string(REPLACE "cb.GetStyleRange(buffer, position, lengthRetrieve);"
+"layoutMetrics::Count(layoutMetrics::styled, lengthRetrieve);\n\t\tcb.GetStyleRange(buffer, position, lengthRetrieve);" text "${text}")
 string(REPLACE "instance->Lex(start, len, styleStart, pdoc);"
 "lexerMetrics::Scope metrics(start, len);\n\t\t\tinstance->Lex(start, len, styleStart, pdoc);\n\t\t\tmetrics.Fold();" text "${text}")
 string(REPLACE "instance->Fold(start, len, styleStart, pdoc);" "instance->Fold(start, len, styleStart, pdoc);\n\t\t\tmetrics.EndFold();" text "${text}")
