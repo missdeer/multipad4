@@ -5486,7 +5486,7 @@
       "path": "src/UpstreamUI.cpp",
       "references": [
         {
-          "line": 677,
+          "line": 678,
           "symbols": [
             "GetDocumentLexer"
           ]

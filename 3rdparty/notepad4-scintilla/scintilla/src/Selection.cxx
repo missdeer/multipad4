@@ -21,6 +21,8 @@
 #include <optional>
 #include <algorithm>
 #include <memory>
+#include <bit>
+#include <cstdint>
 //#include <charconv>
 
 #include "Debugging.h"
@@ -655,6 +657,43 @@ void Selection::Reset() noexcept {
 }
 
 void Selection::RemoveDuplicates() noexcept {
+	if (ranges.size() >= 64) {
+		try {
+			const auto hashPosition = [](const SelectionPosition &position) noexcept {
+				uint64_t value = static_cast<uint64_t>(position.Position()) ^
+					(static_cast<uint64_t>(position.VirtualSpace()) * 0x9e3779b97f4a7c15ULL);
+				value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
+				value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
+				return static_cast<size_t>(value ^ (value >> 31));
+			};
+			const size_t capacity = std::bit_ceil(ranges.size() * 2);
+			// Store retained range indices so compaction needs no second allocation.
+			std::vector<size_t> seen(capacity, 0);
+			const size_t originalMain = mainRange;
+			size_t output = 0;
+			for (size_t i = 0; i < ranges.size(); ++i) {
+				bool duplicate = false;
+				if (ranges[i].Empty()) {
+					size_t slot = hashPosition(ranges[i].caret) & (capacity - 1);
+					while (seen[slot] && ranges[seen[slot] - 1].caret != ranges[i].caret)
+						slot = (slot + 1) & (capacity - 1);
+					duplicate = seen[slot] != 0;
+					if (!duplicate) seen[slot] = output + 1;
+				}
+				if (!duplicate) {
+					if (output != i) ranges[output] = ranges[i];
+					++output;
+				} else if (i <= originalMain) {
+					--mainRange;
+				}
+			}
+			ranges.resize(output);
+			Reset();
+			return;
+		} catch (const std::bad_alloc &) {
+			// Preserve noexcept and selection semantics when temporary storage is unavailable.
+		}
+	}
 	for (size_t i = 0; i < ranges.size() - 1; i++) {
 		if (ranges[i].Empty()) {
 			size_t j = i + 1;

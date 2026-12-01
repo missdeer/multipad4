@@ -5,6 +5,8 @@
 #include "EditScopeTests.h"
 #include <source_location>
 #include <stdexcept>
+#include <chrono>
+#include <fstream>
 inline void RunEditorFeatureTests(EditorDocument &document) {
     auto require = [](bool condition, std::source_location where = std::source_location::current()) {
         if (!condition)
@@ -16,6 +18,64 @@ inline void RunEditorFeatureTests(EditorDocument &document) {
         document.search = {};
         document.Send(SCI_SELECTALL);
     };
+    wchar_t selectionBenchmark[MAX_PATH]{};
+    if (GetEnvironmentVariableW(L"MULTIPAD4_SELECTION_BENCHMARK", selectionBenchmark, MAX_PATH)) {
+        std::ofstream output{std::filesystem::path(selectionBenchmark)};
+        output << "count,round,key_us,delete_us\n";
+        document.Send(SCI_SETMULTIPLESELECTION, 1);
+        document.Send(SCI_SETADDITIONALSELECTIONTYPING, 1);
+        for (int count : {1, 10, 100, 1000, 10000}) {
+            std::string text;
+            for (int i = 0; i < count; ++i) text += "ab\n";
+            load(text.c_str());
+            for (int round = -3; round < 30; ++round) {
+                document.Send(SCI_SETSELECTION, 1, 1);
+                for (int i = 1; i < count; ++i) document.Send(SCI_ADDSELECTION, i * 3 + 1, i * 3 + 1);
+                const auto start = std::chrono::steady_clock::now();
+                ::SendMessageW(document.hwnd, WM_CHAR, 'x', 0);
+                const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
+                require(document.Send(SCI_GETSELECTIONS) == count);
+                const auto deleteStart = std::chrono::steady_clock::now();
+                document.Send(SCI_DELETEBACK);
+                const double deleteUs = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - deleteStart).count();
+                require(document.Text() == text);
+                document.Send(SCI_EMPTYUNDOBUFFER);
+                if (round >= 0) output << count << ',' << round << ',' << us << ',' << deleteUs << '\n';
+            }
+        }
+        document.Send(SCI_SETMULTIPLESELECTION, 0);
+        document.Send(SCI_SETADDITIONALSELECTIONTYPING, 0);
+    }
+    // Exercise the large-selection path through typing, deletion and undo/redo.
+    const auto multiple = document.Send(SCI_GETMULTIPLESELECTION);
+    const auto additional = document.Send(SCI_GETADDITIONALSELECTIONTYPING);
+    std::string manyLines, insertedLines;
+    for (int i = 0; i < 100; ++i) { manyLines += "ab\n"; insertedLines += "axb\n"; }
+    load(manyLines.c_str());
+    document.Send(SCI_SETMULTIPLESELECTION, 1);
+    document.Send(SCI_SETADDITIONALSELECTIONTYPING, 1);
+    document.Send(SCI_SETSELECTION, 1, 1);
+    for (int i = 1; i < 100; ++i) document.Send(SCI_ADDSELECTION, i * 3 + 1, i * 3 + 1);
+    document.Send(SCI_ROTATESELECTION);
+    ::SendMessageW(document.hwnd, WM_CHAR, 'x', 0);
+    if (document.Text() != insertedLines || document.Send(SCI_GETSELECTIONS) != 100)
+        throw std::runtime_error("Selection typing: count=" + std::to_string(document.Send(SCI_GETSELECTIONS)) + " text=" + document.Text().substr(0, 30));
+    document.Send(SCI_UNDO);
+    require(document.Text() == manyLines);
+    document.Send(SCI_REDO);
+    require(document.Text() == insertedLines);
+    document.Send(SCI_SETSELECTION, 2, 2);
+    for (int i = 1; i < 100; ++i) document.Send(SCI_ADDSELECTION, i * 4 + 2, i * 4 + 2);
+    document.Send(SCI_DELETEBACK);
+    require(document.Text() == manyLines);
+    const auto multiPaste = document.Send(SCI_GETMULTIPASTE);
+    document.Send(SCI_SETMULTIPASTE, SC_MULTIPASTE_EACH);
+    document.Send(SCI_COPYTEXT, 1, reinterpret_cast<LPARAM>("x"));
+    document.Send(SCI_PASTE);
+    require(document.Text() == insertedLines);
+    document.Send(SCI_SETMULTIPASTE, multiPaste);
+    document.Send(SCI_SETMULTIPLESELECTION, multiple);
+    document.Send(SCI_SETADDITIONALSELECTIONTYPING, additional);
     // Exercise the upstream backspace/virtual-space refactor through the host.
     const auto backspaceUnindents = document.Send(SCI_GETBACKSPACEUNINDENTS);
     const auto indent = document.Send(SCI_GETINDENT);
