@@ -83,11 +83,17 @@ void LineLayout::Resize(int maxLineLength_) noexcept {
 		constexpr size_t sentinel = sizeof(int); // fix out-of-bounds read for KeyFromString()
 		constexpr size_t alignment = sizeof(XYPOSITION)*2;
 		unsigned length = maxLineLength_ + sentinel;
+		if (maxLineLength_ >= preparationBlockSize) length = NP2_align_up(length, preparationBlockSize);
 		length = NP2_align_up(length, alignment);
 		const size_t lineAllocation = length;
 		length -= sentinel;
 		maxLineLength = length;
-		auto chars_ = HeapPointerFreer::make_unique<char[]>(lineAllocation*(2 + sizeof(XYPOSITION)));
+		// Demand-zero virtual storage keeps the existing contiguous pointer contract.
+		const size_t bytes = lineAllocation*(2 + sizeof(XYPOSITION));
+		const bool virtualStorage = maxLineLength_ >= preparationBlockSize;
+		char *storage = virtualStorage ? static_cast<char *>(VirtualAlloc(nullptr, bytes,
+			MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) : static_cast<char *>(HeapAlloc(g_hDefaultHeap, HEAP_ZERO_MEMORY, bytes));
+		std::unique_ptr<char[], StorageFreer> chars_(storage, StorageFreer{virtualStorage});
 		chars.swap(chars_);
 		styles = reinterpret_cast<unsigned char *>(chars.get() + lineAllocation);
 		// Extra position allocated as sometimes the Windows
@@ -95,6 +101,7 @@ void LineLayout::Resize(int maxLineLength_) noexcept {
 		positions = reinterpret_cast<XYPOSITION *>(styles + lineAllocation);
 		lineStarts.reset();
 		bidiData.reset();
+		preparedLength = 0;
 	}
 }
 
@@ -112,12 +119,11 @@ void LineLayout::EnsureBidiData() {
 }
 
 void LineLayout::ClearPositions() const noexcept {
-	const unsigned length = numCharsInLine + sizeof(int);
-	//std::fill_n(positions, length, 0.0f);
-	memset(positions, 0, length * sizeof(XYPOSITION));
+	positions[0] = 0;
 }
 
 void LineLayout::Invalidate(ValidLevel validity_) noexcept {
+	if (validity_ == ValidLevel::invalid) reusablePrefix = -1;
 	if (validity > validity_)
 		validity = validity_;
 }
@@ -730,6 +736,32 @@ void LineLayoutCache::SetLevel(LineCache level_) noexcept {
 	}
 }
 
+void LineLayoutCache::InvalidateFrom(Sci::Line line, int offset) noexcept {
+	if (cache.empty()) return;
+	std::array<size_t, 3> slots{0, 1, 0};
+	size_t count = 2;
+	if (level == LineCache::Document) {
+		slots[0] = line;
+		count = 1;
+	} else if (level == LineCache::Page) {
+		const size_t gap = cache.size()/2;
+		const size_t pos = 1 + line%gap;
+		slots = {0, pos, pos + gap};
+		count = slots.size();
+	}
+	for (size_t index = 0; index < count; ++index) {
+		if (slots[index] >= cache.size()) continue;
+		const auto &ll = cache[slots[index]];
+		if (ll && ll->LineNumber() == line && ll->validity != LineLayout::ValidLevel::invalid) {
+			// A new break must not change the subdivision decision for the retained run.
+			const int safeOffset = std::max(0, offset - BreakFinder::lengthStartSubdivision);
+			const auto end = std::lower_bound(ll->checkpoints.begin(), ll->checkpoints.end(), safeOffset);
+			const int prefix = end == ll->checkpoints.begin() ? 0 : *std::prev(end);
+			ll->reusablePrefix = ll->reusablePrefix < 0 ? prefix : std::min(prefix, ll->reusablePrefix);
+		}
+	}
+}
+
 std::shared_ptr<LineLayout> LineLayoutCache::Retrieve(Sci::Line lineNumber, Sci::Line lineCaret, int maxChars, int styleClock_,
 	Sci::Line linesOnScreen, Sci::Line linesInDoc, Sci::Line topLine) {
 	AllocateForLevel(linesOnScreen, linesInDoc);
@@ -966,7 +998,7 @@ void BreakFinder::Insert(Sci::Position val) {
 }
 
 BreakFinder::BreakFinder(const LineLayout *ll_, const Selection *psel, ForwardRange lineRange_, Sci::Position posLineStart,
-	XYPOSITION xStart, BreakFor breakFor, const EditModel &model, const ViewStyle *pvsDraw, uint32_t posInLine) :
+	XYPOSITION xStart, BreakFor breakFor, const EditModel &model, const ViewStyle *pvsDraw, uint32_t posInLine, int layoutLimit) :
 	ll(ll_),
 	nextBreak(static_cast<int>(lineRange_.First())),
 	subBreak(-1),
@@ -990,6 +1022,7 @@ BreakFinder::BreakFinder(const LineLayout *ll_, const Selection *psel, ForwardRa
 	}
 
 	currentPos = nextBreak;
+	if (breakFor == BreakFor::Layout) stopPos = std::min(stopPos, layoutLimit);
 	if (breakFor == BreakFor::Layout && posInLine < static_cast<uint32_t>(stopPos)) {
 		posInLine = std::max(posInLine, currentPos + model.maxParallelLayoutLength);
 		if (posInLine < static_cast<uint32_t>(stopPos)) {

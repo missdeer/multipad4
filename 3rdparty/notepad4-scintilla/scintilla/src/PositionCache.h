@@ -53,11 +53,24 @@ private:
 	Sci::Line lineNumber;
 	int lenLineStarts = 0;
 public:
+	struct StorageFreer {
+		bool virtualStorage;
+		explicit StorageFreer(bool virtualStorage_ = false) noexcept : virtualStorage(virtualStorage_) {}
+		void operator()(char *ptr) const noexcept {
+			if (virtualStorage) VirtualFree(ptr, 0, MEM_RELEASE);
+			else HeapFree(g_hDefaultHeap, 0, ptr);
+		}
+	};
 	static constexpr int wrapWidthMinimum = 20;
 	static constexpr int wrapWidthInfinite = 0x7ffffff;
+	static constexpr int preparationBlockSize = 65536;
 
 	int maxLineLength = -1;
 	int lastSegmentEnd = 0;
+	int preparedLength = 0;
+	// Checkpoints retain text, styles and cumulative width at measured segment ends.
+	int reusablePrefix = -1;
+	std::vector<int> checkpoints;
 	int numCharsInLine = 0;
 	int numCharsBeforeEOL = 0;
 	enum class ValidLevel {
@@ -70,7 +83,7 @@ public:
 	unsigned char bracePreviousStyles[2]{};
 	int edgeColumn = 0;
 	int caretPosition = 0;
-	std::unique_ptr<char[], HeapPointerFreer> chars;
+	std::unique_ptr<char[], StorageFreer> chars;
 	unsigned char *styles = nullptr;
 	XYPOSITION *positions = nullptr;
 	std::unique_ptr<BidiData> bidiData;
@@ -122,10 +135,11 @@ public:
 	}
 	template <typename T>
 	[[nodiscard]] XYPOSITION GetPosition(T index) const noexcept {
-		return positions[index];
+		// Unprepared entries may still contain positions from an invalidated layout.
+		return index <= static_cast<T>(lastSegmentEnd) ? positions[index] : 0;
 	}
 	[[nodiscard]] XYPOSITION GetWidth(size_t end, size_t start) const noexcept {
-		return positions[end] - positions[start];
+		return GetPosition(end) - GetPosition(start);
 	}
 };
 
@@ -189,6 +203,7 @@ public:
 	~LineLayoutCache();
 	void Deallocate() noexcept;
 	void Invalidate(LineLayout::ValidLevel validity_) noexcept;
+	void InvalidateFrom(Sci::Line line, int offset) noexcept;
 	void SetLevel(Scintilla::LineCache level_) noexcept;
 	Scintilla::LineCache GetLevel() const noexcept {
 		return level;
@@ -304,7 +319,8 @@ public:
 		Layout = 4,
 	};
 	BreakFinder(const LineLayout *ll_, const Selection *psel, ForwardRange lineRange_, Sci::Position posLineStart,
-		XYPOSITION xStart, BreakFor breakFor, const EditModel &model, const ViewStyle *pvsDraw, uint32_t posInLine);
+		XYPOSITION xStart, BreakFor breakFor, const EditModel &model, const ViewStyle *pvsDraw, uint32_t posInLine,
+		int layoutLimit = 0x7fffffff);
 	// Deleted so BreakFinder objects can not be copied.
 	BreakFinder(const BreakFinder &) = delete;
 	BreakFinder(BreakFinder &&) = delete;

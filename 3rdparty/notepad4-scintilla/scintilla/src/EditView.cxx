@@ -436,7 +436,7 @@ struct LayoutWorker {
 	uint32_t Start(Sci::Position posLineStart, uint32_t posInLine, LayoutLineOption option) {
 		textUnicode = (model.pdoc->dbcsCodePage & (positionCacheUnicode >> 1)) << 1;
 		const int startPos = ll->lastSegmentEnd;
-		const int endPos = ll->numCharsInLine;
+		const int endPos = ll->preparedLength;
 		if (option < LayoutLineOption::Printing && endPos - startPos > blockSize*2 && !model.BidirectionalEnabled()) {
 			posInLine = std::max<uint32_t>(posInLine, std::max(startPos, ll->caretPosition)) + blockSize;
 			if (static_cast<int>(endPos - posInLine) < blockSize) {
@@ -449,7 +449,8 @@ struct LayoutWorker {
 			posInLine = endPos;
 		}
 
-		BreakFinder bfLayout(ll, nullptr, ForwardRange(startPos, endPos), posLineStart, 0, BreakFinder::BreakFor::Layout, model, nullptr, posInLine);
+		const int layoutLimit = endPos < ll->numCharsInLine ? endPos - BreakFinder::lengthStartSubdivision : endPos;
+		BreakFinder bfLayout(ll, nullptr, ForwardRange(startPos, endPos), posLineStart, 0, BreakFinder::BreakFor::Layout, model, nullptr, posInLine, layoutLimit);
 		do {
 			segmentList.push_back(bfLayout.Next());
 		} while (bfLayout.More());
@@ -556,7 +557,7 @@ uint32_t EditView::LayoutLine(const EditModel &model, Surface *surface, const Vi
 	width = std::max(width, LineLayout::wrapWidthMinimum);
 
 	auto validity = ll->validity;
-	if (validity == LineLayout::ValidLevel::checkTextAndStyle) {
+	if (validity == LineLayout::ValidLevel::checkTextAndStyle && ll->reusablePrefix < 0) {
 		const Sci::Position lineLength = (vstyle.viewEOL ? posLineEnd : model.pdoc->LineEnd(line)) - posLineStart;
 		validity = LineLayout::ValidLevel::invalid;
 		if (static_cast<int>(lineLength) == ll->numCharsInLine) {
@@ -566,7 +567,7 @@ uint32_t EditView::LayoutLine(const EditModel &model, Surface *surface, const Vi
 			// Check base line layout
 			const uint8_t * const styles = ll->styles;
 			if (lineLength != 0) {
-				allSame = model.pdoc->CheckRange(ll->chars.get(), reinterpret_cast<const char *>(styles), posLineStart, lineLength);
+				allSame = model.pdoc->CheckRange(ll->chars.get(), reinterpret_cast<const char *>(styles), posLineStart, ll->preparedLength);
 			}
 
 			const uint8_t styleByteLast = (posLineEnd == posLineStart) ? 0 : model.pdoc->StyleIndexAt(posLineEnd - 1);
@@ -578,14 +579,17 @@ uint32_t EditView::LayoutLine(const EditModel &model, Surface *surface, const Vi
 			}
 		}
 	}
+	if (validity == LineLayout::ValidLevel::checkTextAndStyle) validity = LineLayout::ValidLevel::invalid;
 	if (validity == LineLayout::ValidLevel::invalid) {
 		// Fill base line layout
 		const Sci::Position lineLength = posLineEnd - posLineStart;
-		model.pdoc->GetCharRange(ll->chars.get(), posLineStart, lineLength);
-		model.pdoc->GetStyleRange(ll->styles, posLineStart, lineLength);
 		const Sci::Position numCharsBeforeEOL = model.pdoc->LineEnd(line) - posLineStart;
 		const size_t numCharsInLine = vstyle.viewEOL ? lineLength : numCharsBeforeEOL;
-		const uint8_t styleByteLast = ll->styles[lineLength - 1]; // styles[-1] is zero sentinel
+		const uint8_t styleByteLast = lineLength ? model.pdoc->StyleIndexAt(posLineEnd - 1) : 0;
+		// EOL painting reads the actual line tail even while its middle is deferred.
+		const Sci::Position tailStart = std::max<Sci::Position>(0, numCharsBeforeEOL - 1);
+		model.pdoc->GetCharRange(ll->chars.get() + tailStart, posLineStart + tailStart, lineLength - tailStart);
+		model.pdoc->GetStyleRange(ll->styles + tailStart, posLineStart + tailStart, lineLength - tailStart);
 		// Extra element at the end of the line to hold end x position and act as
 		// Also triggers processing in the loops as this is a control character
 		memset(&ll->chars[numCharsInLine], 0, sizeof(int));
@@ -594,7 +598,10 @@ uint32_t EditView::LayoutLine(const EditModel &model, Surface *surface, const Vi
 
 		// Layout the line, determining the position of each character,
 		// with an extra element at the end for the end of the line.
-		ll->lastSegmentEnd = 0;
+		const int prefix = model.BidirectionalEnabled() ? 0 : std::max(0, std::min(ll->reusablePrefix, static_cast<int>(numCharsInLine)));
+		ll->lastSegmentEnd = prefix;
+		ll->checkpoints.erase(std::upper_bound(ll->checkpoints.begin(), ll->checkpoints.end(), prefix), ll->checkpoints.end());
+		ll->reusablePrefix = -1;
 		ll->numCharsInLine = static_cast<int>(numCharsInLine);
 		ll->numCharsBeforeEOL = static_cast<int>(numCharsBeforeEOL);
 
@@ -603,6 +610,8 @@ uint32_t EditView::LayoutLine(const EditModel &model, Surface *surface, const Vi
 		ll->widthLine = LineLayout::wrapWidthInfinite;
 		ll->lines = 1;
 		ll->ClearPositions();
+		ll->preparedLength = prefix;
+		if (static_cast<int>(numCharsInLine) != prefix) ll->positions[numCharsInLine] = 0;
 		if (numCharsInLine == 0) {
 			// empty line with viewEOL disabled
 			ll->widthLine = width;
@@ -626,6 +635,20 @@ uint32_t EditView::LayoutLine(const EditModel &model, Surface *surface, const Vi
 		//const ElapsedPeriod period;
 		//posInLine = ll->numCharsInLine; // whole line
 		LayoutWorker worker{ ll, vstyle, surface, posCache, model, {}};
+		int prepareEnd = ll->numCharsInLine;
+		if (option < LayoutLineOption::Printing && !model.BidirectionalEnabled()) {
+			const int required = std::max({posInLine, ll->caretPosition, ll->lastSegmentEnd});
+			const Sci::Position budget = static_cast<Sci::Position>(required) + LineLayout::preparationBlockSize + BreakFinder::lengthStartSubdivision;
+			prepareEnd = static_cast<int>(std::min<Sci::Position>(prepareEnd, budget));
+			prepareEnd = static_cast<int>(model.pdoc->MovePositionOutsideChar(posLineStart + prepareEnd, 1) - posLineStart);
+		}
+		if (prepareEnd > ll->preparedLength) {
+			const int start = ll->preparedLength;
+			model.pdoc->GetCharRange(ll->chars.get() + start, posLineStart + start, prepareEnd - start);
+			model.pdoc->GetStyleRange(ll->styles + start, posLineStart + start, prepareEnd - start);
+			memset(ll->positions + start + 1, 0, static_cast<size_t>(prepareEnd - start)*sizeof(XYPOSITION));
+			ll->preparedLength = prepareEnd;
+		}
 		const uint32_t threadCount = worker.Start(posLineStart, posInLine, option);
 
 		// Accumulate absolute positions from relative positions within segments and expand tabs
@@ -647,6 +670,9 @@ uint32_t EditView::LayoutLine(const EditModel &model, Surface *surface, const Vi
 			for (int i = 0; i < ts.length; i++) {
 				xPosition = ll->positions[iByte] + xBeginSegment;
 				ll->positions[iByte++] = xPosition;
+			}
+			if (ll->numCharsInLine >= LineLayout::preparationBlockSize && (ll->checkpoints.empty() || ts.end() - ll->checkpoints.back() >= EditModel::ParallelLayoutBlockSize)) {
+				ll->checkpoints.push_back(ts.end());
 			}
 		}
 
@@ -729,6 +755,17 @@ uint32_t EditView::LayoutLine(const EditModel &model, Surface *surface, const Vi
 	}
 	ll->validity = validity;
 	return wrappedBytes;
+}
+
+void EditView::LayoutLineToX(const EditModel &model, Surface *surface, const ViewStyle &vstyle,
+	LineLayout *ll, int width, LayoutLineOption option, XYPOSITION x) {
+	LayoutLine(model, surface, vstyle, ll, width, option);
+	while (ll->PartialPosition() && ll->GetPosition(ll->lastSegmentEnd) < x) {
+		const XYPOSITION measuredWidth = ll->GetPosition(ll->lastSegmentEnd);
+		const int required = measuredWidth > 0 ? static_cast<int>(std::min<double>(ll->numCharsInLine,
+			static_cast<double>(ll->lastSegmentEnd)*x/measuredWidth + LineLayout::preparationBlockSize)) : ll->lastSegmentEnd;
+		LayoutLine(model, surface, vstyle, ll, width, LayoutLineOption::ManualUpdate, required);
+	}
 }
 
 // Fill the LineLayout bidirectional data fields according to each char style
@@ -855,7 +892,7 @@ SelectionPosition EditView::SPositionFromLocation(Surface *surface, const EditMo
 	const Sci::Position posLineStart = model.pdoc->LineStart(lineDoc);
 	if (surface) {
 		auto const ll = RetrieveLineLayout(lineDoc, model);
-		LayoutLine(model, surface, vs, ll.get(), model.wrapWidth, LayoutLineOption::AutoUpdate);
+		LayoutLineToX(model, surface, vs, ll.get(), model.wrapWidth, LayoutLineOption::AutoUpdate, static_cast<XYPOSITION>(pt.x));
 		const Sci::Line lineStartSet = model.pcs->DisplayFromDoc(lineDoc);
 		const int subLine = static_cast<int>(visibleLine - lineStartSet);
 		if (subLine < ll->lines) {
@@ -907,7 +944,7 @@ SelectionPosition EditView::SPositionFromLocation(Surface *surface, const EditMo
 SelectionPosition EditView::SPositionFromLineX(Surface *surface, const EditModel &model, Sci::Line lineDoc, int x, const ViewStyle &vs) {
 	if (surface) {
 		auto const ll = RetrieveLineLayout(lineDoc, model);
-		LayoutLine(model, surface, vs, ll.get(), model.wrapWidth, LayoutLineOption::AutoUpdate);
+		LayoutLineToX(model, surface, vs, ll.get(), model.wrapWidth, LayoutLineOption::AutoUpdate, static_cast<XYPOSITION>(x));
 		const Sci::Position posLineStart = model.pdoc->LineStart(lineDoc);
 		const Range rangeSubLine = ll->SubLineRange(0, LineLayout::Scope::visibleOnly);
 		const XYPOSITION subLineStart = ll->GetPosition(rangeSubLine.start);
@@ -2760,7 +2797,8 @@ void EditView::PaintText(Surface *surfaceWindow, const EditModel &model, const V
 				if (lineDoc != lineDocPrevious) {
 					lineDocPrevious = lineDoc;
 					ll = RetrieveLineLayout(lineDoc, model);
-					LayoutLine(model, surface, vsDraw, ll.get(), model.wrapWidth, LayoutLineOption::PaintText);
+					LayoutLineToX(model, surface, vsDraw, ll.get(), model.wrapWidth, LayoutLineOption::PaintText,
+						model.xOffset + rcTextArea.Width());
 					if (model.BidirectionalEnabled()) {
 						// Fill the line bidi data
 						UpdateBidiData(model, vsDraw, ll.get());

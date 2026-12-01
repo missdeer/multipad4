@@ -2943,6 +2943,14 @@ constexpr Sci::Position MovePositionForDeletion(Sci::Position position, Sci::Pos
 }
 
 void Editor::NotifyModified(Document *, DocModification mh, void *) {
+	if (mh.linesAdded != 0 && FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
+		view.llc.Invalidate(LineLayout::ValidLevel::invalid);
+	}
+	if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText | ModificationFlags::ChangeStyle)
+		&& mh.linesAdded == 0) {
+		const Sci::Line line = pdoc->SciLineFromPosition(mh.position);
+		view.llc.InvalidateFrom(line, static_cast<int>(mh.position - pdoc->LineStart(line)));
+	}
 	// omitted ContainerNeedsUpdate(Update::Content);
 	if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
 		ContainerNeedsUpdate(Update::Text);
