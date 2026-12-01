@@ -5,6 +5,7 @@ file(GLOB SCI_ORIGINAL_SOURCES CONFIGURE_DEPENDS
   "${SCI_ROOT}/lexlib/*.cxx" "${SCI_ROOT}/lexers/*.cxx")
 option(MULTIPAD4_LEXER_METRICS "Trace lexer character reads for benchmarks" OFF)
 option(MULTIPAD4_AUTOCOMPLETE_METRICS "Trace completion item reads in the test build" OFF)
+option(MULTIPAD4_LITERAL_SEARCH_METRICS "Count literal table preparation in the test build" OFF)
 if(DEFINED ENV{MULTIPAD4_LEXER_METRICS})
   set(MULTIPAD4_LEXER_METRICS "$ENV{MULTIPAD4_LEXER_METRICS}" CACHE BOOL "Trace lexer character reads" FORCE)
 endif()

@@ -1,0 +1,12 @@
+case,calls,preparations,copied_bytes
+first,1,1,2
+repeat,2,1,2
+same-address-new-bytes,3,2,4
+direction,4,3,6
+word-option,5,3,6
+encoding,6,3,6
+long-fallback,7,4,6
+restore-small,8,4,6
+single-byte,9,4,6
+miss,10,5,8
+repeat-miss,11,5,8

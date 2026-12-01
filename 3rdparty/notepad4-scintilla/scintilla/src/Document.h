@@ -382,6 +382,12 @@ private:
 	LineAnnotation *EOLAnnotations() const noexcept;
 
 	std::unique_ptr<RegexSearchBase> regex;
+	struct LiteralSearchCache {
+		char pattern[64];
+		Sci::Position shifts[256];
+		Sci::Position length = 0;
+		int increment = 0;
+	} literalSearchCache;
 	std::unique_ptr<LexInterface> pli;
 	std::unique_ptr<DBCSCharClassify> dbcsCharClass;
 

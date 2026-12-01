@@ -10,6 +10,23 @@
 #include "AutocompletePrefixTests.h"
 inline void RunEditorFeatureTests(EditorDocument &document) {
     RunAutocompletePrefixTests(document);
+    document.Load({"ab ab AB ab"});
+    document.search = {};
+    document.search.findText = L"ab";
+    document.search.replaceText = L"xy";
+    document.search.flags = SCFIND_MATCHCASE;
+    document.search.wrap = false;
+    document.Send(SCI_SETSEL, 0, 0);
+    for (LRESULT position : {0, 3, 9}) {
+        if (!document.FindNext() || document.Send(SCI_GETSELECTIONSTART) != position)
+            throw std::runtime_error("Cached literal Find Next regression");
+    }
+    document.Send(SCI_SETSAVEPOINT);
+    if (document.ReplaceAll() != 3 || document.Text() != "xy xy AB xy")
+        throw std::runtime_error("Cached literal Replace All regression");
+    document.Send(SCI_UNDO);
+    if (document.Text() != "ab ab AB ab" || document.Send(SCI_GETMODIFY))
+        throw std::runtime_error("Cached literal replacement undo regression");
     auto require = [](bool condition, std::source_location where = std::source_location::current()) {
         if (!condition)
             throw std::runtime_error("Advanced edit assertion at line " + std::to_string(where.line()));

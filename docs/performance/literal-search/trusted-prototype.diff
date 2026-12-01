@@ -1,0 +1,12 @@
+--- a/3rdparty/notepad4-scintilla/scintilla/src/Document.cxx
++++ b/3rdparty/notepad4-scintilla/scintilla/src/Document.cxx
+@@ -2335,8 +2335,7 @@
+ 		if (lengthFind > 1 && lengthFind <= static_cast<Sci::Position>(sizeof(literalSearchCache.pattern))) {
+ 			auto &cache = literalSearchCache;
+ 			shiftTable = cache.shifts;
+-			prepareShiftTable = cache.length != lengthFind || cache.increment != increment ||
+-				memcmp(cache.pattern, search, lengthFind) != 0;
++			prepareShiftTable = cache.length == 0;
+ 			if (prepareShiftTable) {
+ 				memcpy(cache.pattern, search, lengthFind);
+ 				cache.length = lengthFind;

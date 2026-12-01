@@ -254,6 +254,13 @@ if(BUILD_TESTING)
   target_include_directories(selection_dedup_tests PRIVATE 3rdparty/notepad4-scintilla/scintilla/src)
   target_compile_options(selection_dedup_tests PRIVATE ${MULTIPAD4_WARNINGS})
   add_test(NAME selection_dedup COMMAND selection_dedup_tests)
+  add_executable(literal_search_tests tests/LiteralSearchTests.cpp src/ScintillaHost.cpp)
+  target_link_libraries(literal_search_tests PRIVATE notepad4_scintilla_tests comctl32 psapi)
+  target_include_directories(literal_search_tests BEFORE PRIVATE
+    "${PROJECT_BINARY_DIR}/framework-compat/notepad4_scintilla_tests/ScintillaCore"
+    3rdparty/notepad4-scintilla/scintilla/src 3rdparty/notepad4-scintilla/scintilla/lexlib)
+  target_compile_options(literal_search_tests PRIVATE ${MULTIPAD4_WARNINGS})
+  add_test(NAME literal_search COMMAND literal_search_tests)
   set_tests_properties(scintilla_line_index PROPERTIES TIMEOUT 30)
   target_compile_definitions(multipad_files_tests PUBLIC MULTIPAD4_SEARCH_TEST_HOOKS)
   add_executable(search_cancellation_benchmark tests/SearchCancellationBenchmark.cpp)

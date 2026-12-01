@@ -10,6 +10,7 @@
 #include <array>
 #include <source_location>
 #include <cmath>
+#include "LiteralSearchMetrics.h"
 // Search and replacement do not invoke the host case-conversion command.
 char* EditMapTextCase(int, const char*, size_t&, UINT) noexcept { std::terminate(); }
 using Clock = std::chrono::steady_clock;
@@ -47,6 +48,35 @@ int main(int argc, char** argv) {
         Require(Scintilla_RegisterClasses(GetModuleHandleW(nullptr)));
         Editor editor;
         std::atomic<bool> cancel{false};
+        if (argc > 1 && std::string_view(argv[1]) == "--literal-benchmark") {
+            std::puts("length,density,round,replace_us,count,bytes,preparations,copied_bytes");
+            for (int length : {2, 4, 8, 16, 64, 65}) for (int density = 0; density < 3; ++density) {
+                const std::string needle = std::string(length - 1, 'a') + 'b';
+                std::string input(65536, 'x');
+                const size_t stride = density == 0 ? length + 1 : 4096;
+                size_t expectedCount = 0;
+                if (density != 2) for (size_t at = 0; at + needle.size() <= input.size(); at += stride) { input.replace(at, needle.size(), needle); ++expectedCount; }
+                auto expected = input;
+                for (size_t at = 0; (at = expected.find(needle, at)) != std::string::npos; ++at) expected.replace(at, needle.size(), "Q");
+                for (int round = -3; round < 30; ++round) {
+                    literalSearchMetrics::Reset();
+                    const auto begin = Clock::now();
+                    auto result = files::ReplaceContents({input}, {needle, "Q", SCFIND_MATCHCASE, false}, cancel);
+                    const double us = std::chrono::duration<double, std::micro>(Clock::now() - begin).count();
+                    Require(result.replacements == expectedCount && result.text.utf8 == expected);
+                    if (round >= 0) std::printf("%d,%d,%d,%.3f,%zu,%zu,%llu,%llu\n", length, density, round, us,
+                        result.replacements, result.text.utf8.size(), literalSearchMetrics::preparations, literalSearchMetrics::copiedBytes);
+                }
+            }
+            FILETIME created{}, exited{}, kernel{}, user{};
+            GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+            const auto ticks = [](FILETIME value) { return (static_cast<unsigned long long>(value.dwHighDateTime) << 32) | value.dwLowDateTime; };
+            PROCESS_MEMORY_COUNTERS memory{}; memory.cb = sizeof(memory);
+            GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory));
+            std::fprintf(stderr, "cpu_seconds=%.6f,peak_private_bytes=%zu,peak_working_set_bytes=%zu\n",
+                (ticks(kernel) + ticks(user)) / 10000000.0, memory.PeakPagefileUsage, memory.PeakWorkingSetSize);
+            return 0;
+        }
         if (argc > 1) {
             const bool worker = std::string(argv[1]).starts_with("worker");
             const bool cancellation = std::string(argv[1]) == "worker-cancel";
@@ -82,6 +112,7 @@ int main(int argc, char** argv) {
         }
         const int regex = SCFIND_REGEXP | SCFIND_POSIX | SCFIND_CXX11REGEX;
         for (auto [input, pattern] : std::vector<std::pair<std::string, files::ReplacePattern>>{
+            {"ab ab AB ab", {"ab", "xy", SCFIND_MATCHCASE, false}},
             {"one ONE stone one_ one", {"one", "two", SCFIND_WHOLEWORD, false}},
             {"é É 中文", {"é", "e", 0, false}},
             {"abc abc", {"(a)(bc)", "$2-$1", regex, true}},
