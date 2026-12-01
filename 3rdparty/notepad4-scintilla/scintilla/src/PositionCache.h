@@ -203,7 +203,7 @@ public:
 	~LineLayoutCache();
 	void Deallocate() noexcept;
 	void Invalidate(LineLayout::ValidLevel validity_) noexcept;
-	void InvalidateFrom(Sci::Line line, int offset) noexcept;
+	void InvalidateFrom(Sci::Line line, Sci::Line lastLine, int offset) noexcept;
 	void SetLevel(Scintilla::LineCache level_) noexcept;
 	Scintilla::LineCache GetLevel() const noexcept {
 		return level;

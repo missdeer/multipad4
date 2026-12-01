@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <psapi.h>
 #include "Scintilla.h"
+#include "SciLexer.h"
 #include <chrono>
 #include <cstdio>
 #include <stdexcept>
@@ -146,6 +147,7 @@ int main(int argc, char** argv) {
             Scintilla_ReleaseResources();
             return 0;
         }
+        send(SCI_SETLEXER, SCLEX_CONTAINER);
         const std::string horizontal(256 * 1024, 'a');
         for (const int cache : {SC_CACHE_NONE, SC_CACHE_CARET, SC_CACHE_PAGE, SC_CACHE_DOCUMENT}) {
             send(SCI_SETLAYOUTCACHE, cache);
@@ -154,6 +156,27 @@ int main(int argc, char** argv) {
             send(SCI_INSERTTEXT, horizontal.size()/2, reinterpret_cast<LPARAM>("\tZ"));
             checkFreshLayout();
         }
+        send(SCI_STYLESETFONT, 1, reinterpret_cast<LPARAM>("Arial"));
+        send(SCI_STYLESETSIZE, 1, 24);
+        const std::string multipleLines = "header\n" + horizontal;
+        for (const int cache : {SC_CACHE_PAGE, SC_CACHE_DOCUMENT}) {
+            send(SCI_SETLAYOUTCACHE, cache);
+            send(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>(multipleLines.c_str()));
+            send(SCI_POINTXFROMPOSITION, 0, multipleLines.size());
+            send(SCI_INSERTTEXT, 100007, reinterpret_cast<LPARAM>("x"));
+            const auto length = send(SCI_GETLENGTH);
+            send(SCI_STARTSTYLING, 0);
+            send(SCI_SETSTYLING, length, 1);
+            Require(send(SCI_GETSTYLEINDEXAT, 0) == 1);
+            const auto cachedX = send(SCI_POINTXFROMPOSITION, 0, length);
+            std::string text(static_cast<size_t>(length) + 1, '\0');
+            send(SCI_GETTEXT, text.size(), reinterpret_cast<LPARAM>(text.data()));
+            send(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>(text.c_str()));
+            send(SCI_STARTSTYLING, 0);
+            send(SCI_SETSTYLING, length, 1);
+            Require(cachedX == send(SCI_POINTXFROMPOSITION, 0, length));
+        }
+        send(SCI_STYLECLEARALL);
         send(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>(horizontal.c_str()));
         send(SCI_SETSCROLLWIDTH, 3000000);
         send(SCI_SETXOFFSET, 700000);

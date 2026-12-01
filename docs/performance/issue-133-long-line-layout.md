@@ -15,8 +15,10 @@ style and position accesses. Preparation copies a 64 KiB prefix block plus
 the existing segment subdivision and character-boundary decisions intact.
 
 Sparse checkpoints retain measured segment boundaries and cumulative widths.
-Same-line text/style notifications invalidate from a preceding checkpoint,
-including a conservative 4 KiB rewind. The retained prefix includes its original
+Text/style notifications invalidate from a preceding checkpoint, including a
+conservative 4 KiB rewind. Style spans invalidate every touched cached line;
+single-line changes examine at most three slots, and multiline changes visit
+the covered document-cache range or the bounded page cache. The retained prefix includes its original
 tab advance and measured shaping segments. Line-count changes and existing
 font/configuration invalidation discard reuse. Painting and X hit-testing demand
 enough measured width for the viewport; explicit position requests prepare the
@@ -52,7 +54,9 @@ alternate baseline/optimized execution order. Each process visits 128 B, 1 MiB,
 8 MiB and 32 MiB inputs in that order. Raw samples are in
 [issue-133-long-line-layout.csv](issue-133-long-line-layout.csv). Quantiles use
 nearest rank; with 15 samples, the observed p95 and p99 both equal the maximum.
-They describe these samples, not a population tail estimate.
+They describe these samples, not a population tail estimate. The recorded core
+is `f1e7281`; subsequent compiler-initialization and multiline-style invalidation
+fixes do not change the layout work in this unstyled single-line workload.
 
 Median milliseconds:
 
@@ -118,7 +122,10 @@ combining characters, emoji, ligatures, CJK, Arabic, wrapping, style changes,
 font changes, zoom, shared-document views, horizontal scroll/hit-testing,
 keyboard movement and printing. DirectWrite bidi uses a paragraph larger than
 64 KiB to exercise complete preparation, plus a small mixed-script geometry
-case. Different CR/LF styles exercise EOL sentinels with EOL visible and hidden.
+case. Style regressions use the container lexer with a real style buffer and
+assert style bytes. A multiline style span after an edit on a later cached line
+checks that pending prefix reuse cannot retain old widths. Different CR/LF styles
+exercise EOL sentinels with EOL visible and hidden.
 
 Visible test-window exports for first screen, middle, end, horizontal hit-test,
 hidden/shown EOL and mixed-script bidi rendering are pixel-identical to the

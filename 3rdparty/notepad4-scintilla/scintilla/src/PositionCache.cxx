@@ -72,7 +72,7 @@ void BidiData::Resize(size_t maxLineLength_) {
 }
 
 LineLayout::LineLayout(Sci::Line lineNumber_, int maxLineLength_) noexcept:
-	lineNumber{lineNumber_} {
+	lineNumber{lineNumber_}, chars{nullptr, StorageFreer{false}} {
 	Resize(maxLineLength_);
 }
 
@@ -736,8 +736,23 @@ void LineLayoutCache::SetLevel(LineCache level_) noexcept {
 	}
 }
 
-void LineLayoutCache::InvalidateFrom(Sci::Line line, int offset) noexcept {
+void LineLayoutCache::InvalidateFrom(Sci::Line line, Sci::Line lastLine, int offset) noexcept {
 	if (cache.empty()) return;
+	const auto invalidate = [&](const std::shared_ptr<LineLayout> &ll) {
+		if (ll && ll->LineNumber() >= line && ll->LineNumber() <= lastLine && ll->validity != LineLayout::ValidLevel::invalid) {
+			// A new break must not change the subdivision decision for the retained run.
+			const int safeOffset = ll->LineNumber() == line ? std::max(0, offset - BreakFinder::lengthStartSubdivision) : 0;
+			const auto end = std::lower_bound(ll->checkpoints.begin(), ll->checkpoints.end(), safeOffset);
+			const int prefix = end == ll->checkpoints.begin() ? 0 : *std::prev(end);
+			ll->reusablePrefix = ll->reusablePrefix < 0 ? prefix : std::min(prefix, ll->reusablePrefix);
+		}
+	};
+	if (lastLine != line) {
+		const size_t first = level == LineCache::Document ? static_cast<size_t>(line) : 0;
+		const size_t end = level == LineCache::Document ? std::min(cache.size(), static_cast<size_t>(lastLine) + 1) : cache.size();
+		for (size_t index = first; index < end; ++index) invalidate(cache[index]);
+		return;
+	}
 	std::array<size_t, 3> slots{0, 1, 0};
 	size_t count = 2;
 	if (level == LineCache::Document) {
@@ -751,14 +766,7 @@ void LineLayoutCache::InvalidateFrom(Sci::Line line, int offset) noexcept {
 	}
 	for (size_t index = 0; index < count; ++index) {
 		if (slots[index] >= cache.size()) continue;
-		const auto &ll = cache[slots[index]];
-		if (ll && ll->LineNumber() == line && ll->validity != LineLayout::ValidLevel::invalid) {
-			// A new break must not change the subdivision decision for the retained run.
-			const int safeOffset = std::max(0, offset - BreakFinder::lengthStartSubdivision);
-			const auto end = std::lower_bound(ll->checkpoints.begin(), ll->checkpoints.end(), safeOffset);
-			const int prefix = end == ll->checkpoints.begin() ? 0 : *std::prev(end);
-			ll->reusablePrefix = ll->reusablePrefix < 0 ? prefix : std::min(prefix, ll->reusablePrefix);
-		}
+		invalidate(cache[slots[index]]);
 	}
 }
 

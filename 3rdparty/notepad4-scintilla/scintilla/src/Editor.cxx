@@ -2949,7 +2949,9 @@ void Editor::NotifyModified(Document *, DocModification mh, void *) {
 	if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText | ModificationFlags::ChangeStyle)
 		&& mh.linesAdded == 0) {
 		const Sci::Line line = pdoc->SciLineFromPosition(mh.position);
-		view.llc.InvalidateFrom(line, static_cast<int>(mh.position - pdoc->LineStart(line)));
+		const Sci::Line lastLine = FlagSet(mh.modificationType, ModificationFlags::ChangeStyle) && mh.length > 0
+			? pdoc->SciLineFromPosition(mh.position + mh.length - 1) : line;
+		view.llc.InvalidateFrom(line, lastLine, static_cast<int>(mh.position - pdoc->LineStart(line)));
 	}
 	// omitted ContainerNeedsUpdate(Update::Content);
 	if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
