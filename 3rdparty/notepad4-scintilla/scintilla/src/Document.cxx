@@ -2330,16 +2330,26 @@ Sci::Position Document::FindText(Sci::Position minPos, Sci::Position maxPos, con
 		// https://www-igm.univ-mlv.fr/~lecroq/string/index.html
 		// https://www-igm.univ-mlv.fr/~lecroq/string/node19.html
 		// https://www.inf.hs-flensburg.de/lang/algorithmen/pattern/sundayen.htm
-		auto& shiftTable = searchBuffer.shiftTable;
-		if (lengthFind != 1) {
+		Sci::Position *shiftTable = searchBuffer.shiftTable;
+		bool prepareShiftTable = lengthFind != 1;
+		if (lengthFind > 1 && lengthFind <= static_cast<Sci::Position>(sizeof(literalSearchCache.pattern))) {
+			auto &cache = literalSearchCache;
+			shiftTable = cache.shifts;
+			prepareShiftTable = cache.length != lengthFind || cache.increment != increment ||
+				memcmp(cache.pattern, search, lengthFind) != 0;
+			if (prepareShiftTable) {
+				memcpy(cache.pattern, search, lengthFind);
+				cache.length = lengthFind;
+				cache.increment = increment;
+			}
+		}
+		if (prepareShiftTable) {
 			Sci::Position shift = lengthFind;
 			const Sci::Position value = (shift + 1) * increment;
 			//std::fill_n(shiftTable, std::size(shiftTable), value);
 			//__stosq((uint64_t *)(&shiftTable[0]), value, 256);
 			//__stosd((uint32_t *)(&shiftTable[0]), value, 256);
-			for (auto &it : shiftTable) {
-				it = value;
-			}
+			std::fill_n(shiftTable, 256, value);
 			if (direction >= 0) {
 				const unsigned char *ptr = searchData;
 				const unsigned char * const end = searchData + shift;
