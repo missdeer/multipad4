@@ -149,6 +149,7 @@ LRESULT MainFrame::Dispatch(UINT message, WPARAM w, LPARAM l, BOOL& handled) {
         if (id == IDM_SETTING_PLUGINADM) return OnPluginAdmin(code, id, control, handled);
         if (id == IDM_SETTING_OPENPLUGINSDIR) return OnPluginAdmin(code, id, control, handled);
         if (id >= 46000 && id <= 55999) return OnPluginCommand(code, id, control, handled);
+        if (id == ID_FILE_WINDOWS) { ShowFileWindows(); return 0; }
         if (id == ID_WINDOW_CASCADE) return OnArrangeMDI(code, id, control, handled);
         if (id == ID_WINDOW_TILE_HORZ) return OnArrangeMDI(code, id, control, handled);
         if (id == ID_WINDOW_TILE_VERT) return OnArrangeMDI(code, id, control, handled);
@@ -216,6 +217,8 @@ LRESULT MainFrame::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
     AppendMenuW(schemeMenu, MF_STRING, ID_RELOAD_CONFIGURATION, L"Reload language configuration");
     // The localized main menu places Window immediately before Help.
     windowMenu = GetSubMenu(GetMenu(), GetMenuItemCount(GetMenu()) - 2);
+    InsertMenuW(windowMenu, 0, MF_BYPOSITION | MF_STRING, ID_FILE_WINDOWS, UiText(IDS_UI_FILE_WINDOWS));
+    InsertMenuW(windowMenu, 1, MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
     CLIENTCREATESTRUCT client{windowMenu, 0xFF00};
     m_hWndMDIClient = CreateWindowExW(0, L"MDICLIENT", nullptr,
                                       WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | MDIS_ALLCHILDSTYLES,

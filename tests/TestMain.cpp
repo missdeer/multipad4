@@ -124,12 +124,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
         deferredQueueTest;
     bool report = count == 3 && wcscmp(args[1], L"--migration-report") == 0;
     if (statusPresentation || statusPresentationBenchmark) smoke = true;
+    const bool fileWindowsTest = count == 2 && wcscmp(args[1], L"--file-windows-test") == 0;
     bool render = count == 3 && (wcscmp(args[1], L"--qa-render") == 0 || wcscmp(args[1], L"--qa-file-dialogs") == 0);
     if (commentTest || commentBenchmark) smoke = true;
     if (render) qaArtifactDirectory = std::filesystem::absolute(args[2]);
     ApplicationStartup startup;
-    startup.isolated=largeTest || smoke || report || render || pluginTest;
-    startup.pluginsEnabled = !(themeEnumerationTest || autosaveCaptureTest || sessionCaptureTest || saveWhitespaceTest || richTextTest || richTextBenchmark || modelineTest || modelineBenchmark || tabStripTest || transformTest || transformBenchmark || searchRetirementTest || refreshTest || refreshBenchmark || indentTest || indentBenchmark || statusTest || statusBenchmark || ordinaryTest || ordinaryBenchmark || largeTest || report || lexerBaseline || configurationMode);
+    startup.isolated=fileWindowsTest || largeTest || smoke || report || render || pluginTest;
+    startup.pluginsEnabled = !fileWindowsTest && !(themeEnumerationTest || autosaveCaptureTest || sessionCaptureTest || saveWhitespaceTest || richTextTest || richTextBenchmark || modelineTest || modelineBenchmark || tabStripTest || transformTest || transformBenchmark || searchRetirementTest || refreshTest || refreshBenchmark || indentTest || indentBenchmark || statusTest || statusBenchmark || ordinaryTest || ordinaryBenchmark || largeTest || report || lexerBaseline || configurationMode);
     if (statusPresentation || statusPresentationBenchmark) startup.pluginsEnabled = false;
     if (smoke || render) {
         startup.onlyPlugin = noPluginsTest ? L"__no_plugins__.dll" : L"__bundled__";
@@ -180,6 +181,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
             else if (largeTest) { RunLargeFileTests(frame); }
             else if (pluginTest) {
                 RunPluginFeatureTests(frame);
+            } else if (fileWindowsTest) {
+                RunFileWindowsTests(frame);
             } else if (smoke || render) {
                 if (render) frame.ShowWindow(SW_SHOWNORMAL);
                 if (render && wcscmp(args[1], L"--qa-file-dialogs") == 0) RunFileDialogTests(frame);
