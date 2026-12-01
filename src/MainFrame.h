@@ -82,6 +82,7 @@ class MainFrame : public WinWindow {
     bool Reload(EditorDocument& document);
     bool Close(int index, bool confirm = true);
     EditorDocument* AddDocument(std::unique_ptr<EditorDocument> document);
+    void ShowFileWindows();
     void CloseTabs(int anchor, UINT command);
     bool ConfirmClose(EditorDocument& document, bool keepBackup = true);
     bool Relaunch(bool elevated = false, bool empty = false, bool closeCurrent = true);

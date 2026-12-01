@@ -92,6 +92,17 @@ BEGIN
     IDS_UI_RESTORE_PREVIOUS_SESSION_ON_STARTUP "Restore Previous Session on Startup"
     IDS_UI_FILE_ASSOCIATIONS "&File Associations..."
     IDS_UI_MENU_DOCUMENT_TAB_SETTINGS "&Document Tab Settings..."
+    IDS_UI_FILE_WINDOWS "File &Windows..."
+    IDS_UI_FILE_WINDOWS_TITLE "File Windows — Total: "
+    IDS_UI_FILE_NAME "File name"
+    IDS_UI_FILE_PATH "Path"
+    IDS_UI_FILE_TYPE "Type"
+    IDS_UI_FILE_SIZE "Size"
+    IDS_UI_FILE_MODIFIED "Modified time"
+    IDS_UI_ACTIVATE_FILE "&Activate"
+    IDS_UI_SAVE_FILES "&Save files"
+    IDS_UI_CLOSE_FILES "&Close files"
+    IDS_UI_SORT_FILES "Sort &tabs"
 END
 
 LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
@@ -184,6 +195,17 @@ BEGIN
     IDS_UI_RESTORE_PREVIOUS_SESSION_ON_STARTUP "启动时恢复上次会话"
     IDS_UI_FILE_ASSOCIATIONS "文件关联(&F)..."
     IDS_UI_MENU_DOCUMENT_TAB_SETTINGS "文档标签设置(&D)..."
+    IDS_UI_FILE_WINDOWS "文件窗口(&W)…"
+    IDS_UI_FILE_WINDOWS_TITLE "文件窗口 - 总计: "
+    IDS_UI_FILE_NAME "文件名"
+    IDS_UI_FILE_PATH "路径"
+    IDS_UI_FILE_TYPE "类型"
+    IDS_UI_FILE_SIZE "大小"
+    IDS_UI_FILE_MODIFIED "修改时间"
+    IDS_UI_ACTIVATE_FILE "转到文件(&A)"
+    IDS_UI_SAVE_FILES "保存文件(&S)"
+    IDS_UI_CLOSE_FILES "关闭文件(&C)"
+    IDS_UI_SORT_FILES "文件排序(&T)"
 END
 
 LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
@@ -276,4 +298,15 @@ BEGIN
     IDS_UI_RESTORE_PREVIOUS_SESSION_ON_STARTUP "启动时恢复上次会话"
     IDS_UI_FILE_ASSOCIATIONS "文件关联(&F)..."
     IDS_UI_MENU_DOCUMENT_TAB_SETTINGS "文档标签设置(&D)..."
+    IDS_UI_FILE_WINDOWS "文件窗口(&W)…"
+    IDS_UI_FILE_WINDOWS_TITLE "文件窗口 - 总计: "
+    IDS_UI_FILE_NAME "文件名"
+    IDS_UI_FILE_PATH "路径"
+    IDS_UI_FILE_TYPE "类型"
+    IDS_UI_FILE_SIZE "大小"
+    IDS_UI_FILE_MODIFIED "修改时间"
+    IDS_UI_ACTIVATE_FILE "转到文件(&A)"
+    IDS_UI_SAVE_FILES "保存文件(&S)"
+    IDS_UI_CLOSE_FILES "关闭文件(&C)"
+    IDS_UI_SORT_FILES "文件排序(&T)"
 END
