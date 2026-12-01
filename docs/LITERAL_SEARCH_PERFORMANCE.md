@@ -126,7 +126,7 @@ patterns, document interleaving, gap moves and edits. Replacement tests check fi
 bytes, count, undo/redo and save points. The host fixture exercises Find Next and
 Replace All through normal editor methods.
 
-Final Release build succeeds. Related CTest checks literal_search, file_replace,
+At the measured base, Release build succeeds. Related CTest checks literal_search, file_replace,
 file_replacement_integration, lexer_inventory_coverage and editor_integration pass
 (5/5, 46.16 seconds). The baseline host fixture also passes rich_text. The full
 56-test suite was not repeated. No visual changes; manual IME/drag/multi-monitor
