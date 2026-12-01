@@ -227,6 +227,7 @@ CommandState MainFrame::QueryState(UINT input) {
     case ID_ABOUT:
     case IDM_FILE_NEWWINDOW:
     case IDM_VIEW_CUSTOMIZE_TOOLBAR:
+    case ID_FILE_WINDOWS:
         return {true, true, false};
     case ID_CHECK_UPDATES:
         return {appUpdater.enabled,

@@ -3,6 +3,12 @@
 inline void RunFileWindowsTests(MainFrame& frame) {
     auto require = [](bool ok, std::source_location where = std::source_location::current()) { if (!ok) throw std::runtime_error("File Windows regression failed at " + std::to_string(where.line())); };
     require(frame.tabs.GetPageCount() == 0);
+    auto requireMenuEnabled = [&] {
+        frame.SendMessage(WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(frame.windowMenu), 0);
+        const auto state = GetMenuState(frame.windowMenu, ID_FILE_WINDOWS, MF_BYCOMMAND);
+        require(state != UINT(-1) && !(state & (MF_DISABLED | MF_GRAYED)));
+    };
+    requireMenuEnabled();
     auto* first = frame.NewDocument(); first->untitled = L"zeta";
     auto* second = frame.NewDocument(); second->untitled = L"alpha";
     const auto directory = std::filesystem::temp_directory_path() / (L"MultiPad4-file-windows-" + std::to_wstring(GetCurrentProcessId()));
@@ -10,6 +16,7 @@ inline void RunFileWindowsTests(MainFrame& frame) {
     first->path = directory / L"zeta.txt"; second->path = directory / L"alpha.txt";
     first->Send(SCI_ADDTEXT, 10, reinterpret_cast<LPARAM>("0123456789"));
     second->Send(SCI_ADDTEXT, 2, reinterpret_cast<LPARAM>("ab"));
+    requireMenuEnabled();
     runtimedialogtest::Run(frame, [&] { frame.SendMessage(WM_COMMAND, ID_FILE_WINDOWS); }, [&](HWND dialog) {
         const HWND list = GetDlgItem(dialog, IDC_FILE_WINDOWS_LIST);
         require(ListView_GetItemCount(list) == 2);
