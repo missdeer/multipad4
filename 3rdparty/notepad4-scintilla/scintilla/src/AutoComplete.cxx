@@ -224,47 +224,33 @@ void AutoComplete::Move(int delta) const {
 
 void AutoComplete::Select(const char *word) {
 	const size_t lenWord = strlen(word);
-	int location = -1;
-	int start = 0; // lower bound of the api array block to search
-	int end = lb->Length() - 1; // upper bound of the api array block to search
-	while ((start <= end) && (location < 0)) { // Binary searching loop
-		int pivot = (start + end) / 2;
-		std::string item = lb->GetValue(sortMatrix[pivot]);
-		int cond;
-		if (ignoreCase)
-			cond = CompareNCaseInsensitive(word, item.c_str(), lenWord);
-		else
-			cond = strncmp(word, item.c_str(), lenWord);
-		if (!cond) {
-			// Find first match
-			while (pivot > start) {
-				item = lb->GetValue(sortMatrix[pivot - 1]);
-				if (ignoreCase)
-					cond = CompareNCaseInsensitive(word, item.c_str(), lenWord);
-				else
-					cond = strncmp(word, item.c_str(), lenWord);
-				if (0 != cond)
-					break;
-				--pivot;
-			}
-			location = pivot;
-			if (ignoreCase
-				&& ignoreCaseBehaviour == CaseInsensitiveBehaviour::RespectCase) {
-				// Check for exact-case match
-				for (; pivot <= end; pivot++) {
-					item = lb->GetValue(sortMatrix[pivot]);
-					if (!strncmp(word, item.c_str(), lenWord)) {
-						location = pivot;
-						break;
-					}
-					if (CompareNCaseInsensitive(word, item.c_str(), lenWord) != 0)
-						break;
-				}
-			}
-		} else if (cond < 0) {
-			end = pivot - 1;
-		} else { // cond > 0
+	const int count = lb->Length();
+	const auto itemAt = [&](int index) { return lb->GetValueView(sortMatrix[index]); };
+	const auto compare = [&](std::string_view item, bool foldCase) {
+		const size_t length = std::min(lenWord, item.size());
+		const int difference = foldCase ? CompareNCaseInsensitive(word, item.data(), length) :
+			strncmp(word, item.data(), length);
+		return difference == 0 && lenWord > item.size() ? 1 : difference;
+	};
+	int start = 0;
+	int end = count;
+	while (start < end) {
+		const int pivot = start + (end - start) / 2;
+		if (compare(itemAt(pivot), ignoreCase) > 0)
 			start = pivot + 1;
+		else
+			end = pivot;
+	}
+	int location = start < count && compare(itemAt(start), ignoreCase) == 0 ? start : -1;
+	if (location >= 0 && ignoreCase && ignoreCaseBehaviour == CaseInsensitiveBehaviour::RespectCase) {
+		for (int pivot = location; pivot < count; ++pivot) {
+			const std::string_view item = itemAt(pivot);
+			if (compare(item, false) == 0) {
+				location = pivot;
+				break;
+			}
+			if (compare(item, true) != 0)
+				break;
 		}
 	}
 	if (location < 0) {
@@ -275,11 +261,11 @@ void AutoComplete::Select(const char *word) {
 	} else {
 		if (autoSort == Ordering::Custom) {
 			// Check for a logically earlier match
-			for (int i = location + 1; i <= end; ++i) {
-				const std::string item = lb->GetValue(sortMatrix[i]);
-				if (CompareNCaseInsensitive(word, item.c_str(), lenWord) != 0)
+			for (int i = location + 1; i < count; ++i) {
+				const std::string_view item = itemAt(i);
+				if (compare(item, true) != 0)
 					break;
-				if (sortMatrix[i] < sortMatrix[location] && !strncmp(word, item.c_str(), lenWord))
+				if (sortMatrix[i] < sortMatrix[location] && compare(item, false) == 0)
 					location = i;
 			}
 		}

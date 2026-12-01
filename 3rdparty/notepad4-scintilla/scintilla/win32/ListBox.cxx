@@ -214,6 +214,7 @@ public:
 	int GetSelection() const noexcept override;
 	// int Find(const char *prefix) const noexcept override;
 	std::string GetValue(int n) const override;
+	std::string_view GetValueView(int n) const noexcept override;
 	void RegisterImage(int type, const char *xpm_data) override;
 	void RegisterRGBAImage(int type, int width, int height, const unsigned char *pixelsImage) override;
 	void ClearRegisteredImages() noexcept override;
@@ -382,8 +383,12 @@ int ListBoxX::Find(const char *) const noexcept {
 */
 
 std::string ListBoxX::GetValue(int n) const {
+	return std::string(GetValueView(n));
+}
+
+std::string_view ListBoxX::GetValueView(int n) const noexcept {
 	const ListItemData item = lti.Get(n);
-	return std::string(item.text, item.len);
+	return std::string_view(item.text, item.len);
 }
 
 void ListBoxX::RegisterImage(int type, const char *xpm_data) {
