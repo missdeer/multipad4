@@ -7,7 +7,9 @@
 #include <stdexcept>
 #include <chrono>
 #include <fstream>
+#include "AutocompletePrefixTests.h"
 inline void RunEditorFeatureTests(EditorDocument &document) {
+    RunAutocompletePrefixTests(document);
     auto require = [](bool condition, std::source_location where = std::source_location::current()) {
         if (!condition)
             throw std::runtime_error("Advanced edit assertion at line " + std::to_string(where.line()));
