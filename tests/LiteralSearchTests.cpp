@@ -57,6 +57,48 @@ static void Compare(Document& document, std::string_view pattern, Sci::Position 
     Require(found == expected && length == expectedLength);
 }
 static void Regression() {
+    SYSTEM_INFO system{}; GetSystemInfo(&system);
+    auto pages = static_cast<char*>(VirtualAlloc(nullptr, system.dwPageSize * 2, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    Require(pages != nullptr);
+    DWORD previous{};
+    Require(VirtualProtect(pages + system.dwPageSize, system.dwPageSize, PAGE_NOACCESS, &previous) != FALSE);
+    for (int size : {1, 15, 16, 17, 31, 32, 33, 63, 64, 65}) {
+        char* pattern = pages + system.dwPageSize - size;
+        memset(pattern, 'a', size);
+        Document guarded(DocumentOption::StylesNone);
+        guarded.SetDBCSCodePage(65001);
+        guarded.InsertString(0, std::string(size + 1, 'a'));
+        for (int gap = 0; gap <= size + 1; ++gap) {
+            guarded.InsertString(gap, "!"); guarded.DeleteChars(gap, 1);
+            for (int end = 0; end <= size + 1; ++end) {
+                Sci::Position length = size;
+                Require(guarded.FindText(0, end, pattern, FindOption::MatchCase, &length) == (end < size ? -1 : 0));
+            }
+        }
+    }
+    VirtualFree(pages, 0, MEM_RELEASE);
+    // Byte oracle is independent of FindText, including every possible gap location.
+    const std::string mixed = " ab aab 中a😀\xff\xc0" "a ab\r\na";
+    for (size_t gap = 0; gap <= mixed.size(); ++gap) {
+        Document split(DocumentOption::StylesNone);
+        split.SetDBCSCodePage(65001);
+        split.InsertString(0, mixed);
+        split.InsertString(gap, "!"); split.DeleteChars(gap, 1);
+        for (const std::string pattern : {std::string("a"), std::string("ab"), std::string("aab"), std::string(65, 'a')}) {
+            for (size_t start = 0; start <= mixed.size(); ++start) for (size_t end = start; end <= mixed.size(); ++end) {
+                for (auto flags : {FindOption::MatchCase, FindOption::MatchCase | FindOption::WholeWord, FindOption::MatchCase | FindOption::WordStart}) {
+                    const auto first = split.MovePositionOutsideChar(start, 1, false);
+                    const auto last = split.MovePositionOutsideChar(end, 1, false);
+                    Sci::Position expected = -1;
+                    for (auto at = first; at + static_cast<Sci::Position>(pattern.size()) <= last; ++at) {
+                        if (mixed.compare(at, pattern.size(), pattern) == 0 && split.MatchesWordOptions(flags, at, pattern.size())) { expected = at; break; }
+                    }
+                    Sci::Position length = pattern.size();
+                    Require(split.FindText(start, end, pattern.data(), flags, &length) == expected && length == static_cast<Sci::Position>(pattern.size()));
+                }
+            }
+        }
+    }
     Document document(DocumentOption::StylesNone), peer(DocumentOption::StylesNone);
     const std::string text = "ab abab ABC word ab_word 中ab😀 ab\r\nlast abab";
     document.InsertString(0, text);
@@ -156,13 +198,17 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string_view(argv[1]) == "--verify-cache-metrics") { VerifyMetrics(); return 0; }
     if (argc == 1) { Regression(); return 0; }
     std::puts("length,density,round,find_all_us,find_next_mean_us,hits,calls,preparations,copied_bytes,cold_first_us,cold_preparations,cold_copied_bytes");
-    for (int length : {2, 4, 8, 16, 64, 65}) for (int density = 0; density < 3; ++density) {
+    for (int length : {1, 2, 4, 8, 16, 64, 65}) for (int density = 0; density < 3; ++density) {
         const std::string pattern = std::string(length - 1, 'a') + 'b';
-        std::string text(1024 * 1024, 'x');
+        const bool small = std::string_view(argv[1]) == "--benchmark-short";
+        const bool mixed = std::string_view(argv[1]) == "--benchmark-mixed";
+        std::string text(small ? 128 : 1024 * 1024, 'x');
+        if (mixed) for (size_t at = 0; at + 7 < text.size(); at += 16) text.replace(at, 6, "中文");
         const size_t stride = density == 0 ? length + 1 : 4096;
         size_t expected = 0;
         if (density != 2) for (size_t at = 0; at + pattern.size() <= text.size(); at += stride) { text.replace(at, pattern.size(), pattern); ++expected; }
         Document document(DocumentOption::StylesNone);
+        document.SetDBCSCodePage(65001);
         document.SetUndoCollection(false); document.InsertString(0, text);
         literalSearchMetrics::Reset();
         Sci::Position firstLength = pattern.size();
@@ -185,7 +231,7 @@ int main(int argc, char** argv) {
             const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - begin).count();
             Require(hits == expected);
             const auto calls = literalSearchMetrics::calls, preparations = literalSearchMetrics::preparations, copied = literalSearchMetrics::copiedBytes;
-            const int clicks = density == 0 ? 128 : 4;
+            const int clicks = static_cast<int>(std::min<size_t>(density == 0 ? 128 : 4, std::max<size_t>(1, expected)));
             Sci::Position start = 0;
             const auto nextBegin = std::chrono::steady_clock::now();
             for (int click = 0; click < clicks; ++click) {

@@ -18,6 +18,14 @@ inline LRESULT CALLBACK CountIndicatorNotifications(HWND window, UINT message, W
     }
     return DefSubclassProc(window, message, w, l);
 }
+inline void RunAsciiSearchTests(MainFrame& frame) {
+    auto* d = frame.NewDocument(); d->Load({"中文😀 aa aa\nsecond aa\nuntouched\n"});
+    d->search = {}; d->search.findText = L"a"; d->search.flags = SCFIND_MATCHCASE;
+    d->Send(SCI_SETSEL, 0, 0);
+    if (!d->FindNext() || d->Send(SCI_GETSELECTIONSTART) != 11 || d->Send(SCI_GETSELECTIONEND) != 12 ||
+        !d->FindNext() || d->Send(SCI_GETSELECTIONSTART) != 12 || d->Send(SCI_GETSELECTIONEND) != 13)
+        throw std::runtime_error("ASCII Find Next regression");
+}
 inline void RunOrdinarySearchTests(MainFrame& frame) {
     RunResultPageTests(frame);
     RunCompletionBudgetTests(frame);

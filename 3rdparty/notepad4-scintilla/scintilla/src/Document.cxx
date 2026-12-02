@@ -2326,6 +2326,25 @@ Sci::Position Document::FindText(Sci::Position minPos, Sci::Position maxPos, con
 	SearchBuffer searchBuffer;
 	if (FlagSet(flags, FindOption::MatchCase)) {
 		const unsigned char * const searchData = reinterpret_cast<const unsigned char *>(search);
+		if (direction >= 0 && CpUtf8 == dbcsCodePage && lengthFind == 1 && UTF8IsAscii(searchData[0])) {
+			// ASCII cannot be a UTF-8 continuation byte; scan each side without moving the gap.
+			while (pos < endPos) {
+				const bool beforeGap = static_cast<size_t>(pos) < cbView.length1;
+				const char *segment = beforeGap ? cbView.segment1 : cbView.segment2;
+				const Sci::Position endSegment = beforeGap ? std::min(endPos, static_cast<Sci::Position>(cbView.length1)) : endPos;
+				const char *candidate = static_cast<const char *>(memchr(segment + pos, searchData[0], endSegment - pos));
+				if (!candidate) {
+					pos = endSegment;
+					continue;
+				}
+				pos = candidate - segment;
+				if (MatchesWordOptions(flags, pos, 1)) {
+					return pos;
+				}
+				++pos;
+			}
+			return -1;
+		}
 		// Boyer-Moore-Horspool-Sunday Algorithm / Quick Search Algorithm
 		// https://www-igm.univ-mlv.fr/~lecroq/string/index.html
 		// https://www-igm.univ-mlv.fr/~lecroq/string/node19.html

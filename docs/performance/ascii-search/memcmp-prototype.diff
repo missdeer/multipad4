@@ -1,0 +1,21 @@
+--- a/3rdparty/notepad4-scintilla/scintilla/src/Document.cxx
++++ b/3rdparty/notepad4-scintilla/scintilla/src/Document.cxx
+@@ -2396,9 +2396,15 @@
+ 			const unsigned char leadByte = cbView[pos];
+ 			if (charStartSearch == leadByte) {
+ 				bool found = (pos + lengthFind) <= limitPos;
+-				for (Sci::Position indexSearch = 1; (indexSearch < lengthFind) && found; indexSearch++) {
+-					const unsigned char ch = cbView[pos + indexSearch];
+-					found = ch == searchData[indexSearch];
++				if (found && lengthFind >= 8) {
++					const size_t first = static_cast<size_t>(pos) < cbView.length1 ?
++						std::min(static_cast<size_t>(lengthFind), cbView.length1 - pos) : 0;
++					found = (!first || memcmp(cbView.segment1 + pos, searchData, first) == 0) &&
++						(first == static_cast<size_t>(lengthFind) || memcmp(cbView.segment2 + pos + first, searchData + first, lengthFind - first) == 0);
++				} else {
++					for (Sci::Position indexSearch = 1; (indexSearch < lengthFind) && found; indexSearch++) {
++						found = cbView[pos + indexSearch] == searchData[indexSearch];
++					}
+ 				}
+ 				if (found && MatchesWordOptions(flags, pos, lengthFind)) {
+ 					return pos;
