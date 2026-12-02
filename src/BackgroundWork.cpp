@@ -8,12 +8,12 @@
 void SnapshotDocument(EditorDocument& document) {
     WIN32_FILE_ATTRIBUTE_DATA data{};
     auto& state = document.runtime;
-    if (document.path.empty() || !state.monitorMode)
+    if (document.path.empty()) {
         state.directoryWatch.reset();
-    else if (!state.directoryWatch || state.directoryWatch->path != document.path) {
-        state.directoryWatch.reset();
+    } else {
         const auto owner = GetAncestor(document.hwnd, GA_ROOT);
-        state.directoryWatch = std::make_unique<DirectoryWatch>(owner, document.searchIdentity, document.path);
+        if (!state.directoryWatch || state.directoryWatch->path != document.path)
+            state.directoryWatch = std::make_unique<DirectoryWatch>(owner, document.searchIdentity, document.path);
         if (!state.directoryWatch->Arm())
             PostMessageW(owner, WM_FILE_CHANGE, document.searchIdentity, state.directoryWatch->token);
     }
@@ -111,7 +111,7 @@ void CheckExternalChanges(MainFrame& frame, bool retryPendingChanges) {
         if (found == frame.tabs.documentsById.end()) continue;
         auto& d = *found->second;
         auto& state = d.runtime;
-        if (!state.monitorMode || d.path.empty()) {
+        if (d.path.empty()) {
             state.externalCheckPending = false;
             continue;
         }
@@ -123,6 +123,8 @@ void CheckExternalChanges(MainFrame& frame, bool retryPendingChanges) {
         state.externalCheckPending = false;
         WIN32_FILE_ATTRIBUTE_DATA data{};
         if (!GetFileAttributesExW(d.path.c_str(), GetFileExInfoStandard, &data)) {
+            const DWORD error = GetLastError();
+            if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) state.snapshotValid = false;
             const bool wasValid = state.fileAttributes != INVALID_FILE_ATTRIBUTES;
             state.fileAttributes = INVALID_FILE_ATTRIBUTES;
             if (wasValid && frame.Active() == &d) frame.Refresh();
@@ -141,18 +143,14 @@ void CheckExternalChanges(MainFrame& frame, bool retryPendingChanges) {
             state.externalChangePending = true;
         }
         if (!state.externalChangePending) continue;
-        if (state.monitorMode == 2 && !d.Modified()) {
-            const auto reloaded = frame.Reload(d);
+        if (!d.Modified()) {
+            if (frame.Reload(d)) continue;
             const auto current = frame.tabs.documentsById.find(identity);
             if (current != frame.tabs.documentsById.end()) {
                 auto& live = *current->second;
-                if (reloaded) {
-                    if (live.runtime.keepAtEnd) live.Send(SCI_GOTOPOS, live.Send(SCI_GETLENGTH));
-                } else {
-                    live.runtime.externalChangePending = true;
-                    live.runtime.externalCheckPending = false;
-                    frame.runtime.pendingExternalChecks.insert(identity);
-                }
+                live.runtime.externalChangePending = true;
+                live.runtime.externalCheckPending = false;
+                frame.runtime.pendingExternalChecks.insert(identity);
             }
             continue;
         }
@@ -166,10 +164,7 @@ void CheckExternalChanges(MainFrame& frame, bool retryPendingChanges) {
         if (frame.MessageBox(question.c_str(), L"File Change Notification", MB_YESNO | MB_ICONQUESTION) == IDYES) {
             // A modal prompt can pump tab closures; reacquire by identity.
             const auto current = frame.tabs.documentsById.find(identity);
-            if (current != frame.tabs.documentsById.end()) {
-                auto& live = *current->second;
-                if (frame.Reload(live) && live.runtime.keepAtEnd) live.Send(SCI_GOTOPOS, live.Send(SCI_GETLENGTH));
-            }
+            if (current != frame.tabs.documentsById.end()) frame.Reload(*current->second);
         }
     }
 }
@@ -183,11 +178,13 @@ LRESULT MainFrame::OnFileChange(UINT, WPARAM identity, LPARAM token, BOOL&) {
         auto& state = found->second->runtime;
         auto* watch = state.directoryWatch.get();
         if (!watch || watch->token != change.token) continue;
-        if (change.error != ERROR_SUCCESS || !watch->Arm()) {
+        bool replaced = false;
+        if (change.error != ERROR_SUCCESS || !watch->Arm(&replaced)) {
             failure = change.error != ERROR_SUCCESS ? change.error : watch->error.load();
             state.directoryWatch.reset();
             continue;
         }
+        if (replaced) state.externalChangePending = true;
         state.externalCheckPending = true;
         runtime.pendingExternalChecks.insert(change.identity);
     }

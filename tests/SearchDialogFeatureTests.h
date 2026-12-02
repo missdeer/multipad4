@@ -278,9 +278,11 @@ inline void RunSearchDialogFeatureTests(MainFrame& frame) {
     SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_FILTER, L"*.alias"); SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
     results.Clear(); dialog.Execute(IDC_SEARCH_FILES); WaitForFileSearch(dialog);
     require(std::any_of(results.targets.begin(), results.targets.end(), [&](const auto& target) { return target.identity == aliasDocument->searchIdentity; }));
-    aliasDocument->runtime.monitorMode = 0; SnapshotDocument(*aliasDocument);
-    const auto external = directory / L"external.new"; files::WriteAtomic(external, {"changed changed"});
+    const auto external = directory / L"external.new";
+    require(std::filesystem::copy_file(aliasDocument->path, external));
+    files::SetTimes(external, files::GetTimes(aliasDocument->path));
     require(MoveFileExW(external.c_str(), aliasDocument->path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH));
+    SnapshotDocument(*aliasDocument); // Keep the live buffer against the new disk baseline.
     SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_FILTER, L"first.txt");
     results.Clear(); dialog.Execute(IDC_SEARCH_FILES); WaitForFileSearch(dialog);
     require(std::any_of(results.targets.begin(), results.targets.end(), [&](const auto& target) { return target.identity == aliasDocument->searchIdentity; }));

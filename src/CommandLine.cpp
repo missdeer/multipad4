@@ -186,14 +186,8 @@ ParsedCommandLine ParseCommandLine(const std::wstring& fullCommandLine) {
                 result.singleFileInstance = option == L"ns";
                 continue;
             }
-            if (option == L"l") {
-                result.changeNotify = 2;
-                continue;
-            }
-            if (option == L"lo" || option == L"l0" || option == L"l-") {
-                result.changeNotify = 0;
-                continue;
-            }
+            // Accept legacy file-watch switches in existing shortcuts.
+            if (option == L"l" || option == L"lo" || option == L"l0" || option == L"l-") continue;
             if (option == L"o") {
                 result.alwaysOnTop = 1;
                 continue;
@@ -483,10 +477,6 @@ void ApplyCommandLine(MainFrame& frame, const ParsedCommandLine& options) {
             d->FindNext(options.matchBackwards);
         }
         if (options.readOnly) d->Send(SCI_SETREADONLY, TRUE);
-        if (options.changeNotify >= 0) {
-            d->runtime.monitorMode = options.changeNotify;
-            SnapshotDocument(*d);
-        }
         if (options.print) PrintDocument(frame.m_hWnd, *d, &frame.settings, !options.printDialog);
     };
     for (const auto& input : options.files) {
@@ -500,6 +490,7 @@ void ApplyCommandLine(MainFrame& frame, const ParsedCommandLine& options) {
             auto* created = frame.NewDocument();
             if (!created) throw std::runtime_error("Cannot create new document.");
             created->path = path;
+            SnapshotDocument(*created);
             created->ConfigureLexer();
         }
         auto* d = frame.Active();
@@ -515,9 +506,9 @@ void ApplyCommandLine(MainFrame& frame, const ParsedCommandLine& options) {
             frame.runtime.clipboardSequence = GetClipboardSequenceNumber();
         }
         applyDocument(d);
-    } else if (options.files.empty() && (options.targetEncoding || options.eol >= 0 || !options.scheme.empty() ||
-                                         (options.jump || options.line) || !options.match.empty() || options.readOnly ||
-                                         options.changeNotify >= 0 || options.print)) {
+    } else if (options.files.empty() &&
+               (options.targetEncoding || options.eol >= 0 || !options.scheme.empty() ||
+                (options.jump || options.line) || !options.match.empty() || options.readOnly || options.print)) {
         auto* d = frame.Active();
         if (!d) d = frame.NewDocument();
         if (!d) throw std::runtime_error("Cannot create command-line document.");

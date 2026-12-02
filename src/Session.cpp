@@ -259,10 +259,6 @@ void SaveRelaunchSession(MainFrame& frame, const std::filesystem::path& path, bo
         write(L"TabIndents", d->Send(SCI_GETTABINDENTS));
         write(L"Backspace", d->Send(SCI_GETBACKSPACEUNINDENTS));
         write(L"FontKind", d->style.fontKind);
-        write(L"MonitorMode", d->runtime.monitorMode);
-        write(L"MonitorLog", d->runtime.monitorLog);
-        write(L"KeepAtEnd", d->runtime.keepAtEnd);
-        write(L"ResetWatch", d->runtime.resetWatch);
         write(L"PasteBoard", frame.runtime.pasteBoard == d->hwnd);
         profile.WriteString(section.c_str(), L"Find", d->search.findText);
         profile.WriteString(section.c_str(), L"Replace", d->search.replaceText);
@@ -396,17 +392,12 @@ void RestoreRelaunchSession(MainFrame& frame, const std::filesystem::path& path)
         d->edgeMode = read(L"EdgeMode", EDGE_LINE) == EDGE_BACKGROUND ? EDGE_BACKGROUND : EDGE_LINE;
         d->Send(SCI_SETEDGECOLUMN, std::clamp(read(L"EdgeColumn", 80), 0LL, 1000000LL));
         SetDocumentEdgeMode(*d, read(L"EdgeVisible", 0) ? d->edgeMode : EDGE_NONE);
-        d->runtime.monitorMode = static_cast<int>(std::clamp(read(L"MonitorMode", d->runtime.monitorMode), 0LL, 2LL));
-        d->runtime.monitorLog = read(L"MonitorLog", 0) != 0;
         d->runtime.lineSelectionMode = static_cast<int>(std::clamp(read(L"LineSelectionMode", 1), 0LL, 2LL));
         d->runtime.timestampTemplate =
             profile.ReadString(section.c_str(), L"TimestampTemplate", d->runtime.timestampTemplate.c_str());
         d->runtime.dateTimeShort =
             profile.ReadString(section.c_str(), L"DateTimeShort", d->runtime.dateTimeShort.c_str());
         d->runtime.dateTimeLong = profile.ReadString(section.c_str(), L"DateTimeLong", d->runtime.dateTimeLong.c_str());
-        d->runtime.keepAtEnd = read(L"KeepAtEnd", 0) != 0;
-        d->runtime.resetWatch = read(L"ResetWatch", 0) != 0;
-        SnapshotDocument(*d);
         if (read(L"PasteBoard", 0)) {
             frame.runtime.pasteBoard = d->hwnd;
             frame.runtime.clipboardSequence = GetClipboardSequenceNumber();

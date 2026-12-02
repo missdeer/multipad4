@@ -247,85 +247,56 @@ void ToggleFullscreen(MainFrame& frame) {
     frame.runtime.fullScreen = !frame.runtime.fullScreen;
     frame.UpdateLayout();
 }
-struct RuntimeDialog {
-    MainFrame& frame;
-    EditorDocument* document;
-    UINT resource;
-};
-INT_PTR CALLBACK RuntimeDialogProc(HWND window, UINT message, WPARAM w, LPARAM l) {
-    auto* context = reinterpret_cast<RuntimeDialog*>(GetWindowLongPtrW(window, DWLP_USER));
+INT_PTR CALLBACK AutoSaveDialogProc(HWND window, UINT message, WPARAM w, LPARAM l) {
+    auto* frame = reinterpret_cast<MainFrame*>(GetWindowLongPtrW(window, DWLP_USER));
     if (message == WM_INITDIALOG) {
-        context = reinterpret_cast<RuntimeDialog*>(l);
+        frame = reinterpret_cast<MainFrame*>(l);
         SetWindowLongPtrW(window, DWLP_USER, l);
-        if (context->resource == IDD_CHANGENOTIFY) {
-            auto& watch = context->document->runtime;
-            CheckRadioButton(window, IDC_CHANGENOTIFY_NONE, IDC_CHANGENOTIFY_AUTO_RELOAD,
-                             IDC_CHANGENOTIFY_NONE + watch.monitorMode);
-            CheckDlgButton(window, IDC_CHANGENOTIFY_LOG_FILE, watch.monitorLog);
-            CheckDlgButton(window, IDC_CHANGENOTIFY_KEEP_AT_END, watch.keepAtEnd);
-            CheckDlgButton(window, IDC_CHANGENOTIFY_RESET_WATCH, watch.resetWatch);
-        } else {
-            auto& settings = context->frame.settings;
-            int options = settings.Get(IDM_SET_FILE_AUTOSAVE, 6);
-            for (int i = 0; i < 5; ++i)
-                CheckDlgButton(window, IDC_AUTOSAVE_ENABLE + (i ? i + 1 : 0),
-                               (options & (1 << i)) ? BST_CHECKED : BST_UNCHECKED);
-            const DWORD period = AutoSavePeriodMilliseconds(context->frame);
-            wchar_t text[32]{};
-            swprintf_s(text, L"%lu.%03lu", period / 1000, period % 1000);
-            SetDlgItemTextW(window, IDC_AUTOSAVE_PERIOD, text);
-        }
-        CenterWindow(window, context->frame);
+        auto& settings = frame->settings;
+        int options = settings.Get(IDM_SET_FILE_AUTOSAVE, 6);
+        for (int i = 0; i < 5; ++i)
+            CheckDlgButton(window, IDC_AUTOSAVE_ENABLE + (i ? i + 1 : 0),
+                           (options & (1 << i)) ? BST_CHECKED : BST_UNCHECKED);
+        const DWORD period = AutoSavePeriodMilliseconds(*frame);
+        wchar_t text[32]{};
+        swprintf_s(text, L"%lu.%03lu", period / 1000, period % 1000);
+        SetDlgItemTextW(window, IDC_AUTOSAVE_PERIOD, text);
+        CenterWindow(window, *frame);
         return TRUE;
     }
-    if (!context) return FALSE;
+    if (!frame) return FALSE;
     if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(w) == IDCANCEL)) {
         EndDialog(window, IDCANCEL);
         return TRUE;
     }
     if (message != WM_COMMAND) return FALSE;
-    if (LOWORD(w) == IDC_AUTOSAVE_OPENFOLDER && context->resource == IDD_AUTOSAVE) {
-        auto folder = AutoSaveDirectory(context->frame);
+    if (LOWORD(w) == IDC_AUTOSAVE_OPENFOLDER) {
+        auto folder = AutoSaveDirectory(*frame);
         std::error_code ec;
         std::filesystem::create_directories(folder, ec);
         ShellExecuteW(window, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         return TRUE;
     }
     if (LOWORD(w) != IDOK) return FALSE;
-    if (context->resource == IDD_CHANGENOTIFY) {
-        auto& watch = context->document->runtime;
-        for (int i = 0; i < 3; ++i)
-            if (IsDlgButtonChecked(window, IDC_CHANGENOTIFY_NONE + i)) watch.monitorMode = i;
-        watch.monitorLog = IsDlgButtonChecked(window, IDC_CHANGENOTIFY_LOG_FILE) != 0;
-        watch.keepAtEnd = IsDlgButtonChecked(window, IDC_CHANGENOTIFY_KEEP_AT_END) != 0;
-        watch.resetWatch = IsDlgButtonChecked(window, IDC_CHANGENOTIFY_RESET_WATCH) != 0;
-        SnapshotDocument(*context->document);
-        context->frame.settings.Set(IDM_VIEW_CHANGENOTIFY, watch.monitorMode);
-        context->frame.settings.Set(60110, static_cast<int>(watch.monitorLog) |
-                                               (static_cast<int>(watch.keepAtEnd) << 1) |
-                                               (static_cast<int>(watch.resetWatch) << 2));
-    } else {
-        wchar_t text[128]{};
-        GetDlgItemTextW(window, IDC_AUTOSAVE_PERIOD, text, _countof(text));
-        wchar_t* end = nullptr;
-        const double milliseconds = wcstod(text, &end) * 1000;
-        const bool converted = end != text;
-        while (end && iswspace(*end))
-            ++end;
-        if (GetWindowTextLengthW(GetDlgItem(window, IDC_AUTOSAVE_PERIOD)) >= static_cast<int>(_countof(text)) ||
-            !converted || (end && *end) || !std::isfinite(milliseconds) || milliseconds < 0 ||
-            milliseconds > MAXDWORD) {
-            SetFocus(GetDlgItem(window, IDC_AUTOSAVE_PERIOD));
-            MessageBeep(MB_ICONWARNING);
-            return TRUE;
-        }
-        const auto period = static_cast<DWORD>(std::round(milliseconds));
-        int options = 0;
-        for (int i = 0; i < 5; ++i)
-            if (IsDlgButtonChecked(window, IDC_AUTOSAVE_ENABLE + (i ? i + 1 : 0))) options |= 1 << i;
-        context->frame.settings.Set(IDM_SET_FILE_AUTOSAVE, options);
-        context->frame.settings.WriteString(L"AutoSave", L"PeriodMilliseconds", std::to_wstring(period));
+    wchar_t text[128]{};
+    GetDlgItemTextW(window, IDC_AUTOSAVE_PERIOD, text, _countof(text));
+    wchar_t* end = nullptr;
+    const double milliseconds = wcstod(text, &end) * 1000;
+    const bool converted = end != text;
+    while (end && iswspace(*end))
+        ++end;
+    if (GetWindowTextLengthW(GetDlgItem(window, IDC_AUTOSAVE_PERIOD)) >= static_cast<int>(_countof(text)) ||
+        !converted || (end && *end) || !std::isfinite(milliseconds) || milliseconds < 0 || milliseconds > MAXDWORD) {
+        SetFocus(GetDlgItem(window, IDC_AUTOSAVE_PERIOD));
+        MessageBeep(MB_ICONWARNING);
+        return TRUE;
     }
+    const auto period = static_cast<DWORD>(std::round(milliseconds));
+    int options = 0;
+    for (int i = 0; i < 5; ++i)
+        if (IsDlgButtonChecked(window, IDC_AUTOSAVE_ENABLE + (i ? i + 1 : 0))) options |= 1 << i;
+    frame->settings.Set(IDM_SET_FILE_AUTOSAVE, options);
+    frame->settings.WriteString(L"AutoSave", L"PeriodMilliseconds", std::to_wstring(period));
     EndDialog(window, IDOK);
     return TRUE;
 }
@@ -343,8 +314,6 @@ CommandState FrameCommandState(MainFrame& frame, UINT id) {
     case IDM_SET_FILE_AUTOSAVE:
         return {true, true,
                 (frame.settings.Get(IDM_SET_FILE_AUTOSAVE, 6) & 1) != 0 && AutoSavePeriodMilliseconds(frame) != 0};
-    case IDM_VIEW_CHANGENOTIFY:
-        return {true, frame.Active() != nullptr, frame.Active() && frame.Active()->runtime.monitorMode != 0};
     case CMD_INCLINELIMIT:
     case CMD_DECLINELIMIT:
     case BME_EDIT_BOOKMARKTOGGLE:
@@ -543,16 +512,10 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id) {
     case IDM_TRAY_EXIT:
         frame.PostMessage(WM_CLOSE);
         break;
-    case IDM_VIEW_CHANGENOTIFY:
-    case IDM_SET_FILE_AUTOSAVE: {
-        auto* d = frame.Active();
-        if (id == IDM_VIEW_CHANGENOTIFY && !d) return true;
-        RuntimeDialog context{frame, d,
-                              static_cast<UINT>(id == IDM_VIEW_CHANGENOTIFY ? IDD_CHANGENOTIFY : IDD_AUTOSAVE)};
-        DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(context.resource), frame, RuntimeDialogProc,
-                        reinterpret_cast<LPARAM>(&context));
+    case IDM_SET_FILE_AUTOSAVE:
+        DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_AUTOSAVE), frame, AutoSaveDialogProc,
+                        reinterpret_cast<LPARAM>(&frame));
         break;
-    }
     case IDM_VIEW_TOGGLE_FULLSCREEN:
         ToggleFullscreen(frame);
         break;
@@ -785,12 +748,6 @@ void ApplyDocumentPreferences(MainFrame& frame, EditorDocument& d) {
         d.Send(preference.set, frame.settings.Get(preference.id, preference.fallback));
     d.Send(SCI_SETWRAPMODE, frame.settings.Get(IDM_VIEW_WORDWRAP, SC_WRAP_AUTO) ? d.style.wrapMode : SC_WRAP_NONE);
     ApplyDocumentWrapSettings(d);
-    d.runtime.monitorMode = frame.settings.Get(IDM_VIEW_CHANGENOTIFY, d.runtime.monitorMode);
-    int watch = frame.settings.Get(60110);
-    d.runtime.monitorLog = (watch & 1) != 0;
-    d.runtime.keepAtEnd = (watch & 2) != 0;
-    d.runtime.resetWatch = (watch & 4) != 0;
-    if (d.runtime.resetWatch) d.runtime.monitorMode = 0;
     d.Send(SCI_SETEOLMODE, frame.settings.Get(IDM_LINEENDINGS_SETDEFAULT, SC_EOL_CRLF));
     d.runtime.timestampTemplate =
         frame.settings.ReadString(L"Settings2", L"TimeStamp", d.runtime.timestampTemplate.c_str());

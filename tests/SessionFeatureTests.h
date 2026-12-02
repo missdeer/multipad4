@@ -76,6 +76,7 @@ inline void RunSessionFeatureTests(MainFrame& frame) {
         for (int i = 0; i < 3; ++i) require(WritePrivateProfileSectionW((L"Document" + std::to_wstring(i)).c_str(), sections[i].data(), session.c_str()) != FALSE);
         require(WritePrivateProfileStringW(L"Session", L"Count", L"3", session.c_str()) != FALSE);
         require(WritePrivateProfileStringW(L"Session", L"Active", L"1", session.c_str()) != FALSE);
+        require(WritePrivateProfileStringW(L"Document1", L"MonitorMode", L"0", session.c_str()) != FALSE);
         // Discard is simulated only after the snapshot has observed the dirty flags.
         while (frame.tabs.GetPageCount() > baseline) {
             const int last = frame.tabs.GetPageCount() - 1;
@@ -88,6 +89,7 @@ inline void RunSessionFeatureTests(MainFrame& frame) {
         second = static_cast<EditorDocument*>(frame.tabs.GetPageData(baseline));
         first = static_cast<EditorDocument*>(frame.tabs.GetPageData(baseline + 1));
         untitled = static_cast<EditorDocument*>(frame.tabs.GetPageData(baseline + 2));
+        require(first->runtime.directoryWatch && second->runtime.directoryWatch && !untitled->runtime.directoryWatch);
         require(second->path == secondPath && first->path == firstPath && frame.Active() == first);
         require(first->encoding == files::Encoding::Utf16LE && second->encoding == files::Encoding::Utf8Bom);
         require(first->Text() == "int first = 1;\nint second = 2;\n" && second->Text() == "on disk\n");

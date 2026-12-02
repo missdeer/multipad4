@@ -18,7 +18,7 @@ class DirectoryWatch {
     ~DirectoryWatch();
     DirectoryWatch(const DirectoryWatch&) = delete;
     DirectoryWatch& operator=(const DirectoryWatch&) = delete;
-    bool Arm();
+    bool Arm(bool* replaced = nullptr);
     static std::vector<Change> Drain(HWND owner);
 #ifdef MULTIPAD4_DIRECTORY_WATCH_TEST
 #include "../tests/hooks/DirectoryWatch.h.01.inc"

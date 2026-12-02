@@ -92,23 +92,6 @@ inline void RunRuntimeDialogTests(MainFrame& frame) {
         require(!ListView_GetCheckState(list, 0));
         PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
     });
-    auto* document = frame.Active(); require(document != nullptr);
-    auto oldMode = document->runtime.monitorMode; auto oldLog = document->runtime.monitorLog;
-    auto oldKeep = document->runtime.keepAtEnd; auto oldReset = document->runtime.resetWatch;
-    Run(frame, [&] { ExecuteFrameCommand(frame, IDM_VIEW_CHANGENOTIFY); }, [](HWND dialog) {
-        CheckRadioButton(dialog, IDC_CHANGENOTIFY_NONE, IDC_CHANGENOTIFY_AUTO_RELOAD, IDC_CHANGENOTIFY_AUTO_RELOAD);
-        CheckDlgButton(dialog, IDC_CHANGENOTIFY_LOG_FILE, BST_CHECKED);
-        CheckDlgButton(dialog, IDC_CHANGENOTIFY_KEEP_AT_END, BST_CHECKED);
-        PostMessageW(dialog, WM_COMMAND, IDOK, 0);
-    });
-    require(document->runtime.monitorMode == 2 && document->runtime.monitorLog && document->runtime.keepAtEnd);
-    Run(frame, [&] { ExecuteFrameCommand(frame, IDM_VIEW_CHANGENOTIFY); }, [](HWND dialog) {
-        CheckRadioButton(dialog, IDC_CHANGENOTIFY_NONE, IDC_CHANGENOTIFY_AUTO_RELOAD, IDC_CHANGENOTIFY_NONE);
-        PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
-    });
-    require(document->runtime.monitorMode == 2);
-    document->runtime.monitorMode = oldMode; document->runtime.monitorLog = oldLog;
-    document->runtime.keepAtEnd = oldKeep; document->runtime.resetWatch = oldReset; SnapshotDocument(*document);
     Run(frame, [&] { ExecuteFrameCommand(frame, IDM_SET_FILE_AUTOSAVE); }, [](HWND dialog) {
         CheckDlgButton(dialog, IDC_AUTOSAVE_ENABLE, BST_CHECKED);
         CheckDlgButton(dialog, IDC_AUTOSAVE_SUSPEND, BST_CHECKED);
