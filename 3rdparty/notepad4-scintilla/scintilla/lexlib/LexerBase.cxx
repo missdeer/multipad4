@@ -52,6 +52,7 @@ const char * SCI_METHOD LexerBase::DescribeProperty(const char *) const noexcept
 
 Sci_Position SCI_METHOD LexerBase::PropertySet(const char *key, const char *val) {
 	if (props.Set(key, val)) {
+		checkpoints.reset();
 		return 0;
 	}
 	return -1;
@@ -68,6 +69,7 @@ const char * SCI_METHOD LexerBase::DescribeWordListSets() const noexcept {
 Sci_Position SCI_METHOD LexerBase::WordListSet(int n, int attribute, const char *wl) {
 	if (n < KEYWORDSET_MAX) {
 		if (keywordLists[n].Set(wl, static_cast<WordList::KeywordAttr>(attribute))) {
+			checkpoints.reset();
 			return 0;
 		}
 	}
@@ -76,6 +78,17 @@ Sci_Position SCI_METHOD LexerBase::WordListSet(int n, int attribute, const char 
 
 void SCI_METHOD LexerBase::Lex(Sci_PositionU startPos, Sci_Position lengthDoc, int initStyle, Scintilla::IDocument *pAccess) {
 	Accessor styler(pAccess, props);
+	if ((lexer.language == SCLEX_JAVASCRIPT || lexer.language == SCLEX_HTML) && pAccess->LineFromPosition(pAccess->Length()) >= 256) {
+		if (!checkpoints || checkpointDocument != pAccess || checkpointCodePage != pAccess->CodePage()) {
+			checkpoints = std::make_unique<LexerCheckpointCache>();
+			checkpointDocument = pAccess;
+			checkpointCodePage = pAccess->CodePage();
+		}
+		checkpoints->Invalidate(startPos);
+		styler.checkpoints = checkpoints.get();
+	} else {
+		checkpoints.reset();
+	}
 	lexer.fnLexer(startPos, lengthDoc, initStyle, keywordLists, styler);
 	styler.Flush();
 }

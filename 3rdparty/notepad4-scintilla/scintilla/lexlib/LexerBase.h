@@ -6,6 +6,9 @@
 // The License.txt file describes the conditions under which this software may be distributed.
 #pragma once
 
+#include <memory>
+#include "LexerCheckpoint.h"
+
 namespace Lexilla {
 
 // A simple lexer with no state
@@ -13,6 +16,9 @@ class LexerBase final : public Scintilla::ILexer5 {
 	const LexerModule lexer;
 	PropSetSimple props;
 	WordList keywordLists[KEYWORDSET_MAX];
+	std::unique_ptr<LexerCheckpointCache> checkpoints;
+	Scintilla::IDocument *checkpointDocument = nullptr;
+	int checkpointCodePage = 0;
 public:
 	explicit LexerBase(const LexerModule *module_);
 	LexerBase(const LexerBase &) = delete;
