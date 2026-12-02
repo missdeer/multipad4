@@ -511,11 +511,29 @@ bool IsHtmlComment(int ch, Sci_Position i, const LexAccessor &styler) noexcept {
 		|| (ch == '<' && chNext2 == '-' && styler.SafeGetCharAt(i + 3) == '-');
 }
 
-void ColouriseHyperTextDoc(Sci_PositionU startPos, Sci_Position length, int initStyle, LexerWordList keywordLists, Accessor &styler) {
+struct HtmlCheckpoint {
+    HtmlLexer lexer;
+    script_mode inScriptType;
+    TagState tagState;
+    script_type aspScript, clientScript;
+    int beforePreProc;
+    bool isLanguageType;
+    int sgmlBlockLevel;
+    bool needsBacktrack;
+    std::vector<InterpolatingState> interpolatingStack;
+    int state;
+    script_type scriptLanguage, beforeLanguage;
+    int levelPrev, levelCurrent, ch, chPrevNonWhite, stylePrevNonWhite;
+};
+
+template<bool Checkpoints>
+void ColouriseHyperTextDocImpl(Sci_PositionU startPos, Sci_Position length, int initStyle, LexerWordList keywordLists, Accessor &styler) {
+	Sci_PositionU checkpointPosition = 0;
+	const HtmlCheckpoint *checkpoint = Checkpoints && styler.checkpoints ? styler.checkpoints->Before<HtmlCheckpoint>(startPos, checkpointPosition) : nullptr;
 	constexpr int backtrackMask = 1 << 20;
 	// If inside a tag, it may be a script tag, so reread from the start of line starting tag to ensure any language tags are seen
 	if (startPos != 0) {
-		BacktrackToStart(styler, backtrackMask, startPos, length, initStyle);
+		BacktrackToStart(styler, backtrackMask, startPos, length, initStyle, checkpoint ? styler.GetLine(checkpointPosition) : 0);
 	}
 
 	const bool fold = styler.GetPropertyBool("fold");
@@ -578,10 +596,35 @@ void ColouriseHyperTextDoc(Sci_PositionU startPos, Sci_Position length, int init
 		}
 	}
 
+	if (checkpoint && startPos == checkpointPosition) {
+		lexer = checkpoint->lexer;
+		inScriptType = checkpoint->inScriptType;
+		tagState = checkpoint->tagState;
+		aspScript = checkpoint->aspScript;
+		clientScript = checkpoint->clientScript;
+		beforePreProc = checkpoint->beforePreProc;
+		isLanguageType = checkpoint->isLanguageType;
+		sgmlBlockLevel = checkpoint->sgmlBlockLevel;
+		needsBacktrack = checkpoint->needsBacktrack;
+		interpolatingStack = checkpoint->interpolatingStack;
+		state = checkpoint->state;
+		scriptLanguage = checkpoint->scriptLanguage;
+		beforeLanguage = checkpoint->beforeLanguage;
+		levelPrev = checkpoint->levelPrev;
+		levelCurrent = checkpoint->levelCurrent;
+		ch = checkpoint->ch;
+		chPrevNonWhite = checkpoint->chPrevNonWhite;
+		stylePrevNonWhite = checkpoint->stylePrevNonWhite;
+	}
+
 	styler.StartAt(startPos);
 	styler.StartSegment(startPos);
 	const Sci_Position lengthDoc = startPos + length;
 	for (Sci_Position i = startPos; i < lengthDoc; i++) {
+		if (Checkpoints && styler.checkpoints && (lineCurrent & 127) == 0 && i == styler.LineStart(lineCurrent) &&
+			state == js_style(SCE_JS_DEFAULT) && !interpolatingStack.empty() && interpolatingStack.size() <= 256) {
+			styler.checkpoints->Store(i, HtmlCheckpoint{lexer, inScriptType, tagState, aspScript, clientScript, beforePreProc, isLanguageType, sgmlBlockLevel, needsBacktrack, interpolatingStack, state, scriptLanguage, beforeLanguage, levelPrev, levelCurrent, ch, chPrevNonWhite, stylePrevNonWhite});
+		}
 		const int chPrev = ch;
 		ch = static_cast<unsigned char>(styler[i]);
 		int chNext = static_cast<unsigned char>(styler[i + 1]);
@@ -1476,6 +1519,15 @@ void ColouriseHyperTextDoc(Sci_PositionU startPos, Sci_Position length, int init
 	if (fold) {
 		const int flagsNext = styler.LevelAt(lineCurrent) & ~SC_FOLDLEVELNUMBERMASK;
 		styler.SetLevel(lineCurrent, levelPrev | flagsNext);
+	}
+}
+
+void ColouriseHyperTextDoc(Sci_PositionU startPos, Sci_Position length, int initStyle, LexerWordList keywordLists, Accessor &styler) {
+	// Specialize away all per-character checkpoint work for ordinary short files.
+	if (styler.checkpoints) {
+		ColouriseHyperTextDocImpl<true>(startPos, length, initStyle, keywordLists, styler);
+	} else {
+		ColouriseHyperTextDocImpl<false>(startPos, length, initStyle, keywordLists, styler);
 	}
 }
 

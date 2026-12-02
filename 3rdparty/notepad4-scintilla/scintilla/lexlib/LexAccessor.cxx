@@ -271,7 +271,7 @@ void UnpackLineState(int lineState, std::vector<int>& states) {
 }
 
 SCI_noinline
-void BacktrackToStart(const LexAccessor &styler, int stateMask, Sci_PositionU &startPos, Sci_Position &lengthDoc, int &initStyle) noexcept {
+void BacktrackToStart(const LexAccessor &styler, int stateMask, Sci_PositionU &startPos, Sci_Position &lengthDoc, int &initStyle, Sci_Line stopLine) noexcept {
 	const Sci_Line currentLine = styler.GetLine(startPos);
 	if (currentLine != 0) {
 		Sci_Line line = currentLine;
@@ -288,7 +288,7 @@ void BacktrackToStart(const LexAccessor &styler, int stateMask, Sci_PositionU &s
 				}
 			}
 		}
-		while (line != 0) {
+		while (line > stopLine) {
 			const Sci_Line prev = line - 1;
 			const int lineState = styler.GetLineState(prev);
 			if ((lineState & stateMask) != 0) {

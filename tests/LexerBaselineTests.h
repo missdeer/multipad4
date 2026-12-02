@@ -98,6 +98,25 @@ inline void RunLexerBaseline(MainFrame& frame, const std::filesystem::path& path
         output.close();
         if (!output) throw std::runtime_error("Cannot write lexer behavior baseline");
     }
+    // Exercise checkpointed lexing through normal editor document/configuration paths.
+    for (const auto* filename : {L"checkpoint.js", L"checkpoint.html"}) {
+        const bool html = std::wstring_view(filename).ends_with(L".html");
+        std::string sample = html ? "<script>\nconst x = `outer ${\n" : "const x = `outer ${\n";
+        for (int line = 0; line < 1024; ++line) sample += "({value: `nested ${42}`}),\n";
+        sample += html ? "0}`;\n</script>\n" : "0}`;\n";
+        first->style = {}; first->path = filename; first->Load({sample});
+        ConfigureDocumentStyle(*first); first->Send(SCI_COLOURISE, 0, -1);
+        const auto start = first->Send(SCI_POSITIONFROMLINE, 900);
+        first->Send(SCI_INSERTTEXT, start, reinterpret_cast<LPARAM>("/*edited*/ "));
+        first->Send(SCI_COLOURISE, start, -1);
+        second->style = {}; second->path = filename; second->Load({first->Text()});
+        ConfigureDocumentStyle(*second); second->Send(SCI_COLOURISE, 0, -1);
+        if (LexerDocumentBaseline(*first) != LexerDocumentBaseline(*second))
+            throw std::runtime_error("Editor incremental checkpoint styles/folds differ from full lex");
+        for (LRESULT line=0; line<first->Send(SCI_GETLINECOUNT); ++line)
+            if (first->Send(SCI_GETLINESTATE,line) != second->Send(SCI_GETLINESTATE,line))
+                throw std::runtime_error("Editor checkpoint line state differs from full lex");
+    }
     first->Send(SCI_SETSAVEPOINT);
     second->Send(SCI_SETSAVEPOINT);
 }

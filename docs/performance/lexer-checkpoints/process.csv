@@ -1,0 +1,5 @@
+variant,round,cpu_seconds,peak_private_bytes,peak_working_set_bytes
+baseline,0,0.984375,6615040,9789440
+optimized,1,0.046875,6602752,9781248
+optimized,2,0.03125,6881280,9363456
+baseline,3,0.921875,5705728,9170944
