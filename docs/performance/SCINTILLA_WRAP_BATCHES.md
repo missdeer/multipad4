@@ -151,6 +151,14 @@ only that scenario. No worker counters are compiled into production.
 
 ## Limits
 
+MSVC Release build passed after merging #135 (`65cc8be`). Targeted wrapping and
+long-line tests passed. Full CTest passed 56/59 under concurrent compiler load;
+the unrelated directory-watcher test hung and was stopped after 149.74 seconds,
+and both editor smoke variants failed their existing completion-budget checks.
+An isolated idle rerun passed all three (2.52 / 46.22 / 41.03 seconds), so each of
+the 59 tests has passing evidence. The interrupted broad run is not reported as
+an unconditional pass. Latest-head CI results are recorded in the PR.
+
 This change does not move wrapping off the UI thread; its bounded synchronous
 pool wait remains. The multilingual Page scenario can still take around 1.2s
 in GDI or 0.28s in DirectWrite in this synthetic corpus, dominated by measuring
