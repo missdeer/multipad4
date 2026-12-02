@@ -1651,37 +1651,61 @@ struct WrapBlockWorker {
 		const int maxByteLength = std::max(Representation::maxByteLength, model.pdoc->tabInChars);
 		const int maxLineLength = static_cast<int>(wrapWidth / vstyle.aveCharWidth);
 		const int minLineLength = maxLineLength / maxByteLength;
+		constexpr size_t maxBatchLines = 16;
+		constexpr Sci::Position batchByteBudget = 16384;
 		// printf("minLineLength=%d, %d / %d\n", minLineLength, maxLineLength, maxByteLength);
 		while (true) {
-			const size_t index = nextIndex.fetch_add(1, std::memory_order_relaxed);
-			if (index >= linesBeingWrapped) {
-				break;
-			}
-			const Sci::Line lineNumber = lineToWrap + index;
-			const Sci::Position lineStart = model.pdoc->LineStart(lineNumber);
-			const Sci::Position lineEnd = model.pdoc->LineStart(lineNumber + 1);
-			const int lengthLine = static_cast<int>(lineEnd - lineStart);
-			if (lengthLine < lengthToMultiThread) {
-				std::shared_ptr<LineLayout> shared;
-				LineLayout *ll;
-				if (significantLines.LineMayCache(lineNumber)) {
-					const LockGuard<NativeMutex> guard(mutexRetrieve);
-					shared = view.llc.Retrieve(lineNumber, significantLines, lengthLine);
-					ll = shared.get();
-				} else if (lengthLine < minLineLength) {
-					wrappedBytesOneThread += lengthLine;
-					linesAfterWrap[index] = 1;
-					continue;
-				} else {
-					ll = &llTemporary;
-					ll->Reset(lineNumber, lengthLine);
+			size_t first = nextIndex.load(std::memory_order_relaxed);
+			size_t end;
+			do {
+				if (first >= linesBeingWrapped) {
+					wrappedBytesAllThread.fetch_add(wrappedBytesOneThread, std::memory_order_relaxed);
+					return;
 				}
-				const uint32_t wrappedBytes = view.LayoutLine(model, surface, vstyle, ll, wrapWidth, LayoutLineOption::CallerMultiThreaded);
-				wrappedBytesOneThread += wrappedBytes;
-				linesAfterWrap[index] = ll->lines;
+				end = std::min(first + maxBatchLines, linesBeingWrapped);
+				const Sci::Position startPosition = model.pdoc->LineStart(lineToWrap + first);
+				while (end > first + 1 && model.pdoc->LineStart(lineToWrap + end) - startPosition > batchByteBudget) {
+					end = first + (end - first) / 2;
+				}
+			} while (!nextIndex.compare_exchange_weak(first, end, std::memory_order_relaxed));
+			std::array<std::shared_ptr<LineLayout>, maxBatchLines> cachedLayouts;
+			bool cacheBatch = false;
+			for (size_t index = first; index < end; index++) {
+				cacheBatch |= significantLines.LineMayCache(lineToWrap + index);
+			}
+			if (cacheBatch) {
+				const LockGuard<NativeMutex> guard(mutexRetrieve);
+				for (size_t index = first; index < end; index++) {
+					const Sci::Line line = lineToWrap + index;
+					const int length = static_cast<int>(model.pdoc->LineStart(line + 1) - model.pdoc->LineStart(line));
+					if (length < lengthToMultiThread && significantLines.LineMayCache(line)) {
+						cachedLayouts[index - first] = view.llc.Retrieve(line, significantLines, length);
+					}
+				}
+			}
+			for (size_t index = first; index < end; index++) {
+				const Sci::Line lineNumber = lineToWrap + index;
+				const Sci::Position lineStart = model.pdoc->LineStart(lineNumber);
+				const Sci::Position lineEnd = model.pdoc->LineStart(lineNumber + 1);
+				const int lengthLine = static_cast<int>(lineEnd - lineStart);
+				if (lengthLine < lengthToMultiThread) {
+					LineLayout *ll;
+					if (cachedLayouts[index - first]) {
+						ll = cachedLayouts[index - first].get();
+					} else if (lengthLine < minLineLength) {
+						wrappedBytesOneThread += lengthLine;
+						linesAfterWrap[index] = 1;
+						continue;
+					} else {
+						ll = &llTemporary;
+						ll->Reset(lineNumber, lengthLine);
+					}
+					const uint32_t wrappedBytes = view.LayoutLine(model, surface, vstyle, ll, wrapWidth, LayoutLineOption::CallerMultiThreaded);
+					wrappedBytesOneThread += wrappedBytes;
+					linesAfterWrap[index] = ll->lines;
+				}
 			}
 		}
-		wrappedBytesAllThread.fetch_add(wrappedBytesOneThread, std::memory_order_relaxed);
 	}
 
 #if USE_WIN32_PTP_WORK
