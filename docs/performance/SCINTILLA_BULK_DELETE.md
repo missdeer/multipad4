@@ -109,7 +109,8 @@ No claim is made that those required character-width scans disappear.
 
 The wrapper build and all 58 CTests pass (215.89 seconds), including `bulk_delete`,
 `fileio_roundtrip`, `ordinary_search_storage` and `editor_integration`. CI results
-are recorded in the PR. Current GitHub release CI has nine compiler/ISA jobs and
+are recorded in the PR. Current GitHub release CI has 24 compiler/ISA jobs (nine
+MSVC/Clang-CL/oneAPI and fifteen MSYS2 variants) and
 `BUILD_TESTING=OFF`, so local CTest is essential.
 
 No visual behavior was changed, and no drag/IME/multi-monitor-DPI interaction was

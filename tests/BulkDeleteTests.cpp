@@ -70,7 +70,7 @@ static void Regression() {
             buffer.DeleteUndoHistory();
             buffer.SetSavePoint();
             buffer.SetStyleFor(0, buffer.Length(), 7);
-            buffer.DeleteChars(begin, end - begin, sequence);
+            if (begin != end) buffer.DeleteChars(begin, end - begin, sequence);
             context += " delete";
             Compare(buffer, original.substr(0, begin) + original.substr(end), unicode, index, large);
             for (Sci::Position position = 0; position < buffer.Length(); ++position) Require(buffer.StyleAt(position) == 7);
