@@ -81,6 +81,7 @@ public:
 	virtual void InsertLines(Sci::Line line, const Sci::Position *positions, size_t lines, bool lineStart) = 0;
 	virtual void SetLineStart(Sci::Line line, Sci::Position position) noexcept = 0;
 	virtual void RemoveLine(Sci::Line line) = 0;
+	virtual void RemoveLines(Sci::Line line, Sci::Line lines) = 0;
 	[[nodiscard]] virtual Sci::Line Lines() const noexcept = 0;
 	virtual void AllocateLines(Sci::Line lines) = 0;
 	[[nodiscard]] virtual Sci::Line LineFromPosition(Sci::Position pos) const noexcept = 0;
@@ -253,6 +254,17 @@ public:
 		if (perLine) {
 			perLine->RemoveLine(line);
 		}
+	}
+	void RemoveLines(Sci::Line line, Sci::Line lines) override {
+		if (lines == 0) return;
+		starts.RemovePartitions(pos_cast(line), pos_cast(lines));
+		if (FlagSet(activeIndices, LineCharacterIndexType::Utf32)) {
+			startsUTF32.starts.RemovePartitions(pos_cast(line), pos_cast(lines));
+		}
+		if (FlagSet(activeIndices, LineCharacterIndexType::Utf16)) {
+			startsUTF16.starts.RemovePartitions(pos_cast(line), pos_cast(lines));
+		}
+		if (perLine) perLine->RemoveLines(line, lines);
 	}
 	[[nodiscard]] Sci::Line Lines() const noexcept override {
 		return line_from_pos_cast(starts.Partitions());
@@ -927,6 +939,7 @@ void CellBuffer::BasicInsertString(const Sci::Position position, const char * co
 	// s may not NULL-terminated, ensure *ptr == '\n' or *next == '\n' is valid.
 	const char * const end = s + insertLength - 1;
 	const char *ptr = s;
+	const Sci::Line lineRecalculate = linePosition - ((chPrev == '\r' && *ptr == '\n' && chAfter != '\n') ? 1 : 0);
 
 	if (chPrev == '\r' && *ptr == '\n') {
 		++ptr;
@@ -1272,7 +1285,8 @@ void CellBuffer::BasicInsertString(const Sci::Position position, const char * co
 				break;
 			default:
 				// LS, PS and NEL
-				if ((ch == 0x85 && chPrev == 0xc2) || ((ch == 0xa8 || ch == 0xa9) && chPrev == 0x80 && chBeforePrev == 0xe2)) {
+				if (utf8LineEnds != LineEndType::Default &&
+					((ch == 0x85 && chPrev == 0xc2) || ((ch == 0xa8 || ch == 0xa9) && chPrev == 0x80 && chBeforePrev == 0xe2))) {
 					if (nPositions == PositionBlockSize) {
 						plv->InsertLines(lineInsert, positions, nPositions, atLineStart);
 						lineInsert += nPositions;
@@ -1342,7 +1356,7 @@ void CellBuffer::BasicInsertString(const Sci::Position position, const char * co
 			const CountWidths cw = CountCharacterWidthsUTF8(std::string_view(s, insertLength));
 			plv->InsertCharacters(linePosition, cw);
 		} else {
-			RecalculateIndexLineStarts(linePosition, lineInsert - 1);
+			RecalculateIndexLineStarts(lineRecalculate, lineInsert - 1);
 		}
 	}
 }
@@ -1352,28 +1366,28 @@ void CellBuffer::BasicDeleteChars(const Sci::Position position, const Sci::Posit
 		return;
 
 	Sci::Line lineRecalculateStart = Sci::invalidPosition;
+	Sci::Line lineRecalculateEnd = Sci::invalidPosition;
 
 	if ((position == 0) && (deleteLength == substance.Length())) {
 		// If whole buffer is being deleted, faster to reinitialise lines data
 		// than to delete each line.
 		plv->Init();
 	} else {
-		// Have to fix up line positions before doing deletion as looking at text in buffer
-		// to work out which lines have been removed
+		// Query the endpoints before shifting the line table.
 
 		const Sci::Line linePosition = plv->LineFromPosition(position);
+		const Sci::Line lineEndRemove = plv->LineFromPosition(position + deleteLength);
 		Sci::Line lineRemove = linePosition + 1;
 
 		plv->InsertText(lineRemove - 1, -deleteLength);
 		const unsigned char chPrev = substance.ValueAt(position - 1);
 		const unsigned char chBefore = chPrev;
-		unsigned char chNext = substance.ValueAt(position);
+		const unsigned char chNext = substance.ValueAt(position);
 
 		// Check for breaking apart a UTF-8 sequence
 		// Needs further checks that text is UTF-8 or that some other break apart is occurring
 		if (utf8Substance && MaintainingLineCharacterIndex()) {
 			const Sci::Position posEnd = position + deleteLength;
-			const Sci::Line lineEndRemove = plv->LineFromPosition(posEnd);
 			const bool simpleDeletion =
 				(linePosition == lineEndRemove) &&
 				UTF8IsCharacterBoundary(position) && UTF8IsCharacterBoundary(posEnd);
@@ -1398,38 +1412,10 @@ void CellBuffer::BasicDeleteChars(const Sci::Position position, const Sci::Posit
 			plv->SetLineStart(lineRemove, position);
 			lineRemove++;
 			ignoreNL = true; 	// First \n is not real deletion
+			lineRecalculateEnd = linePosition + 1;
 		}
-		if (utf8LineEnds != LineEndType::Default && UTF8IsTrailByte(chNext)) {
-			if (UTF8LineEndOverlaps(position)) {
-				RemoveLine(lineRemove);
-			}
-		}
-
-		unsigned char ch = chNext;
-		for (Sci::Position i = 0; i < deleteLength; i++) {
-			chNext = substance.ValueAt(position + i + 1);
-			if (ch == '\r') {
-				if (chNext != '\n') {
-					RemoveLine(lineRemove);
-				}
-			} else if (ch == '\n') {
-				if (ignoreNL) {
-					ignoreNL = false; 	// Further \n are real deletions
-				} else {
-					RemoveLine(lineRemove);
-				}
-			} else if (utf8LineEnds != LineEndType::Default) {
-				if (!UTF8IsAscii(ch)) {
-					const unsigned char next3[3] = { ch, chNext,
-						static_cast<unsigned char>(substance.ValueAt(position + i + 2)) };
-					if (UTF8IsSeparator(next3) || UTF8IsNEL(next3)) {
-						RemoveLine(lineRemove);
-					}
-				}
-			}
-
-			ch = chNext;
-		}
+		const bool partialEnd = utf8LineEnds != LineEndType::Default && UTF8LineEndOverlaps(position + deleteLength);
+		plv->RemoveLines(lineRemove, lineEndRemove - linePosition - (ignoreNL ? 1 : 0) + (partialEnd ? 1 : 0));
 		// May have to fix up end if last deletion causes CR to be next to LF
 		// or removes one of a CR LF pair
 		const char chAfter = substance.ValueAt(position + deleteLength);
@@ -1437,11 +1423,28 @@ void CellBuffer::BasicDeleteChars(const Sci::Position position, const Sci::Posit
 			// Using lineRemove-1 as CR ended line before start of deletion
 			RemoveLine(lineRemove - 1);
 			plv->SetLineStart(lineRemove - 1, position + 1);
+			if (utf8Substance && MaintainingLineCharacterIndex()) {
+				lineRecalculateStart = lineRemove - 2;
+			}
 		}
 	}
 	substance.DeleteRange(position, deleteLength);
+	// Joining fragments can create a separator that was absent from the old index.
+	if (utf8LineEnds != LineEndType::Default && UTF8LineEndOverlaps(position)) {
+		const unsigned char bytes[] = { static_cast<unsigned char>(substance.ValueAt(position - 2)),
+			static_cast<unsigned char>(substance.ValueAt(position - 1)), static_cast<unsigned char>(substance.ValueAt(position)),
+			static_cast<unsigned char>(substance.ValueAt(position + 1)) };
+		const Sci::Position end = position + (UTF8IsSeparator(bytes + 1) ? 2 : 1);
+		const Sci::Line line = plv->LineFromPosition(position);
+		InsertLine(line + 1, end, false);
+		if (utf8Substance && MaintainingLineCharacterIndex()) {
+			lineRecalculateStart = line;
+			lineRecalculateEnd = line + 1;
+		}
+	}
+
 	if (lineRecalculateStart >= 0) {
-		RecalculateIndexLineStarts(lineRecalculateStart, lineRecalculateStart);
+		RecalculateIndexLineStarts(lineRecalculateStart, std::min(Lines() - 1, std::max(lineRecalculateStart, lineRecalculateEnd)));
 	}
 	if (hasStyles) {
 		style.DeleteRange(position, deleteLength);

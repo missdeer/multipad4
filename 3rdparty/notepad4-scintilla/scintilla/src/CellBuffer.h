@@ -24,6 +24,9 @@ public:
 	virtual void InsertLine(Sci::Line line) = 0;
 	virtual void InsertLines(Sci::Line line, Sci::Line lines) = 0;
 	virtual void RemoveLine(Sci::Line line) = 0;
+	virtual void RemoveLines(Sci::Line line, Sci::Line lines) {
+		while (lines-- > 0) RemoveLine(line);
+	}
 };
 
 class UndoHistory;
