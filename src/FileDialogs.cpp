@@ -4,10 +4,54 @@
 #include "MainFrame.h"
 #include "FileEncodingCatalog.h"
 #include "FileEncodingGroups.h"
+#include "UiText.h"
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <shlwapi.h>
+
+std::wstring OpenFileFilter() {
+    const wchar_t* all = nullptr;
+    const int length = LoadStringW(GetModuleHandleW(nullptr), IDS_FILTER_ALL, reinterpret_cast<LPWSTR>(&all), 0);
+    std::wstring filter(all, length);
+    for (auto& ch : filter)
+        if (ch == L'|') ch = L'\0';
+    static constexpr struct {
+        UINT label;
+        const wchar_t* pattern;
+    } types[] = {
+#include "OpenFileFilters.inc"
+    };
+    for (const auto& type : types) {
+        filter.append(UiText(type.label));
+        filter.append(L" (").append(type.pattern).append(L")");
+        filter.push_back(L'\0');
+        filter.append(type.pattern);
+        filter.push_back(L'\0');
+    }
+    filter.push_back(L'\0');
+    return filter;
+}
+
+UINT_PTR CALLBACK SaveFileDialogHook(HWND window, UINT message, WPARAM, LPARAM l) {
+    if (message == WM_NOTIFY) {
+        const auto& notification = *reinterpret_cast<const OFNOTIFYW*>(l);
+        if (notification.hdr.code == CDN_TYPECHANGE) {
+            const auto& options = *notification.lpOFN;
+            const wchar_t* pattern = options.lpstrFilter;
+            for (DWORD index = 1; index < options.nFilterIndex; ++index) {
+                pattern += wcslen(pattern) + 1;
+                pattern += wcslen(pattern) + 1;
+            }
+            pattern += wcslen(pattern) + 1;
+            std::wstring extension = pattern;
+            extension.resize(extension.find(L';') == std::wstring::npos ? extension.size() : extension.find(L';'));
+            extension = extension == L"*.*" ? L"txt" : extension.substr(2);
+            SendMessageW(GetParent(window), CDM_SETDEFEXT, 0, reinterpret_cast<LPARAM>(extension.c_str()));
+        }
+    }
+    return 0;
+}
 
 OPENFILENAMEW FileDialogOptions(HWND owner, wchar_t* file, DWORD capacity, DWORD flags, const wchar_t* filter,
                                 const wchar_t* extension) {
@@ -571,8 +615,9 @@ bool SelectHistoryFile(MainFrame& frame, bool favorites) {
     auto selected = ResolveShortcut(context.selected);
     if (std::filesystem::is_directory(selected)) {
         wchar_t file[32768]{};
-        auto dialog = FileDialogOptions(frame.m_hWnd, file, _countof(file), OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR,
-                                        L"All files\0*.*\0\0");
+        const auto filter = OpenFileFilter();
+        auto dialog =
+            FileDialogOptions(frame.m_hWnd, file, _countof(file), OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR, filter.c_str());
         dialog.lpstrInitialDir = selected.c_str();
         return GetOpenFileNameW(&dialog) && frame.Open(file);
     }

@@ -75,6 +75,12 @@ navigation history, settings and MDI dispatch are in `plugins/Matepath/MatepathP
 
 ## Notepad++ search UI and result lexer
 
+`src/OpenFileFilters.inc` adapts the default extension groups and XML order from
+`PowerEditor/src/langs.model.xml` at the reference revision below. English type
+descriptions in `src/UiTextResources.rc` come from `ScintillaEditView.cpp`;
+MultiPad4 adds Simplified and Traditional Chinese translations. These adaptations
+retain Notepad++'s Copyright (C) 2021 Don HO and GPL-3.0-or-later terms.
+
 Reference: user-provided `tmp/notepad-plus-plus` checkout at
 `61e17dde113e01f097939b111cac38427879864c`. Original search resource,
 resource IDs and LexSearchResult are preserved in `3rdparty/notepad-plus-plus`.
