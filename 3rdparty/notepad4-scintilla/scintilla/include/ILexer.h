@@ -22,14 +22,36 @@ struct SplitView {
 	size_t length1 = 0;
 	const char *segment2 = nullptr;
 	size_t length = 0;
+	using SegmentProvider = const char *(*)(const void *, size_t, size_t &) noexcept;
+	const void *source = nullptr;
+	SegmentProvider provider = nullptr;
+	SegmentProvider reverseProvider = nullptr;
+	mutable const char *cachedData = nullptr;
+	mutable size_t cachedStart = 0, cachedLength = 0;
+	const char *SegmentAt(size_t position, size_t &available) const noexcept {
+		if (provider) {
+			if (position - cachedStart >= cachedLength) {
+				cachedData = provider(source, position, cachedLength); cachedStart = position;
+			}
+			available = cachedLength - (position - cachedStart);
+			return cachedData + (position - cachedStart);
+		}
+		available = (position < length1 ? length1 : length) - position;
+		return (position < length1 ? segment1 : segment2) + position;
+	}
+	const char *SegmentBefore(size_t position, size_t &available) const noexcept {
+		return reverseProvider(source, position, available);
+	}
 
 	constexpr char operator[](size_t position) const noexcept {
+		if (provider) { size_t available; return *SegmentAt(position, available); }
 		if (position < length1) {
 			return segment1[position];
 		}
 		return segment2[position];
 	}
 	[[nodiscard]] constexpr char CharAt(size_t position, char chDefault = '\0') const noexcept {
+		if (provider) { if (position >= length) return chDefault; size_t available; return *SegmentAt(position, available); }
 		if (position < length1) {
 			return segment1[position];
 		}

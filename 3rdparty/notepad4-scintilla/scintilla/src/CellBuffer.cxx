@@ -425,7 +425,21 @@ Sci::Position CellBuffer::GapPosition() const noexcept {
 
 namespace {
 
-SplitView MakeSplitView(const SplitVector<char> &substance) noexcept {
+SplitView MakeSplitView(const ChunkedBuffer &buffer) noexcept {
+	if (buffer.Chunked()) {
+		SplitView view;
+		view.length = buffer.Length(); view.source = &buffer;
+		view.provider = [](const void *source, size_t position, size_t &available) noexcept {
+			const auto span = static_cast<const ChunkedBuffer *>(source)->SpanAt(position);
+			available = span.length; return span.data;
+		};
+		view.reverseProvider = [](const void *source, size_t position, size_t &available) noexcept {
+			const auto span = static_cast<const ChunkedBuffer *>(source)->SpanBefore(position);
+			available = span.length; return span.data;
+		};
+		return view;
+	}
+	const auto &substance = buffer.Small();
 	const size_t length = substance.Length();
 	size_t length1 = substance.GapPosition();
 	const char *segment1 = substance.Segment1Pointer(0);
@@ -525,17 +539,28 @@ void SetBytes(char *data, int style, Sci::Position length, ChangedRange &range, 
 }
 
 ChangedRange CellBuffer::SetStyles(Sci::Position position, Sci::Position lengthStyle, const char *styles) noexcept {
+	if (style.Chunked()) {
+		ChangedRange range;
+		lengthStyle = std::min(lengthStyle, style.Length() - position);
+		while (lengthStyle > 0) {
+			const auto span = style.SpanAt(position);
+			const auto count = std::min<Sci::Position>(span.length, lengthStyle);
+			CopyBytes<false>(const_cast<char *>(span.data), styles, count, range, position);
+			position += count; styles += count; lengthStyle -= count;
+		}
+		style.Changed(); return range;
+	}
 	ChangedRange range;
 	Sci::Position range1Length = 0;
-	const Sci::Position part1Length = style.GapPosition();
-	char *data = style.Segment1Pointer(position);
+	const Sci::Position part1Length = style.Small().GapPosition();
+	char *data = const_cast<char *>(style.Small().Segment1Pointer(position));
 	if (position < part1Length) {
 		range1Length = std::min(lengthStyle, part1Length - position);
 		CopyBytes<true>(data, styles, range1Length, range, position);
 	}
 
 	if (range1Length < lengthStyle) {
-		data += range1Length + style.GapLength();
+		data += range1Length + style.Small().GapLength();
 		styles += range1Length;
 		position += range1Length;
 		//! required for StyleContext optimizition, where position + lengthStyle <= lengthBody + 1
@@ -546,17 +571,28 @@ ChangedRange CellBuffer::SetStyles(Sci::Position position, Sci::Position lengthS
 }
 
 ChangedRange CellBuffer::SetStyleFor(Sci::Position position, Sci::Position lengthStyle, int styleValue) noexcept {
+	if (style.Chunked()) {
+		ChangedRange range;
+		lengthStyle = std::min(lengthStyle, style.Length() - position);
+		while (lengthStyle > 0) {
+			const auto span = style.SpanAt(position);
+			const auto count = std::min<Sci::Position>(span.length, lengthStyle);
+			SetBytes<false>(const_cast<char *>(span.data), styleValue, count, range, position);
+			position += count; lengthStyle -= count;
+		}
+		style.Changed(); return range;
+	}
 	ChangedRange range;
 	Sci::Position range1Length = 0;
-	const Sci::Position part1Length = style.GapPosition();
-	char *data = style.Segment1Pointer(position);
+	const Sci::Position part1Length = style.Small().GapPosition();
+	char *data = const_cast<char *>(style.Small().Segment1Pointer(position));
 	if (position < part1Length) {
 		range1Length = std::min(lengthStyle, part1Length - position);
 		SetBytes<true>(data, styleValue, range1Length, range, position);
 	}
 
 	if (range1Length < lengthStyle) {
-		data += range1Length + style.GapLength();
+		data += range1Length + style.Small().GapLength();
 		position += range1Length;
 		//! required for StyleContext optimizition, where position + lengthStyle <= lengthBody + 1
 		range1Length = std::min(lengthStyle - range1Length, style.Length() - position);

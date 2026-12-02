@@ -45,6 +45,16 @@ void LexAccessor::GetRange(Sci_PositionU startPos_, Sci_PositionU endPos_, char 
 	endPos_ = sci::min(endPos_, startPos_ + len - 1);
 	//endPos_ = sci::min(endPos_, cbView.length);
 	len = endPos_ - startPos_;
+	if (cbView.provider) {
+		size_t copied = 0;
+		while (copied < len) {
+			size_t available; const char *data = cbView.SegmentAt(startPos_ + copied, available);
+			const size_t count = std::min(available, len - copied);
+			if (!count) { memset(s + copied, 0, len - copied); break; }
+			memcpy(s + copied, data, count); copied += count;
+		}
+		s[len] = '\0'; return;
+	}
 	size_t range1Length = 0;
 	if (startPos_ < cbView.length1) {
 		range1Length = std::min(len, cbView.length1 - startPos_);

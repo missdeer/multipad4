@@ -25,6 +25,25 @@ inline void RunAsciiSearchTests(MainFrame& frame) {
     if (!d->FindNext() || d->Send(SCI_GETSELECTIONSTART) != 11 || d->Send(SCI_GETSELECTIONEND) != 12 ||
         !d->FindNext() || d->Send(SCI_GETSELECTIONSTART) != 12 || d->Send(SCI_GETSELECTIONEND) != 13)
         throw std::runtime_error("ASCII Find Next regression");
+    std::string text;
+    for(int line=0;line<100000;++line)text+="const word = 42; // 中文\r\n";
+    d->Load({text}); d->path=L"chunked-check.cpp"; ConfigureDocumentStyle(*d);
+    d->Send(SCI_INSERTTEXT,0,reinterpret_cast<LPARAM>("!"));d->Send(SCI_DELETERANGE,0,1);
+    d->Send(SCI_APPENDTEXT,1,reinterpret_cast<LPARAM>("!"));d->Send(SCI_DELETERANGE,text.size(),1);
+    d->Send(SCI_COLOURISE,0,-1);
+    d->search = {}; d->search.findText=L"word"; d->search.flags=SCFIND_MATCHCASE; d->Send(SCI_SETSEL,0,0);
+    if(!d->FindNext() || d->Send(SCI_GETSELECTIONSTART)!=6 || d->Text()!=text)
+        throw std::runtime_error("Chunked host Find Next regression");
+    const auto pointer=reinterpret_cast<const char*>(d->Send(SCI_GETCHARACTERPOINTER));
+    if(!pointer || std::string_view(pointer,text.size())!=text)throw std::runtime_error("Chunked host pointer regression");
+    d->Send(SCI_INSERTTEXT,0,reinterpret_cast<LPARAM>("// edited\r\n"));
+    const auto folder=std::filesystem::temp_directory_path()/(L"MultiPad4-chunked-"+std::to_wstring(GetCurrentProcessId()));
+    std::filesystem::create_directories(folder);
+    const auto file=folder/L"saved.cpp";
+    d->path=file;
+    if(!frame.Save(*d) || files::Read(file).utf8!=std::string("// edited\r\n")+text)
+        throw std::runtime_error("Chunked host save after pointer/edit regression");
+    std::filesystem::remove(file);std::filesystem::remove(folder);
 }
 inline void RunOrdinarySearchTests(MainFrame& frame) {
     RunResultPageTests(frame);
