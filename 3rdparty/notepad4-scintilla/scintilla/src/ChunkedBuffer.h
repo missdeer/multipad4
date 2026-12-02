@@ -29,8 +29,6 @@ class ChunkedBuffer {
     const bool contiguousPointers;
     mutable bool linearValid = false;
     ptrdiff_t gapPosition = 0;
-    mutable const Node *cachedNode = nullptr;
-    mutable size_t cachedBegin = 0, cachedSize = 0;
     std::array<Node *,128> editPath{};
     size_t editDepth = 0, editBegin = 0, editSize = 0;
     unsigned distantEdits = 0;
@@ -121,16 +119,12 @@ public:
     size_t GetGrowSize() const noexcept { return smallBuffer.GetGrowSize(); }
     void SetGrowSize(size_t size) noexcept { smallBuffer.SetGrowSize(size); }
     void ReAllocate(size_t size) { if(root) ReserveLinear(size); else smallBuffer.ReAllocate(size); }
-    void DeleteAll() noexcept { root.reset(); smallBuffer.DeleteAll(); linear.reset(); linearCapacity=0; linearValid=false; cachedNode=nullptr; editDepth=0; }
+    void DeleteAll() noexcept { root.reset(); smallBuffer.DeleteAll(); linear.reset(); linearCapacity=0; linearValid=false; editDepth=0; }
     struct Span { const char *data; size_t length; };
     Span SpanAt(size_t position) const noexcept {
         if(!root) {
             const size_t gap=smallBuffer.GapPosition();
             return {smallBuffer.ElementPointer(position), (position<gap ? gap : static_cast<size_t>(smallBuffer.Length()))-position};
-        }
-        if(cachedNode && position-cachedBegin<cachedSize) {
-            const size_t at=position-cachedBegin,gap=cachedNode->bytes.GapPosition();
-            return {cachedNode->bytes.ElementPointer(at),(at<gap ? gap : cachedSize)-at};
         }
         const Node *node=root.get();
         size_t at=position;
@@ -139,7 +133,6 @@ public:
             if(at<leftSize) node=node->left.get();
             else if(at>=leftSize+own) { at-=leftSize+own; node=node->right.get(); }
             else {
-                cachedNode=node; cachedBegin=position-(at-leftSize); cachedSize=own;
                 at-=leftSize; const size_t gap=node->bytes.GapPosition();
                 return {node->bytes.ElementPointer(at),(at<gap ? gap : own)-at};
             }
@@ -177,7 +170,7 @@ public:
         if(!length) return;
         if(!root && !ShouldPromote(position)) { smallBuffer.InsertFromArray(position,data,length); return; }
         if(!root) Promote(Length()+length);
-        ReserveLinear(Length()+length); linearValid=false; gapPosition=position+length; cachedNode=nullptr;
+        ReserveLinear(Length()+length); linearValid=false; gapPosition=position+length;
         if(Node *node=EditLeaf(position); node && editSize+length<=leafSize) {
             node->bytes.InsertFromArray(position-editBegin,data,length);
             for(size_t depth=0;depth<editDepth;++depth) editPath[depth]->total+=length;
@@ -192,7 +185,7 @@ public:
         if(!length) return;
         if(!root && !ShouldPromote(position)) { smallBuffer.InsertValue(position,length,value); return; }
         if(!root) Promote(Length()+length);
-        ReserveLinear(Length()+length); linearValid=false; cachedNode=nullptr; gapPosition=position+length;
+        ReserveLinear(Length()+length); linearValid=false; gapPosition=position+length;
         if(Node *node=EditLeaf(position); node && editSize+length<=leafSize) {
             node->bytes.InsertValue(position-editBegin,length,value);
             for(size_t depth=0;depth<editDepth;++depth) editPath[depth]->total+=length;
@@ -212,7 +205,7 @@ public:
         if(!root && !ShouldPromote(position)) { smallBuffer.DeleteRange(position,length); return; }
         if(!root) Promote(Length());
         if(!length) return;
-        linearValid=false; gapPosition=position; cachedNode=nullptr;
+        linearValid=false; gapPosition=position;
         if(Node *node=EditLeaf(position); node && length<editSize && position+length<=editBegin+editSize) {
             node->bytes.DeleteRange(position-editBegin,length);
             for(size_t depth=0;depth<editDepth;++depth) editPath[depth]->total-=length;

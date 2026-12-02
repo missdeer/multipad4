@@ -1,5 +1,7 @@
 #pragma once
 #include "ChunkedBuffer.h"
+#include <thread>
+#include <atomic>
 
 inline void RunChunkedBufferTests() {
     using namespace Scintilla::Internal;
@@ -26,6 +28,16 @@ inline void RunChunkedBufferTests() {
         require(std::string_view(buffer.RangePointer(start,length),length)==expected.substr(start,length));
     }
     require(std::string_view(buffer.BufferPointer(),buffer.Length())==expected);
+    std::atomic<bool> parallelValid{true};
+    std::vector<std::thread> readers;
+    for(int worker=0;worker<8;++worker)readers.emplace_back([&,worker]{
+        for(size_t offset=worker;offset+128<expected.size();offset+=8191) {
+            std::array<char,128> bytes;buffer.GetRange(bytes.data(),offset,bytes.size());
+            if(std::string_view(bytes.data(),bytes.size())!=std::string_view(expected).substr(offset,bytes.size()))parallelValid=false;
+            if(buffer.ValueAt(offset)!=expected[offset])parallelValid=false;
+        }
+    });
+    for(auto& reader:readers)reader.join();require(parallelValid);
     buffer.DeleteRange(0,buffer.Length()); require(buffer.Length()==0);
     buffer.InsertFromArray(0,"restored",8); require(std::string_view(buffer.BufferPointer(),8)=="restored");
 }

@@ -3,7 +3,7 @@
 Ordinary documents retain the existing gap until a document of at least 1 MiB
 receives a second edit more than 1 MiB from its gap. Text and style storage then
 use an augmented treap of local-gap leaves (24 KiB initial payload, 32 KiB limit).
-Cached leaf/edit paths preserve locality. Empty leaves disappear; adjacent small
+Per-reader SplitView caches and the mutation-only edit path preserve locality. Empty leaves disappear; adjacent small
 leaf nodes coalesce. Existing line/index vectors, undo history, save points and
 per-line notifications keep their coordinate/CRLF/UTF-8 behavior. Duplicating the
 line index inside byte-tree nodes would add per-edit work without replacing a
@@ -64,25 +64,25 @@ Final bytes and all per-round checksums match the original-source baseline.
 
 | Work | 16 MiB original | 16 MiB changed | 128 MiB original | 128 MiB changed |
 |---|---:|---:|---:|---:|
-| Local 32 edit pairs | 7.55 | 6.80 | 7.70 | 7.15 |
-| Alternating ends, 32 pairs | 70420.10 | 9.65 | 600596.85 | 8.00 |
-| Multipoint 32 pairs | 3357.25 | 9.30 | 36672.10 | 11.90 |
-| Search before distant edits | 663.95 | 481.60 | 8264.40 | 7648.65 |
-| Search after promotion | 633.50 | 585.05 | 7982.05 | 8619.40 |
-| Linear pointer before promotion | 2229.45 | 1094.40 | 19606.00 | 12652.05 |
-| Linear pointer after promotion | 2058.90 | 1139.75 | 19758.00 | 12598.05 |
-| Cold first jump | 2197.00 | 2153.35 | 17957.20 | 17129.30 |
-| Cold second jump / promotion | 2265.65 | 21452.15 | 20349.55 | 180391.60 |
+| Local 32 edit pairs | 6.10 | 6.70 | 6.20 | 6.70 |
+| Alternating ends, 32 pairs | 68460.60 | 8.20 | 575105.20 | 9.00 |
+| Multipoint 32 pairs | 2781.65 | 10.50 | 34123.70 | 14.05 |
+| Search before distant edits | 504.85 | 524.60 | 7690.30 | 7145.40 |
+| Search after promotion | 386.00 | 613.15 | 7897.00 | 8463.45 |
+| Linear pointer before promotion | 1955.25 | 1245.10 | 18729.30 | 12599.40 |
+| Linear pointer after promotion | 1963.45 | 1247.20 | 18794.35 | 12736.80 |
+| Cold first jump | 2253.00 | 2092.05 | 18943.65 | 17117.85 |
+| Cold second jump / promotion | 2281.05 | 22606.70 | 19536.55 | 185439.70 |
 
 The second jump now includes tree construction, style promotion and backing
-reservation: roughly 21 ms/180 ms here. Later distant edits recover that cost,
+reservation: roughly 23 ms/185 ms here. Later distant edits recover that cost,
 but a user performing only two such jumps pays the extra latency. Search after
-128 MiB promotion regresses about 8%; this segmented-scan cost is retained as an
-explicit tradeoff. 128-byte edit batches change from 3.8–4.15 to 4.3–4.7 us
+128 MiB promotion regresses about 7% (16 MiB regresses 59%); this segmented-scan cost is retained as an
+explicit tradeoff. 128-byte edit batches change from 3.5–3.85 to 3.7–4.15 us
 (roughly 0.5 us per 32-pair batch); single search values are near timer resolution
 and do not support sub-microsecond latency claims. Raw distributions are retained.
 
-Process CPU is 18.31/19.06 s original versus 3.08/3.08 s changed. Peak private
+Process CPU is 17.75/17.77 s original versus 3.17/3.22 s changed. Peak private
 commit increases from about 524 MiB to 901 MiB; peak resident working set from
 about 525 MiB to 829 MiB. These include the 128 MiB input/reference and copies.
 This is a material memory increase, largely from tree leaf headroom and reserved
@@ -114,3 +114,10 @@ lexer_behavior_baseline, scintilla_line_index) pass in 26.05 seconds; Release bu
 direct storage/document oracles and the host pointer/edit/save fixture pass.
 Full-suite results are recorded in the PR. No visual behavior changes; manual
 IME/drag/multi-monitor interactions were not repeated.
+
+The final read path has no shared mutable leaf cache: concurrent wrapping readers
+may traverse one document safely. An eight-reader regression checks independent
+ranges/bytes concurrently against the reference. After this correction, Release
+build and the document oracle pass, with autosave_capture, lexer_behavior_baseline
+and editor_integration all passing (43.74 seconds). The earlier complete suite
+passed 58/58 (243.02 seconds). Final raw timings above are from the corrected code.
