@@ -18,6 +18,24 @@
       "extensions": [".py", ".pyi"],
       "command": ["pylsp"],
       "rootMarkers": ["pyproject.toml", ".git"]
+    },
+    {
+      "languageId": "go",
+      "extensions": [".go"],
+      "command": ["gopls"],
+      "rootMarkers": ["go.work", "go.mod", ".git"]
+    },
+    {
+      "languageId": "rust",
+      "extensions": [".rs"],
+      "command": ["rust-analyzer"],
+      "rootMarkers": ["Cargo.toml", "rust-project.json", ".git"]
+    },
+    {
+      "languageId": "zig",
+      "extensions": [".zig"],
+      "command": ["zls"],
+      "rootMarkers": ["build.zig", "build.zig.zon", ".git"]
     }
   ]
 }

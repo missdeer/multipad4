@@ -20,6 +20,12 @@ included in the plugin distribution.
    restarted manually. A restart reloads configuration and clears server errors.
    Automatic startup errors are logged and available in Status / Last Server Message.
 
+The bundled defaults include C/C++ (`clangd`), Python (`pylsp`), Go (`gopls`),
+Rust (`rust-analyzer`) and Zig (`zls`). Install the servers separately and ensure
+their executables are on `PATH`, or set absolute paths in `command`. Existing
+`LSPClient.json` files are preserved; copy any desired new entries from
+`plugins/LSPClient/servers.example.json` into your configuration.
+
 Completion triggers after typing an identifier or `.`, with a 200 ms delay.
 Ctrl+Alt+Space requests completion explicitly. Ctrl+Alt+Shift+Space requests
 signature help; typing `(` or `,` also triggers it. Signature calltips have
