@@ -16,11 +16,9 @@ struct DocumentRuntime {
     DWORD fileAttributes = INVALID_FILE_ATTRIBUTES;
     ULONGLONG observedSize = 0, lastAutoSave = 0;
     bool snapshotValid = false, externalChangePending = false, externalCheckPending = false;
-    int monitorMode = 2;
     int lineSelectionMode = 1;
     std::wstring timestampTemplate = L"\\$Date:[^\\$]+\\$ | $Date: %Y/%m/%d %H:%M:%S $";
     std::wstring dateTimeShort, dateTimeLong;
-    bool monitorLog = false, keepAtEnd = false, resetWatch = false;
     std::filesystem::path recoveryPath;
     std::vector<std::filesystem::path> recoverySnapshots;
     uint64_t lastRecoveryRevision = UINT64_MAX;

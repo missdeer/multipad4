@@ -1,6 +1,7 @@
 #pragma once
 #include "../src/MainFrame.h"
 #include "../src/FrameCommands.h"
+#include "../src/CommandLine.h"
 #include <source_location>
 #include <stdexcept>
 #include <fstream>
@@ -92,6 +93,8 @@ inline void RunRuntimeFeatureTests(MainFrame& frame) {
     };
     try {
         RunSettingsProfileTests(directory);
+        frame.settings.Set(IDM_VIEW_CHANGENOTIFY, 0);
+        frame.settings.Set(60110, 4); // Old profiles could disable watching on every open.
         frame.NewDocument(); auto* first = frame.Active();
         first->Load({"first"}); require(frame.SaveTo(*first, directory / L"first.txt"));
         frame.NewDocument(); auto* second = frame.Active();
@@ -110,15 +113,29 @@ inline void RunRuntimeFeatureTests(MainFrame& frame) {
         require(frame.SaveTo(*first, first->path)); require(!std::filesystem::exists(recovery));
         require(!first->Modified() && second->Modified());
         // A background document watches its own path even when another is active.
-        require(first->runtime.monitorMode == 2 && second->runtime.monitorMode == 2);
+        require(first->runtime.directoryWatch && second->runtime.directoryWatch);
         files::WriteAtomic(first->path, {"disk replacement"});
         waitFor([&] { return first->Text() == "disk replacement"; });
         require(first->Text() == "disk replacement" && !first->Modified() && second->Text() == "second?");
+        // Old shortcuts can name a file before another process creates it.
+        const auto futurePath = directory / L"future.txt";
+        ApplyCommandLine(frame, ParseCommandLine(L"multipad4.exe /q /l0 \"" + futurePath.wstring() + L"\""));
+        auto* future = frame.Active();
+        require(future->path == futurePath && future->runtime.directoryWatch);
+        files::WriteAtomic(futurePath, {"created externally"});
+        waitFor([&] { return future->Text() == "created externally"; });
+        require(frame.Close(frame.tabs.GetActivePage()));
         // Opening an existing file also enables automatic reload without configuration.
         const auto openedPath = directory / L"opened.txt";
         files::WriteAtomic(openedPath, {"before"});
         require(frame.Open(openedPath)); auto* opened = frame.Active();
-        require(opened->runtime.monitorMode == 2);
+        require(opened->runtime.directoryWatch != nullptr);
+        // A replacement may preserve both the original byte count and timestamp.
+        const auto replacement = directory / L"replacement.tmp";
+        files::WriteAtomic(replacement, {"BEFORE"});
+        files::SetTimes(replacement, files::GetTimes(openedPath));
+        require(MoveFileExW(replacement.c_str(), openedPath.c_str(), MOVEFILE_REPLACE_EXISTING));
+        waitFor([&] { return opened->Text() == "BEFORE"; });
         opened->Send(SCI_GOTOPOS, 3);
         files::WriteAtomic(openedPath, {"after external edit"});
         waitFor([&] { return opened->Text() == "after external edit"; });
@@ -195,7 +212,7 @@ inline void RunRuntimeFeatureTests(MainFrame& frame) {
         });
         waitFor([&] { return first->runtime.observedSize == std::string("next disk version").size(); });
         KillTimer(nullptr, timer);
-        require(first->Text() == "disk replacement!"); first->runtime.monitorMode = 0;
+        require(first->Text() == "disk replacement!");
         // WM_QUERYENDSESSION may be followed by a cancelled shutdown. Declining
         // save during the query must never destroy the editor or clear dirty state.
         auto shutdownTimer = SetTimer(nullptr, 0, 10, [](HWND, UINT, UINT_PTR, DWORD) {

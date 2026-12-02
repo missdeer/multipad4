@@ -244,11 +244,12 @@ DirectoryWatch::~DirectoryWatch() {
         if (found->second.changes.empty()) pending.erase(found);
     }
 }
-bool DirectoryWatch::Arm() {
+bool DirectoryWatch::Arm(bool* replaced) {
     if (!state) return false;
     std::lock_guard lock(state->mutex);
     const auto identity = FileIdentity(path);
     auto& previous = state->identities.at(token);
+    if (replaced) *replaced = !previous.empty() && !identity.empty() && identity != previous;
     if (previous != identity) {
         if (!previous.empty()) {
             auto& tokens = state->tokensByFile.at(previous);

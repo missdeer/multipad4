@@ -8,7 +8,7 @@ inline void RunMigrationSmokeTest(MainFrame& frame) {
         if (!ok) throw std::runtime_error("Migration assertion failed at line " + std::to_string(where.line()));
     };
     for (UINT id : {IDD_ABOUT, IDD_SEARCH, IDD_RUN, IDD_OPENWITH, IDD_SYSTEM_INTEGRATION,
-        IDD_DEFENCODING, IDD_DEFEOLMODE, IDD_WARNLINEENDS, IDD_LINENUM, IDD_FILEMRU, IDD_CHANGENOTIFY,
+        IDD_DEFENCODING, IDD_DEFEOLMODE, IDD_WARNLINEENDS, IDD_LINENUM, IDD_FILEMRU,
         IDD_STYLESELECT, IDD_THEME_CONFIG, IDD_TABSETTINGS, IDD_LONGLINES, IDD_WORDWRAP, IDD_PAGESETUP,
         IDD_FAVORITES, IDD_ADDTOFAV, IDD_COLUMNWRAP, IDD_MODIFYLINES, IDD_INSERTTAG, IDD_ENCLOSESELECTION,
         IDD_INFOBOX, IDD_SORT, IDD_SELECT_ENCODING, IDD_ALIGN, IDD_ZOOMLEVEL, IDD_AUTOCOMPLETION,
@@ -17,6 +17,8 @@ inline void RunMigrationSmokeTest(MainFrame& frame) {
     require(FindResourceW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_FIND), RT_DIALOG) == nullptr);
     require(FindResourceW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_REPLACE), RT_DIALOG) == nullptr);
     require(FindResourceW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_STYLECONFIG), RT_DIALOG) == nullptr);
+    require(FindResourceW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_CHANGENOTIFY), RT_DIALOG) == nullptr);
+    require(GetMenuState(frame.GetMenu(), IDM_VIEW_CHANGENOTIFY, MF_BYCOMMAND) == static_cast<UINT>(-1));
     require(ImageList_GetImageCount(frame.toolbarImages) == 27);
     require(::SendMessageW(frame.m_hWndToolBar, TB_COMMANDTOINDEX, IDT_FILE_SAVE, 0) >= 0);
     require(GetMenuState(frame.GetMenu(), IDM_EDIT_REPLACE, MF_BYCOMMAND) != static_cast<UINT>(-1));
