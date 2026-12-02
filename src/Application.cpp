@@ -218,7 +218,9 @@ int RunApplication(HINSTANCE instance, int show, const ApplicationStartup& start
             } catch (const std::exception& error) {
                 frame.Error(error);
             }
-            if (frame.documents.empty()) frame.NewDocument();
+            if (frame.documents.empty()) {
+                if (auto* document = frame.NewDocument()) frame.startupBlankIdentity = document->searchIdentity;
+            }
             frame.plugins.Ready();
             startupLock.Release();
             if (restoredUpdate) CleanUpAppUpdate(*updateRestart);

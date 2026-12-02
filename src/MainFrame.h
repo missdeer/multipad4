@@ -31,6 +31,7 @@ class MainFrame : public WinWindow {
     DocumentTabStrip& GetMDITabCtrl() { return tabStrip; }
     std::vector<std::unique_ptr<EditorDocument>> documents;
     unsigned untitledCount = 0;
+    unsigned long long startupBlankIdentity = 0;
     SearchDialog searchDialog;
     SearchResultsPane searchResults;
     AppSettings settings;

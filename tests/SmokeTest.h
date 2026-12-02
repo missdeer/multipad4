@@ -52,9 +52,10 @@ inline void RunSmokeTest(MainFrame& frame) {
         require(frame.documents.empty());
         const auto openedPath = dir / L"replace-blank.txt";
         files::WriteAtomic(openedPath, {"opened file"});
-        for (int scenario = 0; scenario < 6; ++scenario) {
+        for (int scenario = 0; scenario < 7; ++scenario) {
             auto* blank = frame.NewDocument(); require(blank != nullptr);
             const auto blankIdentity = blank->searchIdentity;
+            frame.startupBlankIdentity = scenario == 6 ? 0 : blankIdentity;
             if (scenario == 1) blank->Send(SCI_ADDTEXT, 5, reinterpret_cast<LPARAM>("draft"));
             if (scenario == 2) blank->encodingDirty = true;
             if (scenario == 3) blank->Load({"clean content"});
@@ -71,10 +72,25 @@ inline void RunSmokeTest(MainFrame& frame) {
             }
             require(frame.Open(openedPath));
             require(frame.Active()->Text() == "opened file");
+            if (scenario == 6) {
+                frame.tabs.SetActivePage(0);
+                for (bool snapshot : {false, true}) {
+                    const auto session = dir / (snapshot ? L"blank-first.session" : L"blank-first.ini");
+                    if (snapshot) SaveSessionSnapshot(frame, session);
+                    else SaveRelaunchSession(frame, session, true);
+                    while (frame.tabs.GetPageCount()) require(frame.Close(frame.tabs.GetPageCount() - 1, false));
+                    if (snapshot) RestoreSessionSnapshot(frame, session);
+                    else RestoreRelaunchSession(frame, session);
+                    require(frame.tabs.GetPageCount() == 2 && frame.Active()->path.empty());
+                    require(frame.Active()->Text().empty() && !frame.Active()->Modified());
+                    require(static_cast<EditorDocument*>(frame.tabs.GetPageData(1))->Text() == "opened file");
+                }
+            }
             while (frame.tabs.GetPageCount()) require(frame.Close(frame.tabs.GetPageCount() - 1, false));
         }
         std::filesystem::remove(openedPath);
         auto* blank = frame.NewDocument(); require(blank != nullptr);
+        frame.startupBlankIdentity = blank->searchIdentity;
         runtimedialogtest::Run(frame, [&] { require(!frame.Open(openedPath)); },
             [](HWND dialog) { PostMessageW(dialog, WM_COMMAND, IDOK, 0); });
         require(frame.tabs.GetPageCount() == 1 && frame.Active() == blank && !blank->Modified());

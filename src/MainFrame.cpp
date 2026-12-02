@@ -298,7 +298,8 @@ bool MainFrame::Open(const std::filesystem::path& input, std::optional<files::En
         unsigned long long blankIdentity = 0;
         if (documents.size() == 1) {
             const auto& blank = *documents.front();
-            if (blank.path.empty() && !blank.Modified() && blank.Send(SCI_GETLENGTH) == 0)
+            if (blank.searchIdentity == startupBlankIdentity && blank.path.empty() && !blank.Modified() &&
+                blank.Send(SCI_GETLENGTH) == 0)
                 blankIdentity = blank.searchIdentity;
         }
         auto* raw = AddDocument(std::move(document));
