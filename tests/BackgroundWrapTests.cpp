@@ -43,6 +43,7 @@ int main(int argc, char**) {
                 SendMessageW(window, SCI_STYLESETSIZE, 1, 18);
                 SendMessageW(window, SCI_STARTSTYLING, 1000, 0);
                 SendMessageW(window, SCI_SETSTYLING, 3000, 1);
+                SendMessageW(window, SCI_ANNOTATIONSETTEXT, 200, reinterpret_cast<LPARAM>("note\nsecond"));
                 return window;
             };
             HWND window = create();
@@ -96,8 +97,16 @@ int main(int argc, char**) {
             }
             for (int pass = 0; pass < 20 && !send(Job); ++pass) tick();
             Require(send(Job) != 0);
+            send(SCI_ANNOTATIONSETVISIBLE, ANNOTATION_STANDARD);
             drain();
             Require(backgroundWrapMetrics::committed > 0);
+            for (int line = 0; line < 4000; ++line) Require(send(SCI_VISIBLEFROMDOCLINE, line + 1) - send(SCI_VISIBLEFROMDOCLINE, line) == send(SCI_WRAPCOUNT, line) + send(SCI_ANNOTATIONGETLINES, line));
+            send(SCI_SETWRAPMODE, SC_WRAP_NONE);
+            send(SCI_SETWRAPMODE, SC_WRAP_WORD);
+            for (int pass = 0; pass < 20 && !send(Job); ++pass) tick();
+            Require(send(Job) != 0);
+            send(SCI_ANNOTATIONSETVISIBLE, ANNOTATION_HIDDEN);
+            drain();
             for (int line = 0; line < 4000; ++line) Require(send(SCI_VISIBLEFROMDOCLINE, line + 1) - send(SCI_VISIBLEFROMDOCLINE, line) == send(SCI_WRAPCOUNT, line));
             send(SCI_SETWRAPMODE, SC_WRAP_NONE);
             send(SCI_SETWRAPMODE, SC_WRAP_WORD);

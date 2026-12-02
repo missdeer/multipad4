@@ -56,7 +56,6 @@ struct BackgroundWrap final {
 		styles.technology = vs.technology;
 		view.tabWidthMinimumPixels = sourceView.tabWidthMinimumPixels;
 		for (Sci::Line line = first; line < end; line++) {
-			heights[line - first] = vs.annotationVisible != Scintilla::AnnotationVisible::Hidden ? editor.pdoc->AnnotationLines(line) : 0;
 			if (sourceView.ldTabstops) {
 				if (!view.ldTabstops) view.ldTabstops = std::make_unique<LineTabstops>();
 				for (int stop = sourceView.ldTabstops->GetNextTabstop(line, 0); stop > 0; stop = sourceView.ldTabstops->GetNextTabstop(line, stop)) {

@@ -1825,7 +1825,8 @@ void Editor::CompleteBackgroundWrap() {
 	const Sci::Line subLine = topLine - pcs->DisplayFromDoc(anchor);
 	bool changed = false;
 	for (Sci::Line line = snapshot->first; line < snapshot->end; line++) {
-		changed |= pcs->SetHeight(line, snapshot->heights[line - snapshot->first]);
+		const int annotationLines = vs.annotationVisible != AnnotationVisible::Hidden ? pdoc->AnnotationLines(line) : 0;
+		changed |= pcs->SetHeight(line, snapshot->heights[line - snapshot->first] + annotationLines);
 	}
 	wrapPending.start = snapshot->end;
 	if (changed) {

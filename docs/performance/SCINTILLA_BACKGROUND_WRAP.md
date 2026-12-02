@@ -10,7 +10,7 @@ synchronous paths.
 
 There is one in-flight job per editor. Each job copies at most 64 KiB of text
 and an equal style-byte range, covering at most 256 whole lines. It also captures
-representations, tab stops, annotation heights, code page, active line endings,
+representations, tab stops, code page, active line endings,
 indent settings, view styles, wrap width, document identity, generation and DPI.
 It owns a private Document/EditModel/EditView. Its worker creates a private
 measurement window at the source monitor and DPI-awareness context, a private
@@ -25,7 +25,9 @@ cannot accumulate a queue. The worker checks cancellation between lines.
 Completion is consumed on the UI thread with document identity, generation,
 style clock, width and DPI checks. A range that has become visible or contains
 the caret is also discarded. Only the still-pending matching range can publish
-heights. Scrollbar updates preserve the first visible document-line/subline
+heights. Annotation heights are added from the current UI visibility at publication,
+so showing/hiding annotations during a job cannot restore stale annotation space.
+Scrollbar updates preserve the first visible document-line/subline
 anchor. Closing cancels and joins the bounded job before releasing resources.
 
 A failed window/surface/DPI match or snapshot allocation falls back to the
