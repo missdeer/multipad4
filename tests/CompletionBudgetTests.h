@@ -96,7 +96,10 @@ inline void RunCompletionBudgetTests(MainFrame& frame) {
         struct RestoreVisibility{MainFrame& frame;bool visible;~RestoreVisibility(){if(!visible)frame.ShowWindow(SW_HIDE);}}visibility{frame,wasVisible};
         frame.ShowWindow(SW_SHOWNORMAL);SetForegroundWindow(frame);SetFocus(d->hwnd);frame.UpdateWindow();
         {MSG message{};while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}}
-        request();for(int i=0;i<20;++i)HandleStyleNotification(*d,typed);
+        request();
+        // Loading the visible editor can queue mouse input; reach idle before checking continuation coalescing.
+        {MSG message{};while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE|PM_QS_INPUT)){TranslateMessage(&message);DispatchMessageW(&message);}}
+        for(int i=0;i<20;++i)HandleStyleNotification(*d,typed);
         {MSG message{};require(PeekMessageW(&message,frame,WM_COMPLETION_CONTINUE,WM_COMPLETION_CONTINUE,PM_REMOVE)!=FALSE);
             require(!PeekMessageW(&message,frame,WM_COMPLETION_CONTINUE,WM_COMPLETION_CONTINUE,PM_NOREMOVE));}
         // Queued keyboard input also covers automation without depending on desktop foreground permission.

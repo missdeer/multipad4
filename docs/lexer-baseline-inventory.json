@@ -5627,7 +5627,7 @@
     },
     {
       "path": "src/Session.cpp",
-      "sha256": "85f6c9d228dc2fbe1ab2e2c02f9bd39b811d85a73106c77f2fccd311225399bc",
+      "sha256": "548b819c34f3a288d97eec58ab66ebb9e60642f7bae28c062893a813f6b98a02",
       "rules": [
         {
           "line": 10,
@@ -5738,15 +5738,15 @@
           "text": "        write(L\"Dialect\", d->style.dialect);"
         },
         {
-          "line": 371,
+          "line": 367,
           "text": "        d->style.scheme = static_cast<int>(read(L\"Scheme\", 0));"
         },
         {
-          "line": 372,
+          "line": 368,
           "text": "        d->style.dialect = static_cast<int>(read(L\"Dialect\", 0));"
         },
         {
-          "line": 376,
+          "line": 372,
           "text": "        RestoreStyle(profile, section, d->style);"
         }
       ]
