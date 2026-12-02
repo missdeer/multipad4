@@ -2,6 +2,8 @@
 #include "App.h"
 #include "FileIO.h"
 class MainFrame;
+std::wstring OpenFileFilter();
+UINT_PTR CALLBACK SaveFileDialogHook(HWND window, UINT message, WPARAM w, LPARAM l);
 OPENFILENAMEW FileDialogOptions(HWND owner, wchar_t* file, DWORD capacity, DWORD flags, const wchar_t* filter,
                                 const wchar_t* extension = nullptr);
 bool SelectFileEncoding(HWND owner, files::Encoding& encoding);

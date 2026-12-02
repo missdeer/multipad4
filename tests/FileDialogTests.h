@@ -6,6 +6,7 @@
 #include <functional>
 #include <cstdio>
 #include <source_location>
+#include <dlgs.h>
 #include "QAArtifacts.h"
 #include "../src/UiText.h"
 #include "../plugins/Matepath/MenuStrings.h"
@@ -58,6 +59,7 @@ inline void RunFileDialogTests(MainFrame& frame) {
             SetThreadUILanguage(locale.language);
             const struct { HMODULE module; UINT first, last; } resources[] = {
                 {GetModuleHandleW(nullptr), IDS_UI_MULTIPAD4_UPDATE, IDS_UI_MENU_DOCUMENT_TAB_SETTINGS},
+                {GetModuleHandleW(nullptr), IDS_UI_OPEN_FILTER_NORMAL, IDS_UI_OPEN_FILTER_YAML},
                 {GetModuleHandleW(L"Matepath.dll"), IDS_UI_MATEPATH_FILE_BROWSER, IDS_UI_HIDE},
                 {GetModuleHandleW(L"OpenDocuments.dll"), IDS_UI_DOCK_LEFT, IDS_UI_OPEN_DOCUMENTS}
             };
@@ -76,6 +78,50 @@ inline void RunFileDialogTests(MainFrame& frame) {
             require(LoadStringW(GetModuleHandleW(nullptr), IDS_UI_OPEN_DOCUMENTS, reinterpret_cast<LPWSTR>(&pluginText), 0) == 0);
             require(std::wstring_view(UiText(IDS_UI_CANNOT_CREATE_THE_SCINTILLA_EDITOR)) ==
                 (PRIMARYLANGID(locale.language) == LANG_ENGLISH ? L"Cannot create the Scintilla editor." : L"无法创建 Scintilla 编辑器。"));
+            const auto openFilter = OpenFileFilter();
+            std::vector<std::pair<std::wstring, std::wstring>> types;
+            size_t position = 0;
+            while (position + 1 < openFilter.size()) {
+                auto end = openFilter.find(L'\0', position);
+                require(end != std::wstring::npos && end > position);
+                auto label = openFilter.substr(position, end - position);
+                position = end + 1;
+                end = openFilter.find(L'\0', position);
+                require(end != std::wstring::npos && end > position);
+                types.emplace_back(label, openFilter.substr(position, end - position));
+                position = end + 1;
+            }
+            require(position + 1 == openFilter.size() && openFilter[position] == L'\0');
+            require(types.size() == 95 && types[0].first == locale.filter && types[0].second == L"*.*");
+            require(types[1].first == std::wstring(UiText(IDS_UI_OPEN_FILTER_NORMAL)) + L" (*.txt)");
+            require(types[19].second == L"*.cpp;*.cxx;*.cc;*.h;*.hh;*.hpp;*.hxx;*.ino");
+            require(types[93].second.ends_with(L";*.wixproj;*.ilproj"));
+            require(types.back().second == L"*.yml;*.yaml");
+            const auto previousArtifacts = qaArtifactDirectory;
+            qaArtifactDirectory = std::filesystem::current_path() / L"tmp/open-file-filter-artifacts";
+            filedialogtest::Run([&](HWND dialog) {
+                HWND filter = nullptr;
+                EnumChildWindows(dialog, [](HWND child, LPARAM parameter) -> BOOL {
+                    wchar_t type[32]{}; GetClassNameW(child, type, _countof(type));
+                    if (wcscmp(type, L"ComboBox") == 0 && SendMessageW(child, CB_GETCOUNT, 0, 0) == 95) {
+                        *reinterpret_cast<HWND*>(parameter) = child; return FALSE;
+                    }
+                    return TRUE;
+                }, reinterpret_cast<LPARAM>(&filter));
+                require(filter != nullptr && SendMessageW(filter, CB_GETCURSEL, 0, 0) == 0);
+                wchar_t label[512]{};
+                SendMessageW(filter, CB_GETLBTEXT, 1, reinterpret_cast<LPARAM>(label));
+                require(types[1].first == label);
+                SendMessageW(filter, CB_SETCURSEL, 19, 0);
+                SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(filter), CBN_SELCHANGE), reinterpret_cast<LPARAM>(filter));
+                CaptureQAWindow(dialog, (L"open-filter-" + std::to_wstring(locale.language)).c_str());
+                SendMessageW(filter, CB_SHOWDROPDOWN, TRUE, 0);
+                COMBOBOXINFO info{sizeof(info)};
+                require(GetComboBoxInfo(filter, &info));
+                CaptureQAWindow(info.hwndList, (L"filter-list-" + std::to_wstring(locale.language)).c_str());
+                SendMessageW(filter, CB_SHOWDROPDOWN, FALSE, 0);
+                PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
+            }, [&] { SendMessageW(frame.m_hWnd, WM_COMMAND, ID_OPEN, 0); });
             auto* document = frame.NewDocument(); require(document != nullptr);
             require(document->untitled == std::wstring(locale.title) + std::to_wstring(frame.untitledCount));
             CaptureQAWindow(frame, locale.title);
@@ -91,11 +137,25 @@ inline void RunFileDialogTests(MainFrame& frame) {
                         return TRUE;
                     }, reinterpret_cast<LPARAM>(&match));
                     require(filter != nullptr);
+                    require(SendMessageW(filter, CB_GETCOUNT, 0, 0) == 95);
+                    wchar_t label[512]{};
+                    SendMessageW(filter, CB_GETLBTEXT, 19, reinterpret_cast<LPARAM>(label));
+                    require(types[19].first == label);
+                    SendMessageW(filter, CB_GETLBTEXT, 94, reinterpret_cast<LPARAM>(label));
+                    require(types.back().first == label);
+                    if (mode == SaveMode::Normal) {
+                        SendMessageW(filter, CB_SHOWDROPDOWN, TRUE, 0);
+                        COMBOBOXINFO info{sizeof(info)};
+                        require(GetComboBoxInfo(filter, &info));
+                        CaptureQAWindow(info.hwndList, (L"save-filter-list-" + std::to_wstring(locale.language)).c_str());
+                        SendMessageW(filter, CB_SHOWDROPDOWN, FALSE, 0);
+                    }
                     PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
                 }, [&] { require(!frame.Save(*document, mode)); });
                 require(document->path.empty() && !document->Modified());
             }
             require(frame.Close(frame.tabs.GetActivePage()));
+            qaArtifactDirectory = previousArtifacts;
         }
     }
     filedialogtest::Run([](HWND dialog){
@@ -189,6 +249,35 @@ inline void RunFileDialogTests(MainFrame& frame) {
         frame.settings.WriteString(L"Files",L"FavoritesDirectory",(directory/L"Favorites").wstring());
         frame.settings.WriteString(L"Files",L"OpenWithDirectory",(directory/L"OpenWith").wstring());
         frame.NewDocument();auto* document=frame.Active();document->path=directory/L"target.txt";document->Load({"target"});require(frame.Save(*document));
+        for (const auto& [name, expected] : {std::pair{L"source", L"source.cpp"},
+                                            std::pair{L"header.hpp", L"header.hpp"}}) {
+            std::function<void(HWND)> saveAction = [&](HWND dialog) {
+                HWND filter = nullptr;
+                EnumChildWindows(dialog, [](HWND child, LPARAM parameter) -> BOOL {
+                    wchar_t type[32]{}; GetClassNameW(child, type, _countof(type));
+                    if (wcscmp(type, L"ComboBox") == 0 && SendMessageW(child, CB_GETCOUNT, 0, 0) == 95) {
+                        *reinterpret_cast<HWND*>(parameter) = child; return FALSE;
+                    }
+                    return TRUE;
+                }, reinterpret_cast<LPARAM>(&filter));
+                if (!filter) {
+                    filedialogtest::action = saveAction;
+                    return;
+                }
+                SendMessageW(filter, CB_SETCURSEL, 19, 0);
+                SendMessageW(GetParent(filter), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(filter), CBN_SELCHANGE), reinterpret_cast<LPARAM>(filter));
+                SendMessageW(GetParent(filter), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(filter), CBN_SELENDOK), reinterpret_cast<LPARAM>(filter));
+                SendMessageW(dialog, CDM_SETCONTROLTEXT, edt1, reinterpret_cast<LPARAM>((directory / name).c_str()));
+                PostMessageW(GetDlgItem(dialog, IDOK), BM_CLICK, 0, 0);
+            };
+            filedialogtest::Run(saveAction, [&] {
+                const bool saved = frame.Save(*document, SaveMode::Copy);
+                if (filedialogtest::failure) std::rethrow_exception(filedialogtest::failure);
+                require(saved);
+            });
+            require(files::Read(directory / expected).utf8 == "target");
+            require(document->path == directory / L"target.txt" && !document->Modified());
+        }
         document->Load({"a\r\nb\nc\r"});
         require(document->loadMetrics.endings.linesCount[0] == 1 && document->loadMetrics.endings.linesCount[1] == 1 && document->loadMetrics.endings.linesCount[2] == 1);
         document->LoadStream(8, 0, [&](const files::ChunkConsumer& consume) {
