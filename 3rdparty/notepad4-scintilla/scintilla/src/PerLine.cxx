@@ -566,4 +566,48 @@ int LineTabstops::GetNextTabstop(Sci::Line line, int x) const noexcept {
 		}
 	}
 	return 0;
+
+}
+
+void LineMarkers::RemoveLines(Sci::Line line, Sci::Line lines) {
+	if (!markers.Length()) return;
+	if (line == 0) {
+		for (Sci::Line i = 0; i < lines; i++) markers[i].reset();
+	} else {
+		for (Sci::Line i = line; i < line + lines; i++) {
+			if (markers[i]) {
+				if (!markers[line - 1]) markers[line - 1] = std::make_unique<MarkerHandleSet>();
+				markers[line - 1]->CombineWith(markers[i].get());
+				markers[i].reset();
+			}
+		}
+	}
+	markers.DeleteRange(line, lines);
+}
+
+void LineLevels::RemoveLines(Sci::Line line, Sci::Line lines) {
+	// Preserve the last-line header rule of successive RemoveLine calls.
+	while (lines-- > 0) RemoveLine(line);
+}
+
+void LineState::RemoveLines(Sci::Line line, Sci::Line lines) {
+	if (line < lineStates.Length()) {
+		lineStates.DeleteRange(line, std::min(lines, lineStates.Length() - line));
+	}
+}
+
+void LineAnnotation::RemoveLines(Sci::Line line, Sci::Line lines) {
+	if (IsValidIndex(line - 1, annotations.Length())) {
+		const Sci::Line count = std::min(lines, annotations.Length() - (line - 1));
+		for (Sci::Line i = line - 1; i < line - 1 + count; i++) annotations[i].reset();
+		annotations.DeleteRange(line - 1, count);
+	}
+}
+
+void LineTabstops::RemoveLines(Sci::Line line, Sci::Line lines) {
+	if (line < tabstops.Length()) {
+		const Sci::Line count = std::min(lines, tabstops.Length() - line);
+		for (Sci::Line i = line; i < line + count; i++) tabstops[i].reset();
+		tabstops.DeleteRange(line, count);
+	}
 }

@@ -169,6 +169,15 @@ public:
 		body.Delete(partition);
 	}
 
+	void RemovePartitions(T partition, T count) {
+		if (count == 0) return;
+		if (partition + count - 1 > stepPartition) {
+			ApplyStep(partition + count - 1);
+		}
+		stepPartition -= count;
+		body.DeleteRange(partition, count);
+	}
+
 	[[nodiscard]] T PositionFromPartition(T partition) const noexcept {
 		PLATFORM_ASSERT(partition >= 0);
 		PLATFORM_ASSERT(partition < body.Length());

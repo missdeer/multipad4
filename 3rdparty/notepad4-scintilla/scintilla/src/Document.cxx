@@ -222,6 +222,12 @@ void Document::RemoveLine(Sci::Line line) {
 	}
 }
 
+void Document::RemoveLines(Sci::Line line, Sci::Line lines) {
+	for (const auto &pl : perLineData) {
+		if (pl && pl->IsActive()) pl->RemoveLines(line, lines);
+	}
+}
+
 LineMarkers *Document::Markers() const noexcept {
 	return static_cast<LineMarkers *>(perLineData[ldMarkers].get());
 }
