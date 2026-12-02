@@ -1,0 +1,1 @@
+cpu_seconds=0.046875,peak_private_bytes=811008,peak_working_set_bytes=4472832,document_bytes=2832

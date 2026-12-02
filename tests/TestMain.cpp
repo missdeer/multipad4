@@ -49,7 +49,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
         return 0;
     }
     bool pluginTest = count == 2 && wcscmp(args[1], L"--plugin-test") == 0;
-    bool ordinaryTest = count == 2 && wcscmp(args[1], L"--ordinary-search-test") == 0;
+    bool ordinaryTest = count == 2 && (wcscmp(args[1], L"--ordinary-search-test") == 0 || wcscmp(args[1], L"--ascii-search-test") == 0);
     bool ordinaryBenchmark = count == 3 && wcscmp(args[1], L"--ordinary-search-benchmark") == 0;
     bool tabStripTest = (count == 3 && wcscmp(args[1], L"--tab-strip-test") == 0) || (count == 2 && wcscmp(args[1], L"--tab-strip-layout-test") == 0);
     bool searchRetirementTest = count == 2 && wcscmp(args[1], L"--search-retirement-test") == 0;
@@ -167,7 +167,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
             else if (statusPresentation || statusPresentationBenchmark) { RunStatusPresentationTests(frame, statusPresentationBenchmark); }
             else if (statusTest || statusBenchmark) { RunStatusStatisticsTests(frame, statusBenchmark ? args[2] : nullptr); }
             else if (commentTest || commentBenchmark) { RunCommentTests(frame, commentBenchmark); }
-            else if (ordinaryTest) { RunOrdinarySearchTests(frame); }
+            else if (ordinaryTest) { if (wcscmp(args[1], L"--ascii-search-test") == 0) RunAsciiSearchTests(frame); else RunOrdinarySearchTests(frame); }
             else if (ordinaryBenchmark) { RunOrdinarySearchBenchmark(frame, args[2]); }
             else if(printingSeparatorTest){RunPrintingSeparatorTests(frame,args[2]);}
             else if(deferredQueueTest){RunDeferredQueueTests(frame,args[2]);}
