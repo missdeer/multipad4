@@ -1,5 +1,10 @@
 # Applied only to the Scintilla test variant.
 if(name STREQUAL "Editor.cxx")
+  string(PREPEND text "#include \"BackgroundWrapMetrics.h\"\n")
+  string(REPLACE "snapshot->Start(static_cast<HWND>(wMain.GetID()));" "++backgroundWrapMetrics::queued; backgroundWrapMetrics::copiedBytes += 2*snapshot->model.pdoc->LengthNoExcept();\n\t\tsnapshot->Start(static_cast<HWND>(wMain.GetID()));" text "${text}")
+  string(REPLACE "auto snapshot = std::move(backgroundWrap);" "auto snapshot = std::move(backgroundWrap);\n\tbackgroundWrapMetrics::Completion outcome;" text "${text}")
+  string(REPLACE "wrapPending.start = snapshot->end;" "wrapPending.start = snapshot->end;\n\t++backgroundWrapMetrics::committed; outcome.accepted = true;" text "${text}")
+  string(REPLACE "case Message::GetDocPointer:" "case static_cast<Message>(0x8300): return backgroundWrap ? (backgroundWrap->done.load(std::memory_order_acquire) ? 2 : 1) : 0;\n\tcase static_cast<Message>(0x8301): return wrapPending.NeedsWrap();\n\tcase static_cast<Message>(0x8302): return wrapPending.start;\n\tcase static_cast<Message>(0x8303): return backgroundWrapFailed;\n\tcase static_cast<Message>(0x8304): return wrapGeneration;\n\tcase static_cast<Message>(0x8305): return backgroundWrap ? backgroundWrap->generation : 0;\n\tcase Message::GetDocPointer:" text "${text}")
   string(PREPEND text "#include \"WrapMetrics.h\"\n")
   string(REPLACE "void DoWork() {" "void DoWork() { wrapMetrics::Worker wrapWorker;" text "${text}")
   string(REPLACE "const LockGuard<NativeMutex> guard(mutexRetrieve);" "wrapMetrics::Lock guard(mutexRetrieve);" text "${text}")

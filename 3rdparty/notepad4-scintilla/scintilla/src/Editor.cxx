@@ -68,6 +68,7 @@
 #include "EditView.h"
 #include "Editor.h"
 #include "ElapsedPeriod.h"
+#include "BackgroundWrap.h"
 
 using namespace Scintilla;
 using namespace Scintilla::Internal;
@@ -226,6 +227,7 @@ Editor::~Editor() {
 }
 
 void Editor::Finalise() noexcept {
+	backgroundWrap.reset();
 	SetIdle(false);
 	CancelModes();
 }
@@ -240,6 +242,9 @@ void Editor::DropGraphics() noexcept {
 }
 
 void Editor::InvalidateStyleData() noexcept {
+	++wrapGeneration;
+	backgroundWrapFailed = false;
+	if (backgroundWrap) backgroundWrap->cancel.store(true, std::memory_order_relaxed);
 	stylesValid = false;
 	vs.technology = technology;
 	DropGraphics();
@@ -1528,6 +1533,9 @@ bool Editor::Wrapping() const noexcept {
 }
 
 void Editor::NeedWrapping(Sci::Line docLineStart, Sci::Line docLineEnd, bool invalidate) noexcept {
+	++wrapGeneration;
+	backgroundWrapFailed = false;
+	if (backgroundWrap) backgroundWrap->cancel.store(true, std::memory_order_relaxed);
 	//Platform::DebugPrintf("\nNeedWrapping: %0d..%0d\n", docLineStart, docLineEnd);
 	if (wrapPending.AddRange(docLineStart, docLineEnd) && invalidate) {
 		view.llc.Invalidate(LineLayout::ValidLevel::positions);
@@ -1778,12 +1786,64 @@ int Editor::WrapBlock(Surface *surface, const Sci::Line lineToWrap, Sci::Line li
 	return wrapOccurred;
 }
 
+bool Editor::QueueBackgroundWrap(Sci::Line first, Sci::Line end, Surface *surface) {
+	if (backgroundWrap) return true;
+	if (backgroundWrapFailed || end - first < 2) return false;
+	constexpr Sci::Position byteBudget = 65536;
+	end = std::min(end, first + 256);
+	const Sci::Position start = pdoc->LineStart(first);
+	while (end > first && pdoc->LineStart(end) - start > byteBudget) --end;
+	if (end - first < 2) return false;
+	try {
+		auto snapshot = std::make_unique<BackgroundWrap>(*this, vs, view, wrapGeneration, first, end, wrapWidth, surface->LogPixelsY());
+		snapshot->Start(static_cast<HWND>(wMain.GetID()));
+		backgroundWrap = std::move(snapshot);
+		return true;
+	} catch (...) {
+		backgroundWrapFailed = true;
+		return false;
+	}
+}
+
+void Editor::CompleteBackgroundWrap() {
+	if (!backgroundWrap || !backgroundWrap->done.load(std::memory_order_acquire)) return;
+	auto snapshot = std::move(backgroundWrap);
+	if (snapshot->identity != pdoc || snapshot->generation != wrapGeneration ||
+		snapshot->styleClock != pdoc->GetStyleClock() || snapshot->width != wrapWidth ||
+		snapshot->dpi != static_cast<int>(GetDpiForWindow(static_cast<HWND>(wMain.GetID())))) return;
+	if (!snapshot->success) {
+		backgroundWrapFailed = true;
+		return;
+	}
+	if (wrapPending.start != snapshot->first || !wrapPending.NeedsWrap()) return;
+	const Sci::Line visibleFirst = pcs->DocFromDisplay(topLine);
+	const Sci::Line visibleEnd = pcs->DocFromDisplay(topLine + LinesOnScreen() + 1) + 5;
+	const Sci::Line caretLine = pdoc->SciLineFromPosition(sel.MainCaret());
+	if ((snapshot->first < visibleEnd && snapshot->end > visibleFirst) ||
+		(caretLine >= snapshot->first && caretLine < snapshot->end)) return;
+	const Sci::Line anchor = pcs->DocFromDisplay(topLine);
+	const Sci::Line subLine = topLine - pcs->DisplayFromDoc(anchor);
+	bool changed = false;
+	for (Sci::Line line = snapshot->first; line < snapshot->end; line++) {
+		changed |= pcs->SetHeight(line, snapshot->heights[line - snapshot->first]);
+	}
+	wrapPending.start = snapshot->end;
+	if (changed) {
+		SetScrollBars();
+		SetTopLine(std::clamp<Sci::Line>(pcs->DisplayFromDocSub(anchor, subLine), 0, MaxScrollPos()));
+		SetVerticalScrollPos();
+		Redraw();
+	}
+}
+
 // Perform  wrapping for a subset of the lines needing wrapping.
 // wsAll: wrap all lines which need wrapping in this single call
 // wsVisible: wrap currently visible lines
 // wsIdle: wrap one page + 100 lines
 // Return true if wrapping occurred.
 bool Editor::WrapLines(WrapScope ws) {
+	CompleteBackgroundWrap();
+	if (ws == WrapScope::wsIdle && backgroundWrap) return false;
 	// const ElapsedPeriod period;
 	Sci::Line goodTopLine = topLine;
 	int wrapOccurred = false;
@@ -1856,6 +1916,18 @@ bool Editor::WrapLines(WrapScope ws) {
 			RefreshStyleData();
 			const AutoSurface surface(this);
 			if (surface) {
+				if (ws == WrapScope::wsIdle) {
+					const Sci::Line visibleFirst = pcs->DocFromDisplay(topLine);
+					const Sci::Line visibleEnd = std::min(maxEditorLine, pcs->DocFromDisplay(topLine + LinesOnScreen() + 1) + 5);
+					const Sci::Line caretLine = pdoc->SciLineFromPosition(sel.MainCaret());
+					if ((lineToWrap < visibleFirst || lineToWrap >= visibleEnd) && lineToWrap != caretLine) {
+						Sci::Line end = lineToWrap < visibleFirst ? std::min(lineToWrapEnd, visibleFirst) : lineToWrapEnd;
+						if (caretLine > lineToWrap) end = std::min(end, caretLine);
+						if (QueueBackgroundWrap(lineToWrap, end, surface)) return false;
+					} else {
+						lineToWrapEnd = std::min(lineToWrapEnd, std::max(visibleEnd, caretLine == lineToWrap ? caretLine + 1 : visibleEnd));
+					}
+				}
 				//Platform::DebugPrintf("Wraplines: scope=%0d need=%0d..%0d perform=%0d..%0d\n", ws, wrapPending.start, wrapPending.end, lineToWrap, lineToWrapEnd);
 				wrapOccurred = WrapBlock(surface, lineToWrap, lineToWrapEnd);
 				goodTopLine = pcs->DisplayFromDocSub(lineScrollTo.lineDoc, lineScrollTo.subLine);
@@ -2967,6 +3039,9 @@ constexpr Sci::Position MovePositionForDeletion(Sci::Position position, Sci::Pos
 }
 
 void Editor::NotifyModified(Document *, DocModification mh, void *) {
+	++wrapGeneration;
+	backgroundWrapFailed = false;
+	if (backgroundWrap) backgroundWrap->cancel.store(true, std::memory_order_relaxed);
 	if (mh.linesAdded != 0 && FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
 		view.llc.Invalidate(LineLayout::ValidLevel::invalid);
 	}
@@ -5393,6 +5468,7 @@ void Editor::ButtonUpWithModifiers(Point pt, unsigned int curTime, KeyMod modifi
 }
 
 bool Editor::Idle() {
+	CompleteBackgroundWrap();
 	NotifyUpdateUI();
 
 	bool needWrap = Wrapping() && wrapPending.NeedsWrap();
@@ -5411,7 +5487,7 @@ bool Editor::Idle() {
 	// false will stop calling this idle function until SetIdle() is
 	// called again.
 
-	const bool idleDone = !needWrap && !needIdleStyling; // && thatDone && theOtherThingDone...
+	const bool idleDone = !needWrap && !needIdleStyling && !backgroundWrap; // && thatDone && theOtherThingDone...
 
 	return !idleDone;
 }
