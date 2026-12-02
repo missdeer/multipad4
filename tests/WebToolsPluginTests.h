@@ -72,6 +72,18 @@ inline void RunWebToolsPluginTests(MainFrame& frame, EditorDocument& document) {
     shortcut('E', VK_CONTROL);
     require(document.Text() == "https://example.test/a%20b");
 
+    for (int position : {7, 8}) {
+        const std::string original("\0a b\0\0tail\0", 11);
+        document.Load({original});
+        document.Send(SCI_SELECTALL);
+        run(position);
+        require(document.Text() == std::string("\0a%20b\0\0tail\0", 13));
+        run(9);
+        require(document.Text() == original);
+        document.Send(SCI_UNDO);
+        require(document.Text() == std::string("\0a%20b\0\0tail\0", 13));
+    }
+
     load("<中文>&\"'");
     shortcut('X', VK_MENU);
     require(document.Text() == "&lt;中文&gt;&amp;&quot;&apos;");

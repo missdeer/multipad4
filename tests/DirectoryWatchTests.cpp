@@ -176,6 +176,14 @@ int main() {
         }
         for (int i = 0; i < 50; ++i) { Write(files[199], i); auto replacement = std::make_unique<DirectoryWatch>(window, 200, files[199]); Require(replacement->Arm()); watches.back() = std::move(replacement); }
         watches.clear(); Pump(); Require(DirectoryWatch::Drain(window).empty());
+        Require(DirectoryWatch::RegistrySizeForTest(window) == 0);
+        for (int i = 0; i < 32; ++i) {
+            const auto directory = path / (L"retired-" + std::to_wstring(i));
+            std::filesystem::create_directory(directory);
+            const auto file = directory / L"file.txt"; Write(file, 0);
+            { DirectoryWatch watch(window, 300 + i, file); Require(watch.Arm()); }
+            Require(DirectoryWatch::RegistrySizeForTest(window) == 0);
+        }
         DestroyWindow(window); std::filesystem::remove_all(path);
         puts("Shared watcher filename routing, last-subscriber lifetime, rename/recreate, aliases and teardown passed."); return 0;
     } catch (const std::exception& e) {

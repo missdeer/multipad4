@@ -322,6 +322,7 @@ bool MainFrame::Open(const std::filesystem::path& input, std::optional<files::En
     }
 }
 bool MainFrame::Save(EditorDocument& document, SaveMode mode, bool keepBackup) {
+    FrameOperation operation(runtime, m_hWnd);
     auto path = document.path;
     if (mode != SaveMode::Normal || path.empty()) {
         wchar_t file[32768]{};
@@ -339,6 +340,7 @@ bool MainFrame::Save(EditorDocument& document, SaveMode mode, bool keepBackup) {
     return SaveTo(document, path, mode == SaveMode::Copy, keepBackup);
 }
 bool MainFrame::SaveTo(EditorDocument& document, const std::filesystem::path& input, bool copy, bool keepBackup) {
+    FrameOperation operation(runtime, m_hWnd);
     if (searchDialog.CommittingReplacement()) {
         ::MessageBoxW(m_hWnd, L"A file replacement is committing. Please retry saving shortly.", L"Replace in Files",
                       MB_OK | MB_ICONINFORMATION);
@@ -395,6 +397,7 @@ bool MainFrame::SaveTo(EditorDocument& document, const std::filesystem::path& in
     }
 }
 bool MainFrame::Reload(EditorDocument& document) {
+    FrameOperation operation(runtime, m_hWnd);
     CancelDocumentBackup(*this, document);
     if (document.path.empty()) return false;
     if (document.Modified() && MessageBox(L"Discard changes and reload this document?", document.Title().c_str(),

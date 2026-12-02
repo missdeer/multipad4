@@ -38,8 +38,10 @@ void Queue(HWND owner, DirectoryWatch::Change change) {
 }
 } // namespace
 struct DirectoryWatch::State {
+    inline static std::unordered_map<HWND, std::unordered_map<std::string, std::weak_ptr<State>>> registry;
     HWND owner;
     std::filesystem::path path;
+    std::string registryKey;
     HANDLE directory = INVALID_HANDLE_VALUE;
     PTP_IO io = nullptr;
     OVERLAPPED overlapped{};
@@ -51,8 +53,8 @@ struct DirectoryWatch::State {
     std::unordered_map<std::wstring, std::vector<UINT_PTR>> names;
     std::unordered_map<UINT_PTR, std::string> identities;
     std::unordered_map<std::string, std::vector<UINT_PTR>> tokensByFile;
-    State(HWND owner, HANDLE directory, const std::filesystem::path& path)
-        : owner(owner), path(path), directory(directory) {
+    State(HWND owner, HANDLE directory, const std::filesystem::path& path, const std::string& registryKey)
+        : owner(owner), path(path), registryKey(registryKey), directory(directory) {
         io = CreateThreadpoolIo(directory, Complete, this, nullptr);
         if (!io) error = GetLastError();
     }
@@ -67,6 +69,13 @@ struct DirectoryWatch::State {
             CloseThreadpoolIo(io);
         }
         CloseHandle(directory);
+        auto batch = registry.find(owner);
+        if (batch != registry.end()) {
+            auto entry = batch->second.find(registryKey);
+            // A failed backend may already have a live replacement under the same key.
+            if (entry != batch->second.end() && entry->second.expired()) batch->second.erase(entry);
+            if (batch->second.empty()) registry.erase(batch);
+        }
     }
     bool Arm() {
         if (stopping || error != ERROR_SUCCESS) return false;
@@ -186,9 +195,7 @@ DirectoryWatch::DirectoryWatch(HWND owner, UINT_PTR document, const std::filesys
             ? "path:" + std::string(reinterpret_cast<const char*>(key.data()), key.size() * sizeof(wchar_t))
             : "id:" + directoryIdentity;
     // Subscriptions are created and destroyed on the UI thread; callbacks never touch the registry.
-    static std::unordered_map<HWND, std::unordered_map<std::string, std::weak_ptr<State>>> registry;
-    auto& entry = registry[owner][registryKey];
-    state = entry.lock();
+    state = State::registry[owner][registryKey].lock();
     if (state) {
         bool usable;
         {
@@ -200,8 +207,8 @@ DirectoryWatch::DirectoryWatch(HWND owner, UINT_PTR document, const std::filesys
     if (state)
         CloseHandle(directory);
     else {
-        state = std::make_shared<State>(owner, directory, path.parent_path());
-        entry = state;
+        state = std::make_shared<State>(owner, directory, path.parent_path(), registryKey);
+        State::registry[owner][registryKey] = state;
     }
     std::lock_guard lock(state->mutex);
     state->subscribers.emplace(token, Change{document, token, ERROR_SUCCESS});
