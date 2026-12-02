@@ -49,6 +49,36 @@ inline void RunSmokeTest(MainFrame& frame) {
     auto dir = std::filesystem::temp_directory_path() / (L"MultiPad4-smoke-" + std::to_wstring(GetCurrentProcessId()));
     std::filesystem::create_directories(dir);
     try {
+        require(frame.documents.empty());
+        const auto openedPath = dir / L"replace-blank.txt";
+        files::WriteAtomic(openedPath, {"opened file"});
+        for (int scenario = 0; scenario < 6; ++scenario) {
+            auto* blank = frame.NewDocument(); require(blank != nullptr);
+            const auto blankIdentity = blank->searchIdentity;
+            if (scenario == 1) blank->Send(SCI_ADDTEXT, 5, reinterpret_cast<LPARAM>("draft"));
+            if (scenario == 2) blank->encodingDirty = true;
+            if (scenario == 3) blank->Load({"clean content"});
+            if (scenario == 4) require(frame.NewDocument() != nullptr);
+            if (scenario == 5) blank->path = dir / L"named-empty.txt";
+            require(frame.Open(openedPath));
+            require(frame.Active()->Text() == "opened file");
+            require(frame.tabs.GetPageCount() == (scenario == 0 ? 1 : scenario == 4 ? 3 : 2));
+            if (scenario == 0) CaptureQAWindow(frame, L"Open-replaced-blank");
+            if (scenario == 0) require(frame.Active()->searchIdentity != blankIdentity);
+            else {
+                require(frame.tabs.GetPageData(0) == blank);
+                require(blank->Text() == (scenario == 1 ? "draft" : scenario == 3 ? "clean content" : ""));
+            }
+            require(frame.Open(openedPath));
+            require(frame.Active()->Text() == "opened file");
+            while (frame.tabs.GetPageCount()) require(frame.Close(frame.tabs.GetPageCount() - 1, false));
+        }
+        std::filesystem::remove(openedPath);
+        auto* blank = frame.NewDocument(); require(blank != nullptr);
+        runtimedialogtest::Run(frame, [&] { require(!frame.Open(openedPath)); },
+            [](HWND dialog) { PostMessageW(dialog, WM_COMMAND, IDOK, 0); });
+        require(frame.tabs.GetPageCount() == 1 && frame.Active() == blank && !blank->Modified());
+        require(frame.Close(0));
         RunPluginPaneStateTests(frame, dir);
         RunSearchAvailabilityTests(frame);
         wchar_t className[32]{}; GetClassNameW(frame.m_hWndMDIClient, className, 32);
