@@ -336,6 +336,7 @@ struct CharacterWideInfo {
 /**
  */
 class Document : PerLine, public Scintilla::IDocument, public Scintilla::ILoader, public Scintilla::IDocumentEditable {
+	friend struct BackgroundWrap;
 
 public:
 	/** Used to pair watcher pointer with user data. */

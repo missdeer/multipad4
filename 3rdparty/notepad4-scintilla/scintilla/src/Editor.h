@@ -8,6 +8,8 @@
 
 namespace Scintilla::Internal {
 
+struct BackgroundWrap;
+
 /**
  */
 class Timer {
@@ -210,6 +212,9 @@ protected:	// ScintillaBase subclass needs access to much of Editor
 
 	MarginView marginView;
 	EditView view;
+	std::unique_ptr<BackgroundWrap> backgroundWrap;
+	uint64_t wrapGeneration = 0;
+	bool backgroundWrapFailed = false;
 
 	Scintilla::CursorShape cursorMode;
 
@@ -430,6 +435,8 @@ protected:	// ScintillaBase subclass needs access to much of Editor
 
 	bool Wrapping() const noexcept;
 	void NeedWrapping(Sci::Line docLineStart = 0, Sci::Line docLineEnd = WrapPending::lineLarge, bool invalidate = true) noexcept;
+	bool QueueBackgroundWrap(Sci::Line first, Sci::Line end, Surface *surface);
+	void CompleteBackgroundWrap();
 	bool WrapOneLine(Surface *surface, Sci::Position positionInsert);
 	int WrapBlock(Surface *surface, Sci::Line lineToWrap, Sci::Line lineToWrapEnd);
 	enum class WrapScope {
