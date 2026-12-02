@@ -2335,15 +2335,15 @@ Sci::Position Document::FindText(Sci::Position minPos, Sci::Position maxPos, con
 		if (direction >= 0 && CpUtf8 == dbcsCodePage && lengthFind == 1 && UTF8IsAscii(searchData[0])) {
 			// ASCII cannot be a UTF-8 continuation byte; scan each side without moving the gap.
 			while (pos < endPos) {
-				const bool beforeGap = static_cast<size_t>(pos) < cbView.length1;
-				const char *segment = beforeGap ? cbView.segment1 : cbView.segment2;
-				const Sci::Position endSegment = beforeGap ? std::min(endPos, static_cast<Sci::Position>(cbView.length1)) : endPos;
-				const char *candidate = static_cast<const char *>(memchr(segment + pos, searchData[0], endSegment - pos));
+				size_t available;
+				const char *segment = cbView.SegmentAt(pos, available);
+				const Sci::Position endSegment = pos + std::min<Sci::Position>(available, endPos - pos);
+				const char *candidate = static_cast<const char *>(memchr(segment, searchData[0], endSegment - pos));
 				if (!candidate) {
 					pos = endSegment;
 					continue;
 				}
-				pos = candidate - segment;
+				pos += candidate - segment;
 				if (MatchesWordOptions(flags, pos, 1)) {
 					return pos;
 				}
@@ -3139,7 +3139,62 @@ Sci::Position Document::BraceMatch(Sci::Position position, Sci::Position startPo
 	const Sci::Position length = LengthNoExcept();
 	const SplitView cbView = cb.AllView();
 	int depth = 1;
-	if (IsValidIndex(position + 64*direction, length)) {
+	if (cbView.provider && direction >= 0) {
+		while (IsValidIndex(position, length)) {
+			size_t available;
+			const char *segment = cbView.SegmentAt(position, available);
+			const auto end = position + available;
+			while (position + 16 <= end) {
+				const __m128i values = _mm_loadu_si128(reinterpret_cast<const __m128i *>(segment));
+				unsigned mask = _mm_movemask_epi8(_mm_or_si128(_mm_cmpeq_epi8(values, _mm_set1_epi8(chBrace)), _mm_cmpeq_epi8(values, _mm_set1_epi8(chSeek))));
+				while (mask) {
+					const auto index = position + np2::ctz(mask);
+					if ((index > endStylePos || StyleIndexAt(index) == styBrace) && (chBrace <= safeChar || index == MovePositionOutsideChar(index, 1, false))) {
+						depth += cbView[index] == chBrace ? 1 : -1; if (!depth) return index;
+					}
+					mask &= mask - 1;
+				}
+				position += 16; segment += 16;
+			}
+			while (position < end) {
+				const unsigned char ch = *segment++;
+				if (AnyOf(ch, chBrace, chSeek) && (position > endStylePos || StyleIndexAt(position) == styBrace) && (ch <= safeChar || position == MovePositionOutsideChar(position, 1, false))) {
+					depth += ch == chBrace ? 1 : -1; if (!depth) return position;
+				}
+				++position;
+			}
+		}
+		return -1;
+	}
+	if (cbView.provider && direction < 0) {
+		while (IsValidIndex(position, length)) {
+			size_t available;
+			const char *segment = cbView.SegmentBefore(position + 1, available);
+			const Sci::Position begin = position + 1 - static_cast<Sci::Position>(available);
+			while (available >= 16) {
+				const __m128i values = _mm_loadu_si128(reinterpret_cast<const __m128i *>(segment + available - 16));
+				unsigned mask = _mm_movemask_epi8(_mm_or_si128(_mm_cmpeq_epi8(values, _mm_set1_epi8(chBrace)), _mm_cmpeq_epi8(values, _mm_set1_epi8(chSeek))));
+				while (mask) {
+					const unsigned bit = np2_bsr(mask);
+					const auto index = position - 15 + bit;
+					if ((index > endStylePos || StyleIndexAt(index) == styBrace) && (chBrace <= safeChar || index == MovePositionOutsideChar(index, -1, false))) {
+						depth += cbView[index] == chBrace ? 1 : -1; if (!depth) return index;
+					}
+					mask &= ~(1u << bit);
+				}
+				position -= 16; available -= 16;
+			}
+			while (position >= begin) {
+				const unsigned char ch = segment[--available];
+				if (AnyOf(ch, chBrace, chSeek) && (position > endStylePos || StyleIndexAt(position) == styBrace) && (ch <= safeChar || position == MovePositionOutsideChar(position, -1, false))) {
+					depth += ch == chBrace ? 1 : -1; if (!depth) return position;
+				}
+				--position;
+			}
+		}
+		return -1;
+	}
+	if (!cbView.provider && IsValidIndex(position + 64*direction, length)) {
 #if NP2_USE_AVX512
 		const __m512i mmBrace = _mm512_set1_epi8(chBrace);
 		const __m512i mmSeek = _mm512_set1_epi8(chSeek);

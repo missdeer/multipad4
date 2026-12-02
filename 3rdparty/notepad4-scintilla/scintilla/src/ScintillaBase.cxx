@@ -1350,15 +1350,16 @@ void Document::HighlightUrl(Sci_PositionU startPos, Sci_Position length, const u
 			uint8_t ch;
 			uint8_t chNext;
 			do {
-				const bool scanFist = startPos < cbView.length1;
-				const char * const ptr = scanFist ? cbView.segment1 : cbView.segment2;
-				const Sci_PositionU maxPos = std::min(endPos, scanFist ? cbView.length1 : cbView.length);
+				size_t available;
+				const Sci_PositionU segmentStart = startPos;
+				const char * const ptr = cbView.SegmentAt(startPos, available);
+				const Sci_PositionU maxPos = std::min(endPos, startPos + available);
 				bool find = false;
 				do {
 #if NP2_USE_AVX2
 					while (startPos + sizeof(__m256i) + 1 < maxPos) {
-						const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + startPos));
-						const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + startPos + 1));
+						const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + (startPos - segmentStart)));
+						const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + (startPos - segmentStart) + 1));
 						// (colon & slash) | (www & www)
 						const __m256i mask1 = _mm256_and_si256(_mm256_cmpeq_epi8(chunk1, colon), _mm256_cmpeq_epi8(chunk2, slash));
 						const __m256i mask2 = _mm256_and_si256(_mm256_cmpeq_epi8(chunk1, www), _mm256_cmpeq_epi8(chunk2, www));
@@ -1373,8 +1374,8 @@ void Document::HighlightUrl(Sci_PositionU startPos, Sci_Position length, const u
 
 #elif NP2_USE_SSE2
 					while (startPos + sizeof(__m128i) + 1 < maxPos) {
-						const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + startPos));
-						const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + startPos + 1));
+						const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + (startPos - segmentStart)));
+						const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + (startPos - segmentStart) + 1));
 						// (colon & slash) | (www & www)
 						const __m128i mask1 = _mm_and_si128(_mm_cmpeq_epi8(chunk1, colon), _mm_cmpeq_epi8(chunk2, slash));
 						const __m128i mask2 = _mm_and_si128(_mm_cmpeq_epi8(chunk1, www), _mm_cmpeq_epi8(chunk2, www));
@@ -1388,7 +1389,7 @@ void Document::HighlightUrl(Sci_PositionU startPos, Sci_Position length, const u
 					}
 #endif // end NP2_USE_SSE2
 
-					ch = ptr[startPos++];
+					ch = ptr[startPos++ - segmentStart];
 					if (ch == ':' || ch == 'w') {
 						chNext = cbView[startPos];
 						if ((ch == ':' && chNext == '/') || (ch == 'w' && chNext == 'w')) {

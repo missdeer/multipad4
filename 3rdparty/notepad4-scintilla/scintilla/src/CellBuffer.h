@@ -6,6 +6,8 @@
 // The License.txt file describes the conditions under which this software may be distributed.
 #pragma once
 
+#include "ChunkedBuffer.h"
+
 #define InsertString_WithoutPerLine		1023
 
 namespace Scintilla::Internal {
@@ -73,8 +75,8 @@ private:
 	bool readOnly = false;
 	bool utf8Substance = false;
 	Scintilla::LineEndType utf8LineEnds = Scintilla::LineEndType::Default;
-	SplitVector<char> substance;
-	SplitVector<char> style;
+	ChunkedBuffer substance;
+	ChunkedBuffer style{false};
 
 	bool collectingUndo = true;
 	const std::unique_ptr<UndoHistory> uh;
