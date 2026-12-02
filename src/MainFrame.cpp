@@ -149,7 +149,10 @@ LRESULT MainFrame::Dispatch(UINT message, WPARAM w, LPARAM l, BOOL& handled) {
         if (id == IDM_SETTING_PLUGINADM) return OnPluginAdmin(code, id, control, handled);
         if (id == IDM_SETTING_OPENPLUGINSDIR) return OnPluginAdmin(code, id, control, handled);
         if (id >= 46000 && id <= 55999) return OnPluginCommand(code, id, control, handled);
-        if (id == ID_FILE_WINDOWS) { ShowFileWindows(); return 0; }
+        if (id == ID_FILE_WINDOWS) {
+            ShowFileWindows();
+            return 0;
+        }
         if (id == ID_WINDOW_CASCADE) return OnArrangeMDI(code, id, control, handled);
         if (id == ID_WINDOW_TILE_HORZ) return OnArrangeMDI(code, id, control, handled);
         if (id == ID_WINDOW_TILE_VERT) return OnArrangeMDI(code, id, control, handled);
@@ -292,9 +295,25 @@ bool MainFrame::Open(const std::filesystem::path& input, std::optional<files::En
                                           : ReadFileForFrame(*this, path));
         InitializeFileDocument(*this, *document);
         SnapshotDocument(*document);
+        unsigned long long blankIdentity = 0;
+        if (documents.size() == 1) {
+            const auto& blank = *documents.front();
+            if (blank.searchIdentity == startupBlankIdentity && blank.path.empty() && !blank.Modified() &&
+                blank.Send(SCI_GETLENGTH) == 0)
+                blankIdentity = blank.searchIdentity;
+        }
         auto* raw = AddDocument(std::move(document));
         RecordOpenedFile(*this, path);
         if (!raw->FastView()) plugins.Notify(NPPN_FILEOPENED, plugins.Buffer(raw));
+        if (blankIdentity) {
+            for (int i = 0; i < tabs.GetPageCount(); ++i) {
+                auto* blank = static_cast<EditorDocument*>(tabs.GetPageData(i));
+                if (blank->searchIdentity != blankIdentity) continue;
+                // Opening can notify plugins; recheck before discarding the blank page.
+                if (blank->path.empty() && !blank->Modified() && blank->Send(SCI_GETLENGTH) == 0) Close(i);
+                break;
+            }
+        }
         Refresh();
         return true;
     } catch (const std::exception& error) {
