@@ -57,7 +57,7 @@ static void Compare(CellBuffer& actual, const std::string& text, bool unicode, b
 }
 
 static void Regression() {
-    const std::string original = "ab\r\ncd\ref\ngh\r\n\r\n\xC2\x85\xE2\x80\xA8\xE2\x80\xA9\xF0\x9F\x98\x80\xFF";
+    const std::string original = "\r\n\nab\r\ncd\ref\ngh\r\n\r\n\xC2\x85\xE2\x80\xA8\xE2\x80\xA9\xF0\x9F\x98\x80\xFF";
     for (bool large : {false, true}) for (bool unicode : {false, true}) for (bool index : {false, true}) {
         for (size_t begin = 0; begin <= original.size(); ++begin) for (size_t end = begin; end <= original.size(); ++end) {
             context = std::to_string(large) + "," + std::to_string(unicode) + "," + std::to_string(index) + "," + std::to_string(begin) + "," + std::to_string(end);

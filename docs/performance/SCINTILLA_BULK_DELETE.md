@@ -26,7 +26,7 @@ The exhaustive oracle also exposed baseline boundary bugs, fixed here:
 
 These are intentional correctness improvements over the baseline, rather than
 weakened equivalence assertions. The regression enumerates every byte range of a
-29-byte mixed CR/LF/NEL/LS/PS/astral/invalid-UTF-8 fixture for 32/64-bit storage,
+32-byte mixed CR/LF/NEL/LS/PS/astral/invalid-UTF-8 fixture for 32/64-bit storage,
 Unicode endings on/off and UTF-16/32 indexes on/off. It compares text and line
 indexes against fresh reconstruction after deletion, undo and redo, and checks
 savepoints and retained styles. Separate tests compare batched metadata with

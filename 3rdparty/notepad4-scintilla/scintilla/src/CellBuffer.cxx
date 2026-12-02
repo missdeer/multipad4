@@ -939,7 +939,7 @@ void CellBuffer::BasicInsertString(const Sci::Position position, const char * co
 	// s may not NULL-terminated, ensure *ptr == '\n' or *next == '\n' is valid.
 	const char * const end = s + insertLength - 1;
 	const char *ptr = s;
-	const Sci::Line lineRecalculate = linePosition - ((chPrev == '\r' && *ptr == '\n') ? 1 : 0);
+	const Sci::Line lineRecalculate = linePosition - ((chPrev == '\r' && *ptr == '\n' && chAfter != '\n') ? 1 : 0);
 
 	if (chPrev == '\r' && *ptr == '\n') {
 		++ptr;
