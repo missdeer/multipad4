@@ -529,10 +529,12 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l) {
         return d && frame->Save(*d);
     case NPPM_SAVECURRENTFILEAS:
         return d && l && frame->SaveTo(*d, reinterpret_cast<const wchar_t*>(l), w != 0);
-    case NPPM_SAVEALLFILES:
+    case NPPM_SAVEALLFILES: {
+        FrameOperation operation(frame->runtime, frame->m_hWnd);
         for (auto& doc : frame->documents)
             if (doc->Modified() && !frame->Save(*doc)) return FALSE;
         return TRUE;
+    }
     case NPPM_RELOADBUFFERID: {
         auto* doc = Document(w);
         return doc && frame->Reload(*doc);

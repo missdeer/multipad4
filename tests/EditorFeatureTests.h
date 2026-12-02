@@ -168,6 +168,25 @@ inline void RunEditorFeatureTests(EditorDocument &document) {
     load("0012");
     ExecuteEditorCommand(document, CMD_INCREASENUM);
     require(document.Text() == "0013");
+    load("4294967295");
+    ExecuteEditorCommand(document, CMD_INCREASENUM);
+    require(document.Text() == "4294967295");
+    load("0");
+    ExecuteEditorCommand(document, CMD_DECREASENUM);
+    require(document.Text() == "0");
+    for (UINT command : {IDM_EDIT_NUM2BIN, IDM_EDIT_NUM2OCT, IDM_EDIT_NUM2DEC, IDM_EDIT_NUM2HEX}) {
+        document.Load({std::string("\0" "12\0\0" "0xff\0tail\0", 15)});
+        document.Send(SCI_SELECTALL);
+        ExecuteEditorCommand(document, command);
+        const auto text = document.Text();
+        require(std::count(text.begin(), text.end(), '\0') == 5 && text.ends_with(std::string("\0tail\0", 6)));
+        document.Send(SCI_UNDO);
+        require(document.Text() == std::string("\0" "12\0\0" "0xff\0tail\0", 15));
+    }
+    document.Load({std::string("12\0tail", 7)});
+    document.Send(SCI_SELECTALL);
+    ExecuteEditorCommand(document, IDM_EDIT_NUM2HEX);
+    require(document.Text() == std::string("0xc\0tail", 8));
     load("abc123 abc456\n中文");
     document.Send(SCI_GOTOPOS, 0);
     document.search.regex = true;

@@ -1,6 +1,7 @@
 #pragma once
 #include "../src/MainFrame.h"
 #include "../src/CommandLine.h"
+#include "../plugins/PluginApi.h"
 #include <functional>
 #include <source_location>
 #include <stdexcept>
@@ -11,6 +12,10 @@ inline thread_local std::function<void(HWND)> action;
 inline thread_local std::exception_ptr failure;
 inline thread_local bool activated = false;
 inline thread_local int answer = IDCANCEL;
+inline std::function<void(SCNotification*)> notificationAction;
+inline void __cdecl Notification(SCNotification* notification) {
+    if (notificationAction) notificationAction(notification);
+}
 inline void CALLBACK Timer(HWND, UINT, UINT_PTR timer, DWORD) {
     HWND dialog = GetLastActivePopup(owner);
     wchar_t type[32]{}; GetClassNameW(dialog, type, _countof(type));
@@ -136,6 +141,54 @@ inline void RunCloseReentrancyTests(MainFrame& frame) {
             fprintf(stderr, "Close reentrancy: mode=%d response=%d passed\n", mode, response);
             cleanDocuments();
         }
+        auto* saved = frame.NewDocument(); require(saved != nullptr);
+        saved->path = folder / L"plugin-save.txt";
+        const auto buffer = frame.plugins.Buffer(saved);
+        const auto external = folder / L"external.txt";
+        files::WriteAtomic(external, {"external"});
+        const int pages = frame.tabs.GetPageCount();
+        PluginHost::Plugin observer; observer.notify = closereentrancytest::Notification;
+        frame.plugins.plugins.push_back(std::move(observer));
+        struct RemoveObserver {
+            MainFrame& frame;
+            ~RemoveObserver() { closereentrancytest::notificationAction = {}; frame.plugins.plugins.pop_back(); }
+        } removeObserver{frame};
+        int notifications = 0;
+        bool protectedSave = true;
+        closereentrancytest::notificationAction = [&](SCNotification* notification) {
+            if (notification->nmhdr.code != NPPN_FILEBEFORESAVE && notification->nmhdr.code != NPPN_FILESAVED) return;
+            ++notifications;
+            protectedSave &= frame.runtime.operationDepth != 0;
+            if (!frame.runtime.operationDepth) return;
+            protectedSave &= !frame.plugins.Message(MPM_CLOSEBUFFER, buffer, 0);
+            protectedSave &= !frame.plugins.Message(NPPM_DOOPEN, 0, reinterpret_cast<LPARAM>(external.c_str()));
+            protectedSave &= frame.tabs.GetPageCount() == pages;
+        };
+        for (UINT message : {NPPM_SAVECURRENTFILE, NPPM_SAVECURRENTFILEAS, NPPM_SAVEALLFILES}) {
+            saved->Load({"plugin save"});
+            saved->Send(SCI_ADDTEXT, 1, reinterpret_cast<LPARAM>("!"));
+            const auto destination = folder / L"plugin-save-as.txt";
+            notifications = 0;
+            require(frame.plugins.Message(message, 0, reinterpret_cast<LPARAM>(destination.c_str())));
+            require(protectedSave && notifications >= 2 && frame.plugins.Document(buffer) == saved);
+            require(files::Read(saved->path).utf8 == saved->Text() && !saved->Modified());
+        }
+        saved->Send(SCI_ADDTEXT, 1, reinterpret_cast<LPARAM>("!"));
+        closereentrancytest::owner = frame;
+        closereentrancytest::answer = IDOK;
+        closereentrancytest::failure = nullptr;
+        closereentrancytest::activated = false;
+        closereentrancytest::action = [&](HWND) {
+            require(frame.runtime.operationDepth && !frame.plugins.Message(MPM_CLOSEBUFFER, buffer, 0));
+        };
+        const auto timer = SetTimer(nullptr, 0, 10, closereentrancytest::Timer);
+        require(timer != 0);
+        const bool reloaded = frame.plugins.Message(NPPM_RELOADBUFFERID, buffer, 0) != 0;
+        KillTimer(nullptr, timer);
+        closereentrancytest::action = {}; closereentrancytest::owner = nullptr;
+        if (closereentrancytest::failure) std::rethrow_exception(closereentrancytest::failure);
+        require(closereentrancytest::activated && reloaded && frame.plugins.Document(buffer) == saved);
+        require(frame.runtime.operationDepth == 0 && files::Read(saved->path).utf8 == saved->Text());
         restore();
     } catch (...) { restore(); throw; }
 }

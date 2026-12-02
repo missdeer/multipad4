@@ -1,6 +1,7 @@
 // Integer conversion from notepad4 Edit.cpp; see THIRD_PARTY.md.
 #include "EditNumbers.h"
 #include <cctype>
+#include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -83,16 +84,17 @@ std::string ConvertNumbers(const std::string& input, int radix) {
     std::vector<char> buffer(input.size() * 6 + 32, 0);
     char* pszOut = buffer.data();
     const char* p = input.c_str();
+    const char* end = p + input.size();
     uint64_t value = 0;
     size_t cch = 0;
-    while (*p) {
+    while (p != end) {
         if (*p == '0') {
             value = 0;
             p++;
             const char prefix = static_cast<char>(tolower(static_cast<unsigned char>(*p)));
             if (prefix == 'x' && radix != 16) {
                 p++;
-                while (*p) {
+                while (p != end) {
                     if (*p == '_') {
                         p++;
                     } else {
@@ -107,7 +109,7 @@ std::string ConvertNumbers(const std::string& input, int radix) {
                 cch += ConvertNumRadix(pszOut + cch, value, radix);
             } else if (prefix == 'o' && radix != 8) {
                 p++;
-                while (*p) {
+                while (p != end) {
                     if (*p >= '0' && *p <= '7') {
                         value <<= 3;
                         value += (*p++ - '0');
@@ -120,7 +122,7 @@ std::string ConvertNumbers(const std::string& input, int radix) {
                 cch += ConvertNumRadix(pszOut + cch, value, radix);
             } else if (prefix == 'b' && radix != 2) {
                 p++;
-                while (*p) {
+                while (p != end) {
                     if (*p == '0') {
                         value <<= 1;
                         p++;
@@ -137,7 +139,7 @@ std::string ConvertNumbers(const std::string& input, int radix) {
                 cch += ConvertNumRadix(pszOut + cch, value, radix);
             } else if ((*p >= '0' && *p <= '9') && radix != 10) {
                 value = *p++ - '0';
-                while (*p) {
+                while (p != end) {
                     if (*p >= '0' && *p <= '9') {
                         value *= 10;
                         value += (*p++ - '0');
@@ -153,7 +155,7 @@ std::string ConvertNumbers(const std::string& input, int radix) {
             }
         } else if ((*p >= '1' && *p <= '9') && radix != 10) {
             value = *p++ - '0';
-            while (*p) {
+            while (p != end) {
                 if (*p >= '0' && *p <= '9') {
                     value *= 10;
                     value += (*p++ - '0');
@@ -167,7 +169,7 @@ std::string ConvertNumbers(const std::string& input, int radix) {
         } else if (isalnum(static_cast<unsigned char>(*p)) || *p == '_') {
             // radix and number prefix matches, no conversion
             pszOut[cch++] = *p++;
-            while (isalnum(static_cast<unsigned char>(*p)) || *p == '_') {
+            while (p != end && (isalnum(static_cast<unsigned char>(*p)) || *p == '_')) {
                 pszOut[cch++] = *p++;
             }
         } else {
@@ -183,9 +185,9 @@ std::string ModifyNumber(const std::string& input, bool increase) {
     char* end = nullptr;
     unsigned number = static_cast<unsigned>(strtoul(input.c_str(), &end, radix));
     if (end == input.c_str()) return input;
-    if (increase)
+    if (increase && number < UINT_MAX)
         ++number;
-    else if (number)
+    else if (!increase && number)
         --number;
     int width = static_cast<int>(input.size()) - (prefix ? 2 : 0);
     char buffer[64]{};

@@ -47,29 +47,42 @@ template <UINT Command> void ConvertUrl() {
     if (RejectRectangularEdit(host._scintillaMainHandle)) return;
     const auto start = Sci(SCI_GETSELECTIONSTART), end = Sci(SCI_GETSELECTIONEND);
     auto wide = files::FromUtf8(ReadSelection(start, end));
-    if constexpr (Command == IDM_EDIT_URLDECODE) {
-        DWORD capacity = static_cast<DWORD>(wide.size() + 1);
-        std::wstring unescaped(capacity, L'\0');
-        if (FAILED(UrlUnescapeW(wide.data(), unescaped.data(), &capacity, URL_UNESCAPE_AS_UTF8)))
-            throw std::runtime_error("Cannot URL-decode the selected text.");
-        unescaped.resize(capacity);
-        Replace(start, end, files::ToUtf8(unescaped));
-    } else {
+    if constexpr (Command != IDM_EDIT_URLDECODE) {
         constexpr auto whitespace = L" \a\b\f\n\r\t\v";
         const auto first = wide.find_first_not_of(whitespace);
         if (first == std::wstring::npos) return;
         const auto last = wide.find_last_not_of(whitespace);
         wide = wide.substr(first, last - first + 1);
-        DWORD capacity = static_cast<DWORD>(std::min<size_t>(MAXDWORD, wide.size() * 12 + 16));
-        std::wstring escaped(capacity, L'\0');
-        constexpr DWORD flags =
-            URL_ESCAPE_AS_UTF8 |
-            (Command == IDM_EDIT_URLCOMPONENTENCODE ? URL_ESCAPE_ASCII_URI_COMPONENT | URL_ESCAPE_SEGMENT_ONLY : 0);
-        if (FAILED(UrlEscapeW(wide.c_str(), escaped.data(), &capacity, flags)))
-            throw std::runtime_error("Cannot URL-encode the selected text.");
-        escaped.resize(capacity);
-        Replace(start, end, files::ToUtf8(escaped));
     }
+    std::wstring output;
+    // The URL APIs take C strings; convert each segment and retain its NUL separator.
+    for (size_t offset = 0;;) {
+        const auto separator = wide.find(L'\0', offset);
+        const auto length = (separator == wide.npos ? wide.size() : separator) - offset;
+        if (length) {
+            const auto previous = output.size();
+            DWORD capacity = static_cast<DWORD>(
+                Command == IDM_EDIT_URLDECODE ? length + 1 : std::min<size_t>(MAXDWORD, length * 12 + 16));
+            output.resize(previous + capacity);
+            if constexpr (Command == IDM_EDIT_URLDECODE) {
+                if (FAILED(
+                        UrlUnescapeW(wide.data() + offset, output.data() + previous, &capacity, URL_UNESCAPE_AS_UTF8)))
+                    throw std::runtime_error("Cannot URL-decode the selected text.");
+            } else {
+                constexpr DWORD flags =
+                    URL_ESCAPE_AS_UTF8 |
+                    (Command == IDM_EDIT_URLCOMPONENTENCODE ? URL_ESCAPE_ASCII_URI_COMPONENT | URL_ESCAPE_SEGMENT_ONLY
+                                                            : 0);
+                if (FAILED(UrlEscapeW(wide.c_str() + offset, output.data() + previous, &capacity, flags)))
+                    throw std::runtime_error("Cannot URL-encode the selected text.");
+            }
+            output.resize(previous + capacity);
+        }
+        if (separator == wide.npos) break;
+        output += L'\0';
+        offset = separator + 1;
+    }
+    Replace(start, end, files::ToUtf8(output));
 }
 
 template <bool Escape> char* MapEntities(const char* input, size_t& length, UINT codePage) noexcept {
