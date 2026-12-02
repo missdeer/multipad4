@@ -35,6 +35,7 @@
 #include "CaseFolder.h"
 #include "Document.h"
 #include "LiteralSearchMetrics.h"
+#include "LexerCheckpointTests.h"
 
 using namespace Scintilla;
 using namespace Scintilla::Internal;
@@ -196,7 +197,9 @@ static void VerifyMetrics() {
 }
 int main(int argc, char** argv) {
     if (argc > 1 && std::string_view(argv[1]) == "--verify-cache-metrics") { VerifyMetrics(); return 0; }
-    if (argc == 1) { Regression(); return 0; }
+    if (argc == 1) { Regression(); lexerCheckpointTests::Regression(); return 0; }
+    if (std::string_view(argv[1]) == "--checkpoint-benchmark") { lexerCheckpointTests::Benchmark(); return 0; }
+    if (std::string_view(argv[1]) == "--checkpoint-metrics") { lexerMetrics::Reset(); lexerCheckpointTests::Benchmark(); return 0; }
     std::puts("length,density,round,find_all_us,find_next_mean_us,hits,calls,preparations,copied_bytes,cold_first_us,cold_preparations,cold_copied_bytes");
     for (int length : {1, 2, 4, 8, 16, 64, 65}) for (int density = 0; density < 3; ++density) {
         const std::string pattern = std::string(length - 1, 'a') + 'b';

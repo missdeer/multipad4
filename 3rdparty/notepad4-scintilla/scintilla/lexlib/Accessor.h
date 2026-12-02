@@ -6,6 +6,8 @@
 // The License.txt file describes the conditions under which this software may be distributed.
 #pragma once
 
+#include "LexerCheckpoint.h"
+
 namespace Lexilla {
 
 enum {
@@ -20,6 +22,7 @@ typedef bool (*PFNIsCommentLeader)(Accessor &styler, Sci_Position pos, Sci_Posit
 class Accessor final : public LexAccessor {
 	const PropSetSimple &props;
 public:
+	LexerCheckpointCache *checkpoints = nullptr;
 	Accessor(Scintilla::IDocument *pAccess_, const PropSetSimple &props_) noexcept;
 	const char *GetProperty(const char *key, size_t keyLen) const;
 	int GetPropertyInt(const char *key, size_t keyLen, int defaultValue = 0) const;

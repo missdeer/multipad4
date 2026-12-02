@@ -132,7 +132,7 @@ inline bool IsJsxTagStart(const StyleContext &sc, int chPrevNonWhite, int styleP
 		&& (IsJsIdentifierStartNext(sc) || sc.chNext == '>' || sc.chNext == '{');
 }
 
-void ColouriseJsDoc(Sci_PositionU startPos, Sci_Position lengthDoc, int initStyle, LexerWordList keywordLists, Accessor &styler) {
+struct JsCheckpoint {
 	int lineStateLineType = 0;
 	int lineContinuation = 0;
 	bool insideRegexCharacterClass = false; // inside regex character class []
@@ -143,10 +143,6 @@ void ColouriseJsDoc(Sci_PositionU startPos, Sci_Position lengthDoc, int initStyl
 	int jsxTagLevel = 0;
 	std::vector<InterpolatedStringState> nestedState; // string interpolation `${}`
 
-	// JSX syntax conflicts with TypeScript type assert.
-	// https://www.typescriptlang.org/docs/handbook/jsx.html
-	const int option = styler.GetPropertyInt("lexer.lang");
-
 	int visibleChars = 0;
 	int visibleCharsBefore = 0;
 	int chBefore = 0;
@@ -155,9 +151,19 @@ void ColouriseJsDoc(Sci_PositionU startPos, Sci_Position lengthDoc, int initStyl
 	DocTagState docTagState = DocTagState::None;
 	EscapeSequence escSeq;
 
+};
+
+template<bool Checkpoints>
+void ColouriseJsDocImpl(Sci_PositionU startPos, Sci_Position lengthDoc, int initStyle, LexerWordList keywordLists, Accessor &styler) {
+	JsCheckpoint context;
+	auto &[lineStateLineType, lineContinuation, insideRegexCharacterClass, kwType, chBeforeIdentifier, jsxTagLevel, nestedState, visibleChars, visibleCharsBefore, chBefore, chPrevNonWhite, stylePrevNonWhite, docTagState, escSeq] = context;
+	const int option = styler.GetPropertyInt("lexer.lang");
+	Sci_PositionU checkpointPosition = 0;
+	const JsCheckpoint *checkpoint = Checkpoints && styler.checkpoints ? styler.checkpoints->Before<JsCheckpoint>(startPos, checkpointPosition) : nullptr;
+
 	if (startPos != 0) {
 		// backtrack to the line starts JSX or interpolation for better coloring on typing.
-		BacktrackToStart(styler, JsLineStateStringInterpolation, startPos, lengthDoc, initStyle);
+		BacktrackToStart(styler, JsLineStateStringInterpolation, startPos, lengthDoc, initStyle, checkpoint ? styler.GetLine(checkpointPosition) : 0);
 	}
 
 	StyleContext sc(startPos, lengthDoc, initStyle, styler);
@@ -184,7 +190,18 @@ void ColouriseJsDoc(Sci_PositionU startPos, Sci_Position lengthDoc, int initStyl
 		LookbackNonWhite(styler, startPos, SCE_JS_TASKMARKER, chPrevNonWhite, stylePrevNonWhite);
 	}
 
+	if (checkpoint && startPos == checkpointPosition) {
+		context = *checkpoint;
+		sc.state = SCE_JS_DEFAULT;
+	}
+
 	while (sc.More()) {
+		// A consumed separator ends identifier lookahead before this checkpoint.
+		if (Checkpoints && styler.checkpoints && sc.atLineStart && sc.state == SCE_JS_DEFAULT &&
+			AnyOf(chPrevNonWhite, ',', ';') && AnyOf(stylePrevNonWhite, SCE_JS_OPERATOR, SCE_JS_OPERATOR2) &&
+			!nestedState.empty() && nestedState.size() <= 256 && (sc.currentLine & 127) == 0) {
+			styler.checkpoints->Store(sc.currentPos, context);
+		}
 		switch (sc.state) {
 		case SCE_JS_OPERATOR:
 		case SCE_JS_OPERATOR2:
@@ -577,6 +594,15 @@ void ColouriseJsDoc(Sci_PositionU startPos, Sci_Position lengthDoc, int initStyl
 	}
 
 	sc.Complete();
+}
+
+void ColouriseJsDoc(Sci_PositionU startPos, Sci_Position lengthDoc, int initStyle, LexerWordList keywordLists, Accessor &styler) {
+	// Specialize away all per-character checkpoint work for ordinary short files.
+	if (styler.checkpoints) {
+		ColouriseJsDocImpl<true>(startPos, lengthDoc, initStyle, keywordLists, styler);
+	} else {
+		ColouriseJsDocImpl<false>(startPos, lengthDoc, initStyle, keywordLists, styler);
+	}
 }
 
 struct FoldLineState {
