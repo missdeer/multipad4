@@ -10,6 +10,12 @@ original restart algorithm. Lookback is limited by a checkpoint only when the
 normal backtracking path actually reaches it; unrelated later spans still use
 their normal restart state.
 
+Eligibility additionally requires the last non-whitespace character to be a
+consumed comma or semicolon operator. Identifier classification can look across
+arbitrarily many blank lines; no checkpoint is placed across that unresolved
+lookahead. Regression cases change the token after 300 blank lines following an
+identifier and compare the preceding identifier's style with a fresh full lex.
+
 Before lexing, invalidate every checkpoint at or after the original requested
 start (before any backtracking). A preceding snapshot therefore describes an
 unchanged prefix. Changes to properties, keywords, document identity or code page
@@ -76,18 +82,18 @@ samples per scenario. Raw rounds are retained; frequency/affinity are not locked
 
 | Language / lines | Baseline median us | Checkpoint median us |
 |---|---:|---:|
-| JS / 32 | 13.70 | 13.90 |
-| JS / 1024 | 391.50 | 52.30 |
-| JS / 16384 | 6644.95 | 55.30 |
-| HTML / 32 | 16.35 | 14.80 |
-| HTML / 1024 | 447.20 | 60.15 |
-| HTML / 16384 | 6743.95 | 61.40 |
+| JS / 32 | 12.80 | 12.50 |
+| JS / 1024 | 374.40 | 45.85 |
+| JS / 16384 | 6011.70 | 51.30 |
+| HTML / 32 | 14.10 | 14.50 |
+| HTML / 1024 | 383.75 | 61.75 |
+| HTML / 16384 | 6311.85 | 61.05 |
 
 The initial unspecialized prototype increased short HTML median from 14.6 to
 17.2 us; selecting separate short-file loops removes its per-character cache
-checks. Final short JS varies by 0.2 us (1.5%); no universal small-file speedup is
-claimed. Large spans improve about 110–120x here, smaller eligible spans about
-7.4x. Per-process CPU and peak memory are in process.csv; increased snapshot
+checks. Final short HTML varies by 0.4 us (2.8%); no universal small-file speedup is
+claimed. Large spans improve about 103–117x here, smaller eligible spans about
+6.2–8.2x. Per-process CPU and peak memory are in process.csv; increased snapshot
 memory and initial full-lex cost are included there. These are replay-loop
 measurements, not OS event-to-paint p99 guarantees.
 

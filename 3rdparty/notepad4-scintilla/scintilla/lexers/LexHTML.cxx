@@ -622,6 +622,7 @@ void ColouriseHyperTextDocImpl(Sci_PositionU startPos, Sci_Position length, int 
 	const Sci_Position lengthDoc = startPos + length;
 	for (Sci_Position i = startPos; i < lengthDoc; i++) {
 		if (Checkpoints && styler.checkpoints && (lineCurrent & 127) == 0 && i == styler.LineStart(lineCurrent) &&
+			AnyOf(chPrevNonWhite, ',', ';') && AnyOf(stylePrevNonWhite, js_style(SCE_JS_OPERATOR), js_style(SCE_JS_OPERATOR2)) &&
 			state == js_style(SCE_JS_DEFAULT) && !interpolatingStack.empty() && interpolatingStack.size() <= 256) {
 			styler.checkpoints->Store(i, HtmlCheckpoint{lexer, inScriptType, tagState, aspScript, clientScript, beforePreProc, isLanguageType, sgmlBlockLevel, needsBacktrack, interpolatingStack, state, scriptLanguage, beforeLanguage, levelPrev, levelCurrent, ch, chPrevNonWhite, stylePrevNonWhite});
 		}

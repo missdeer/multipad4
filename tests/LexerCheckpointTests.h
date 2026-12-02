@@ -50,6 +50,17 @@ static std::string Corpus(int language, int lines) {
 }
 static void Regression() {
     for (int language : {SCLEX_JAVASCRIPT, SCLEX_HTML}) {
+        for (const auto* suffix : {"()", ": 42", "?() : 42"}) {
+            std::string lookahead = language==SCLEX_HTML ? "<script>\nconst x = `outer ${\nfoo" : "const x = `outer ${\nfoo";
+            lookahead += std::string(300,'\n'); lookahead += suffix;
+            lookahead += "\n0}`;\n";
+            if(language==SCLEX_HTML) lookahead += "</script>\n";
+            Fixture dependent(language,lookahead);
+            const auto position=lookahead.find(suffix);
+            dependent.document.DeleteChars(position,1); dependent.document.InsertString(position,"+");
+            dependent.Colour(dependent.document.LineStart(dependent.document.LineFromPosition(position)));
+            Fixture full(language,dependent.Text()); Require(dependent.Snapshot()==full.Snapshot());
+        }
         Fixture incremental(language, Corpus(language, 1024));
         std::mt19937 random(135);
         for (int change=0;change<60;++change) {

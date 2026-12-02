@@ -196,7 +196,10 @@ void ColouriseJsDocImpl(Sci_PositionU startPos, Sci_Position lengthDoc, int init
 	}
 
 	while (sc.More()) {
-		if (Checkpoints && styler.checkpoints && sc.atLineStart && sc.state == SCE_JS_DEFAULT && !nestedState.empty() && nestedState.size() <= 256 && (sc.currentLine & 127) == 0) {
+		// A consumed separator ends identifier lookahead before this checkpoint.
+		if (Checkpoints && styler.checkpoints && sc.atLineStart && sc.state == SCE_JS_DEFAULT &&
+			AnyOf(chPrevNonWhite, ',', ';') && AnyOf(stylePrevNonWhite, SCE_JS_OPERATOR, SCE_JS_OPERATOR2) &&
+			!nestedState.empty() && nestedState.size() <= 256 && (sc.currentLine & 127) == 0) {
 			styler.checkpoints->Store(sc.currentPos, context);
 		}
 		switch (sc.state) {
