@@ -112,6 +112,9 @@ class SearchDialog {
         bool mapped = false;
     };
     std::shared_ptr<OpenSearch> openSearch;
+    struct FileWakeup;
+    std::shared_ptr<FileWakeup> fileWakeup;
+    void UpdateFilePollTimer();
     void ReplaceFileStep();
     void StartFiles(bool replace);
     void FileStep();

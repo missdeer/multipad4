@@ -6,9 +6,11 @@
 #include "EditSelection.h"
 #include <shlobj.h>
 #include <shlwapi.h>
+#include <chrono>
 #include "ScintillaBatch.h"
 namespace {
 constexpr UINT ContinueOrdinarySearch = WM_APP + 0x210;
+constexpr UINT FileSearchNotifyMessage = WM_APP + 0x211;
 std::wstring Field(HWND window, int id) {
     HWND control = GetDlgItem(window, id);
     int length = GetWindowTextLengthW(control);
@@ -34,7 +36,53 @@ struct UseSearch {
     ~UseSearch() { document.search = std::move(original); }
 };
 } // namespace
+struct SearchDialog::FileWakeup {
+    std::mutex mutex;
+    HWND hwnd = nullptr;
+    UINT message = 0;
+    unsigned long long generation = 0;
+    bool armed = false;
+    bool alive = true;
+    std::atomic<bool> pending{false};
+
+    void Arm(HWND window, UINT notifyMessage, unsigned long long currentGeneration) noexcept {
+        std::lock_guard guard(mutex);
+        if (!alive) return;
+        hwnd = window;
+        message = notifyMessage;
+        generation = currentGeneration;
+        armed = true;
+        if (hwnd && ::IsWindow(hwnd) && ::PostMessageW(hwnd, message, static_cast<WPARAM>(generation), 0)) {
+            pending.store(true, std::memory_order_seq_cst);
+        } else {
+            pending.store(false, std::memory_order_seq_cst);
+        }
+    }
+    void Invalidate() noexcept {
+        std::lock_guard guard(mutex);
+        alive = false;
+        armed = false;
+        hwnd = nullptr;
+        pending.store(false, std::memory_order_seq_cst);
+    }
+    void ResetCoalescing() noexcept {
+        std::lock_guard guard(mutex);
+        pending.store(false, std::memory_order_seq_cst);
+    }
+    void Notify() noexcept {
+        if (pending.load(std::memory_order_seq_cst)) return;
+        std::lock_guard guard(mutex);
+        if (!alive || !armed || pending.load(std::memory_order_relaxed)) return;
+        if (hwnd && ::IsWindow(hwnd) && ::PostMessageW(hwnd, message, static_cast<WPARAM>(generation), 0)) {
+            pending.store(true, std::memory_order_seq_cst);
+        }
+    }
+};
 SearchDialog::~SearchDialog() {
+    if (fileWakeup) {
+        fileWakeup->Invalidate();
+        fileWakeup.reset();
+    }
     if (replaceWork) {
         replaceWork->cancel.store(true);
         try {
@@ -593,21 +641,48 @@ void SearchDialog::StartFiles(bool replace) {
         replacePattern = document->SearchReplacePattern();
         replaceWalker = std::make_shared<files::SearchWalker>(options);
         SetTimer(owner->m_hWnd, 0x282, 10, nullptr);
+        fileRunning = true;
+        owner->searchResults.Begin(fileSearch.findText);
+        fileGeneration = owner->searchResults.generation;
+        SetDlgItemTextW(hwnd, IDCANCEL, Chinese() ? UiText(IDS_UI_STOP_CLOSE) : L"Stop / Close");
+        SetTimer(hwnd, 1, 10, nullptr);
+        Status(L"Searching files...");
     } else {
         std::vector<std::filesystem::path> openPaths;
         for (const auto& d : owner->documents)
             if (!d->path.empty()) openPaths.push_back(d->path);
-        fileTask = std::make_unique<files::FileSearch>(options, document->MappedSearchOptions(), std::move(openPaths));
+        auto wakeup = std::make_shared<FileWakeup>();
+        fileTask = std::make_unique<files::FileSearch>(options, document->MappedSearchOptions(), std::move(openPaths),
+                                                       [wakeup] { wakeup->Notify(); });
+        fileWakeup = std::move(wakeup);
+        fileRunning = true;
+        owner->searchResults.Begin(fileSearch.findText);
+        fileGeneration = owner->searchResults.generation;
+        SetDlgItemTextW(hwnd, IDCANCEL, Chinese() ? UiText(IDS_UI_STOP_CLOSE) : L"Stop / Close");
+        fileWakeup->Arm(hwnd, FileSearchNotifyMessage, fileGeneration);
+        UpdateFilePollTimer();
+        Status(L"Searching files...");
     }
-    fileRunning = true;
-    owner->searchResults.Begin(fileSearch.findText);
-    fileGeneration = owner->searchResults.generation;
-    SetDlgItemTextW(hwnd, IDCANCEL, Chinese() ? UiText(IDS_UI_STOP_CLOSE) : L"Stop / Close");
-    SetTimer(hwnd, 1, 10, nullptr);
-    Status(L"Searching files...");
+}
+void SearchDialog::UpdateFilePollTimer() {
+    if (!hwnd || !IsWindow(hwnd)) return;
+    if (fileRunning && !replaceFiles) {
+        const bool needsFallbackTimer =
+            (fileTask && !fileTask->WorkerPermit()) ||
+            (openSearch &&
+             (openSearch->mapped || (!openSearch->search.Valid() && openSearch->offset >= openSearch->length)));
+        if (needsFallbackTimer)
+            SetTimer(hwnd, 1, 20, nullptr);
+        else
+            KillTimer(hwnd, 1);
+    }
 }
 void SearchDialog::FinishFiles(bool cancelled, bool publish) {
-    KillTimer(hwnd, 1);
+    if (hwnd && IsWindow(hwnd)) KillTimer(hwnd, 1);
+    if (fileWakeup) {
+        fileWakeup->Invalidate();
+        fileWakeup.reset();
+    }
     fileRunning = false;
     if (openSearch) {
         if (openSearch->mapped) {
@@ -684,110 +759,170 @@ void SearchDialog::FileStep() {
         ReplaceFileStep();
         return;
     }
-    if (openSearch) {
-        auto task = openSearch;
-        auto found = owner->tabs.documentsById.find(task->identity);
-        if (found == owner->tabs.documentsById.end() || found->second->style.revision != task->revision) {
-            if (task->mapped && found != owner->tabs.documentsById.end() && found->second->FastView())
-                found->second->fastView->StopWork();
-            task->search.Reset();
-            openSearch.reset();
-            ++fileErrors;
-            return;
-        }
-        auto& target = *found->second;
-        if (task->mapped) {
-            if (target.FastView() && target.fastView->WorkVersion() != task->viewVersion) {
-                ++fileErrors;
-                openSearch.reset();
+    if (fileWakeup) fileWakeup->ResetCoalescing();
+
+    constexpr auto StepBudget = std::chrono::milliseconds(4);
+    constexpr size_t SnapshotSliceBytes = 512 * 1024;
+    const auto deadline = std::chrono::steady_clock::now() + StepBudget;
+    bool madeProgress = false;
+    auto budgetExceeded = [&] {
+        return madeProgress &&
+               (std::chrono::steady_clock::now() >= deadline || HIWORD(GetQueueStatus(QS_INPUT | QS_PAINT)) != 0);
+    };
+
+    {
+        SearchResultsPane::Batch resultBatch(owner->searchResults);
+        while (fileRunning && !budgetExceeded()) {
+            if (owner->searchResults.generation != fileGeneration) {
+                FinishFiles(true);
                 return;
             }
-            if (!target.FastView() || !target.fastView->Busy()) {
-                ++fileErrors;
+            if (openSearch) {
+                auto task = openSearch;
+                auto found = owner->tabs.documentsById.find(task->identity);
+                if (found == owner->tabs.documentsById.end() || found->second->style.revision != task->revision) {
+                    if (task->mapped && found != owner->tabs.documentsById.end() && found->second->FastView())
+                        found->second->fastView->StopWork();
+                    task->search.Reset();
+                    openSearch.reset();
+                    ++fileErrors;
+                    madeProgress = true;
+                    continue;
+                }
+                auto& target = *found->second;
+                if (task->mapped) {
+                    if (target.FastView() && target.fastView->WorkVersion() != task->viewVersion) {
+                        ++fileErrors;
+                        openSearch.reset();
+                        madeProgress = true;
+                        continue;
+                    }
+                    if (!target.FastView() || !target.fastView->Busy()) {
+                        ++fileErrors;
+                        openSearch.reset();
+                        madeProgress = true;
+                        continue;
+                    }
+                    break;
+                }
+                if (!task->search.Valid()) {
+                    if (task->offset < task->length) {
+                        const size_t slice = (std::min)(SnapshotSliceBytes, task->length - task->offset);
+                        const size_t oldSize = task->text->size();
+                        task->text->resize(oldSize + slice + 1);
+                        Sci_TextRangeFull range{
+                            {static_cast<Sci_Position>(task->offset), static_cast<Sci_Position>(task->offset + slice)},
+                            task->text->data() + oldSize};
+                        const auto copied = static_cast<size_t>(
+                            target.Send(SCI_GETTEXTRANGEFULL, 0, reinterpret_cast<LPARAM>(&range)));
+                        const size_t actual = (std::min)(copied, slice);
+                        task->text->resize(oldSize + actual);
+                        task->offset += actual;
+                        madeProgress = true;
+                        if (actual == 0 && task->offset < task->length) task->length = task->offset;
+                        continue;
+                    }
+                    auto permit = fileTask->WorkerPermit();
+                    if (!permit || !permit->HasCapacity()) break;
+                    auto snapshot = large::Document::FromUtf8(task->text)->Capture();
+                    UseSearch state(target, fileSearch);
+                    auto options = target.MappedSearchOptions();
+#ifdef MULTIPAD4_TESTING
+                    if (beforeOpenSearchLaunch) beforeOpenSearchLaunch();
+#endif
+                    auto wakeup = fileWakeup;
+                    task->search = work::SearchTask<files::FileSearchResult>(
+                        std::move(permit),
+                        [snapshot, options](const auto& stop) {
+                            return files::SearchSnapshot(snapshot, options, stop);
+                        },
+                        {},
+                        [wakeup] {
+                            if (wakeup) wakeup->Notify();
+                        });
+                    if (!task->search.Valid()) break;
+                    madeProgress = true;
+                    break;
+                }
+                if (!task->search.Ready()) break;
+                try {
+                    auto result = task->search.Get();
+                    result.path = task->path;
+                    if (result.archive->Count()) {
+                        fileHits += result.archive->Count();
+                        ++foundFiles;
+                        owner->searchResults.AddFile(std::move(result), task->identity, task->revision);
+                    }
+                } catch (const std::exception&) {
+                    ++fileErrors;
+                }
                 openSearch.reset();
+                madeProgress = true;
+                continue;
             }
-            return;
-        }
-        if (!task->search.Valid()) {
-            if (task->offset < task->length) {
-                auto bytes = target.Range(task->offset, (std::min)(size_t(256 * 1024), task->length - task->offset));
-                task->offset += bytes.size();
-                task->text->append(bytes);
-                return;
-            }
-            auto permit = fileTask->WorkerPermit();
-            if (!permit) return;
-            if (!permit->HasCapacity()) return;
-            auto snapshot = large::Document::FromUtf8(task->text)->Capture();
-            UseSearch state(target, fileSearch);
-            auto options = target.MappedSearchOptions();
-            task->search =
-                work::SearchTask<files::FileSearchResult>(std::move(permit), [snapshot, options](const auto& stop) {
-                    return files::SearchSnapshot(snapshot, options, stop);
-                });
-            return;
-        }
-        if (!task->search.Ready()) return;
-        try {
-            auto result = task->search.Get();
-            result.path = task->path;
-            if (result.archive->Count()) {
+
+            files::FileSearchResult result;
+            if (!fileTask->Poll(result)) break;
+            madeProgress = true;
+            EditorDocument* open = FindOpenFile(result.path);
+            // A fresh worker can recognize an alias created after the cached open-file identity changed.
+            if (!open && result.openDocument) open = FindOpenFile(result.path, true);
+            if (open) {
+                UseSearch state(*open, fileSearch);
+                if (open->FastView()) {
+                    // The view owns cancellation and validates its snapshot before publishing.
+                    auto identity = open->searchIdentity;
+                    auto generation = fileGeneration;
+                    auto wakeup = fileWakeup;
+                    openSearch = std::make_shared<OpenSearch>();
+                    openSearch->identity = identity;
+                    openSearch->revision = open->style.revision;
+                    openSearch->mapped = true;
+                    open->fastView->StartEnumerate(
+                        open->MappedSearchOptions(), false,
+                        [this, identity, generation, wakeup](const auto& snapshot, const auto& hits) {
+                            if (!fileRunning || generation != owner->searchResults.generation || !openSearch ||
+                                openSearch->identity != identity)
+                                return;
+                            auto found = owner->tabs.documentsById.find(identity);
+                            if (found != owner->tabs.documentsById.end() && hits->Count()) {
+                                owner->searchResults.AddMapped(*found->second, snapshot, hits);
+                                fileHits += hits->Count();
+                                ++foundFiles;
+                            }
+                            openSearch.reset();
+                            if (wakeup) wakeup->Notify();
+                        },
+                        true, true, fileTask->WorkerPermit());
+                    openSearch->viewVersion = open->fastView->WorkVersion();
+                } else {
+                    openSearch = std::make_shared<OpenSearch>();
+                    openSearch->identity = open->searchIdentity;
+                    openSearch->revision = open->style.revision;
+                    openSearch->path = open->path;
+                    openSearch->length = static_cast<size_t>(open->Send(SCI_GETLENGTH));
+                    openSearch->text->reserve(openSearch->length + 1);
+                }
+            } else if (!result.openDocument && result.archive) {
                 fileHits += result.archive->Count();
                 ++foundFiles;
-                owner->searchResults.AddFile(std::move(result), task->identity, task->revision);
+                owner->searchResults.AddFile(std::move(result));
             }
-        } catch (const std::exception&) {
-            ++fileErrors;
         }
-        openSearch.reset();
+    }
+
+    if (!fileRunning) return;
+    if (!openSearch && fileTask->Done()) {
+        FinishFiles(false);
         return;
     }
-    files::FileSearchResult result;
-    if (fileTask->Poll(result)) {
-        EditorDocument* open = FindOpenFile(result.path);
-        // A fresh worker can recognize an alias created after the cached open-file identity changed.
-        if (!open && result.openDocument) open = FindOpenFile(result.path, true);
-        if (open) {
-            UseSearch state(*open, fileSearch);
-            if (open->FastView()) {
-                // The view owns cancellation and validates its snapshot before publishing.
-                auto identity = open->searchIdentity;
-                auto generation = fileGeneration;
-                openSearch = std::make_shared<OpenSearch>();
-                openSearch->identity = identity;
-                openSearch->revision = open->style.revision;
-                openSearch->mapped = true;
-                open->fastView->StartEnumerate(
-                    open->MappedSearchOptions(), false,
-                    [this, identity, generation](const auto& snapshot, const auto& hits) {
-                        if (!fileRunning || generation != owner->searchResults.generation || !openSearch ||
-                            openSearch->identity != identity)
-                            return;
-                        auto found = owner->tabs.documentsById.find(identity);
-                        if (found != owner->tabs.documentsById.end() && hits->Count()) {
-                            owner->searchResults.AddMapped(*found->second, snapshot, hits);
-                            fileHits += hits->Count();
-                            ++foundFiles;
-                        }
-                        openSearch.reset();
-                    },
-                    true, true, fileTask->WorkerPermit());
-                openSearch->viewVersion = open->fastView->WorkVersion();
-            } else {
-                openSearch = std::make_shared<OpenSearch>();
-                openSearch->identity = open->searchIdentity;
-                openSearch->revision = open->style.revision;
-                openSearch->path = open->path;
-                openSearch->length = static_cast<size_t>(open->Send(SCI_GETLENGTH));
-                openSearch->text->reserve(openSearch->length);
-            }
-        } else if (!result.openDocument && result.archive) {
-            fileHits += result.archive->Count();
-            ++foundFiles;
-            owner->searchResults.AddFile(std::move(result));
-        }
-    }
-    if (!openSearch && fileTask->Done()) FinishFiles(false);
+    const bool hasMoreReadyWork =
+        (openSearch && !openSearch->mapped && !openSearch->search.Valid() &&
+         (openSearch->offset < openSearch->length ||
+          (fileTask && fileTask->WorkerPermit() && fileTask->WorkerPermit()->HasCapacity()))) ||
+        (!openSearch && fileTask->HasQueuedResults());
+    if (hasMoreReadyWork && fileWakeup) fileWakeup->Notify();
+    UpdateFilePollTimer();
 }
 bool SearchDialog::CommittingReplacement() const {
     return replaceWork && replaceWork->stage == ReplaceWork::Stage::Commit && replaceWork->task.Valid();
@@ -1113,6 +1248,11 @@ INT_PTR CALLBACK SearchDialog::Procedure(HWND window, UINT message, WPARAM w, LP
                 else
                     dialog->ContinueSearch();
             }
+            return TRUE;
+        }
+        if (message == FileSearchNotifyMessage) {
+            if (dialog->fileRunning && !dialog->replaceFiles && w == static_cast<WPARAM>(dialog->fileGeneration))
+                dialog->FileStep();
             return TRUE;
         }
         if (message == WM_TIMER && w == 3) {
