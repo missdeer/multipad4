@@ -19,6 +19,7 @@ void SetDocumentEdgeMode(EditorDocument& document, int mode);
 CommandState StyleCommandState(const EditorDocument* document, UINT id);
 bool ExecuteStyleCommand(HWND owner, EditorDocument& document, UINT id);
 void HandleStyleNotification(EditorDocument& document, const SCNotification& notification);
+void ClearBlockHighlight(EditorDocument& document);
 void ProcessStyleBackground(EditorDocument& document, unsigned budgetMilliseconds = 8, bool allowLongLine = false);
 bool CompletionInputPending();
 void ForgetDocumentStyle(EditorDocument& document);

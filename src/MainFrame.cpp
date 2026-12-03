@@ -97,6 +97,10 @@ LRESULT MainFrame::Dispatch(UINT message, WPARAM w, LPARAM l, BOOL& handled) {
         return OnTabActivated(message, w, l, handled);
     case WM_DOCK_LAYOUT:
         return OnDockLayout(message, w, l, handled);
+    case WM_INITMENU:
+        UpdateMenuCommands(*this, reinterpret_cast<HMENU>(w), false);
+        handled = FALSE;
+        return 0;
     case WM_INITMENUPOPUP:
         return OnMenu(message, w, l, handled);
     case WM_DPICHANGED:
@@ -616,7 +620,6 @@ void MainFrame::Refresh() {
         plugins.Notify(MPN_DOCUMENTSCHANGED, currentActive);
     UpdateCaption();
     UpdateStatus();
-    UpdateMenuCommands(*this, runtime.mainMenu ? runtime.mainMenu : GetMenu());
     UpdateCommandUI();
 }
 void MainFrame::UpdateCaption() {
@@ -952,10 +955,7 @@ LRESULT MainFrame::OnChanged(UINT, WPARAM lightweight, LPARAM, BOOL&) {
     if (!lightweight)
         Refresh();
     else {
-        if (settings.Get(IDM_VIEW_SHOWEXCERPT)) {
-            UpdateCaption();
-            UpdateMenuCommands(*this, runtime.mainMenu ? runtime.mainMenu : GetMenu());
-        }
+        if (settings.Get(IDM_VIEW_SHOWEXCERPT)) UpdateCaption();
         UpdateStatus();
         UpdateCommandUI();
     }
@@ -982,11 +982,16 @@ LRESULT MainFrame::OnCloseTab(UINT, WPARAM w, LPARAM, BOOL&) {
         }
     return 0;
 }
-LRESULT MainFrame::OnMenu(UINT, WPARAM menu, LPARAM, BOOL&) {
+LRESULT MainFrame::OnMenu(UINT, WPARAM menu, LPARAM l, BOOL& handled) {
+    if (HIWORD(l)) {
+        handled = FALSE;
+        return 0;
+    }
     const auto popup = reinterpret_cast<HMENU>(menu);
-    UpdateMenuCommands(*this, popup);
+    UpdateMenuCommands(*this, popup, false);
     plugins.UpdateMenu(popup);
     UpdateCommandUI();
+    if (popup == windowMenu) handled = FALSE;
     return 0;
 }
 LRESULT MainFrame::OnPluginCommand(WORD, WORD id, HWND, BOOL&) {

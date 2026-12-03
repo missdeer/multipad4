@@ -200,11 +200,9 @@ bool ExecuteEditorCommand(EditorDocument& d, UINT id, const std::function<bool(b
     case IDM_EDIT_CLEARDOCUMENT:
         d.Send(SCI_CLEARALL);
         break;
-    case IDM_EDIT_COPYALL: {
-        const auto text = d.Text();
-        d.Send(SCI_COPYTEXT, text.size(), reinterpret_cast<LPARAM>(text.data()));
+    case IDM_EDIT_COPYALL:
+        d.Send(SCI_COPYRANGE, 0, d.Send(SCI_GETLENGTH));
         break;
-    }
     case IDM_EDIT_SELECTWORD: {
         auto pos = d.Send(SCI_GETCURRENTPOS);
         d.Send(SCI_SETSEL, d.Send(SCI_WORDSTARTPOSITION, pos, TRUE), d.Send(SCI_WORDENDPOSITION, pos, TRUE));

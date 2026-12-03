@@ -78,16 +78,19 @@ void ResetToolbar(HWND toolbar) {
     }
     SendMessageW(toolbar, TB_AUTOSIZE, 0, 0);
 }
-void UpdateMenu(MainFrame& frame, HMENU menu) {
-    for (int i = 0; i < GetMenuItemCount(menu); ++i) {
+void UpdateMenu(MainFrame& frame, HMENU menu, bool recursive) {
+    if (!menu) return;
+    const int count = GetMenuItemCount(menu);
+    for (int i = 0; i < count; ++i) {
         if (auto sub = GetSubMenu(menu, i)) {
-            UpdateMenu(frame, sub);
+            if (recursive) UpdateMenu(frame, sub, true);
             continue;
         }
-        UINT id = GetMenuItemID(menu, i);
+        const UINT id = GetMenuItemID(menu, i);
         if (id < 40000 || id >= 46000) continue;
         const auto state = frame.State(id);
         const auto native = GetMenuState(menu, id, MF_BYCOMMAND);
+        if (native == static_cast<UINT>(-1)) continue;
         if ((((native & (MF_DISABLED | MF_GRAYED)) == 0) != state.enabled) || (!state.enabled && !(native & MF_GRAYED)))
             EnableMenuItem(menu, id, MF_BYCOMMAND | (state.enabled ? MF_ENABLED : MF_GRAYED));
         if (((native & MF_CHECKED) != 0) != state.checked)
@@ -119,8 +122,8 @@ UINT NormalizeCommand(UINT id) {
     if (id >= IDT_FILE_NEW && id <= IDT_FILE_NEWWINDOW) return toolbarCommands[id - IDT_FILE_NEW];
     return id;
 }
-void UpdateMenuCommands(MainFrame& frame, HMENU menu) {
-    UpdateMenu(frame, menu);
+void UpdateMenuCommands(MainFrame& frame, HMENU menu, bool recursive) {
+    UpdateMenu(frame, menu, recursive);
 }
 void MainFrame::UpdateGuiFonts(UINT dpi) {
     if (!guiFont.Update(dpi)) return;

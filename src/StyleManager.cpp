@@ -337,6 +337,50 @@ unsigned StyleProperty(const std::wstring& value, const wchar_t* name, unsigned 
     }
     return static_cast<unsigned>(wcstoul(first, nullptr, 10));
 }
+void UpdateBlockHighlight(EditorDocument& d, LRESULT pos) {
+    if (!d.style.highlightBlock || d.LargeFile()) {
+        if (d.style.highlightBlockValid || d.style.highlightBlockStart >= 0) ::ClearBlockHighlight(d);
+        return;
+    }
+    if (!d.style.highlightBlockStyled) {
+        d.Send(SCI_INDICSETSTYLE, 11, INDIC_STRAIGHTBOX);
+        d.Send(SCI_INDICSETFORE, 11, RGB(80, 120, 200));
+        d.Send(SCI_INDICSETALPHA, 11, 12);
+        d.style.highlightBlockStyled = true;
+    }
+    intptr_t newStart = -1, newEnd = -1;
+    auto line = d.Send(SCI_LINEFROMPOSITION, pos);
+    if (!(d.Send(SCI_GETFOLDLEVEL, line) & SC_FOLDLEVELHEADERFLAG)) line = d.Send(SCI_GETFOLDPARENT, line);
+    if (line >= 0) {
+        const auto endLine = d.Send(SCI_GETLASTCHILD, line, -1);
+        const auto start = d.Send(SCI_POSITIONFROMLINE, line);
+        const auto end = d.Send(SCI_GETLINEENDPOSITION, endLine);
+        if (end > start) {
+            newStart = start;
+            newEnd = end;
+        }
+    }
+    if (d.style.highlightBlockValid && newStart == d.style.highlightBlockStart && newEnd == d.style.highlightBlockEnd)
+        return;
+    const auto length = d.Send(SCI_GETLENGTH);
+    const auto oldStart = d.style.highlightBlockStart;
+    const auto oldEnd = d.style.highlightBlockEnd;
+    if (oldStart >= 0 && oldEnd > oldStart) {
+        const auto clearStart = (std::min<intptr_t>)(oldStart, length);
+        const auto clearEnd = (std::min<intptr_t>)(oldEnd, length);
+        if (clearEnd > clearStart && (d.style.highlightBlockValid || newStart != oldStart || newEnd != oldEnd)) {
+            d.Send(SCI_SETINDICATORCURRENT, 11);
+            d.Send(SCI_INDICATORCLEARRANGE, clearStart, clearEnd - clearStart);
+        }
+    }
+    if (newStart >= 0 && newEnd > newStart) {
+        d.Send(SCI_SETINDICATORCURRENT, 11);
+        d.Send(SCI_INDICATORFILLRANGE, newStart, newEnd - newStart);
+    }
+    d.style.highlightBlockStart = newStart;
+    d.style.highlightBlockEnd = newEnd;
+    d.style.highlightBlockValid = true;
+}
 void HighlightCurrentLine(EditorDocument& d) {
     d.Send(SCI_SETCARETLINEHIGHLIGHTSUBLINE, d.style.highlightSubline);
     if (!d.style.lineHighlight) {
@@ -957,6 +1001,22 @@ void ForgetDocumentStyle(EditorDocument& d) {
     d.Send(SCI_AUTOCCANCEL);
     d.Send(SCI_CALLTIPCANCEL);
 }
+void ClearBlockHighlight(EditorDocument& d) {
+    if (d.style.highlightBlockStart >= 0 && d.style.highlightBlockEnd > d.style.highlightBlockStart) {
+        const auto length = d.Send(SCI_GETLENGTH);
+        const auto start = (std::min<intptr_t>)(d.style.highlightBlockStart, length);
+        const auto end = (std::min<intptr_t>)(d.style.highlightBlockEnd, length);
+        if (end > start) {
+            const auto original = d.Send(SCI_GETINDICATORCURRENT);
+            d.Send(SCI_SETINDICATORCURRENT, 11);
+            d.Send(SCI_INDICATORCLEARRANGE, start, end - start);
+            d.Send(SCI_SETINDICATORCURRENT, original);
+        }
+    }
+    d.style.highlightBlockValid = false;
+    d.style.highlightBlockStart = -1;
+    d.style.highlightBlockEnd = -1;
+}
 void ApplyStyleTabSettings(EditorDocument&, int, int, int, bool, bool);
 void SetDocumentEdgeMode(EditorDocument& d, int mode) {
     d.Send(SCI_SETEDGEMODE, mode);
@@ -1203,18 +1263,23 @@ void ConfigureDocumentStyle(EditorDocument& d) {
     };
     for (auto item : {std::pair{SC_ELEMENT_WHITE_SPACE, L"fore:"}, std::pair{SC_ELEMENT_WHITE_SPACE_BACK, L"back:"}}) {
         auto color = property(8, item.second, 0x1000000);
-        if (color == 0x1000000) d.Send(SCI_RESETELEMENTCOLOUR, item.first);
-        else d.Send(SCI_SETELEMENTCOLOUR, item.first, color |
-                    (std::min(item.first == SC_ELEMENT_WHITE_SPACE_BACK ? 255u : property(8, L"alpha:", 255), 255u) << 24));
+        if (color == 0x1000000)
+            d.Send(SCI_RESETELEMENTCOLOUR, item.first);
+        else
+            d.Send(SCI_SETELEMENTCOLOUR, item.first,
+                   color |
+                       (std::min(item.first == SC_ELEMENT_WHITE_SPACE_BACK ? 255u : property(8, L"alpha:", 255), 255u)
+                        << 24));
     }
     d.Send(SCI_SETSELECTIONLAYER, SC_LAYER_OVER_TEXT);
     auto selectionColor = property(7, L"back:", GetSysColor(COLOR_HIGHLIGHT));
     auto selectionAlpha = std::min(property(7, L"alpha:", 95), 255u);
     d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_LIST_SELECTED_BACK, selectionColor);
     d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_BACK, selectionColor | (selectionAlpha << 24));
-    auto additionalColor = property(7, L"fore:", selectionColor) |
-                           (std::min(property(7, L"outline:", selectionAlpha), 255u) << 24);
-    for (int target : {SC_ELEMENT_SELECTION_ADDITIONAL_BACK, SC_ELEMENT_SELECTION_SECONDARY_BACK, SC_ELEMENT_SELECTION_INACTIVE_BACK})
+    auto additionalColor =
+        property(7, L"fore:", selectionColor) | (std::min(property(7, L"outline:", selectionAlpha), 255u) << 24);
+    for (int target : {SC_ELEMENT_SELECTION_ADDITIONAL_BACK, SC_ELEMENT_SELECTION_SECONDARY_BACK,
+                       SC_ELEMENT_SELECTION_INACTIVE_BACK})
         d.Send(SCI_SETELEMENTCOLOUR, target, additionalColor);
     d.Send(SCI_SETSELEOLFILLED, Value(d, *lexerCatalog[0], 7).find(L"eolfilled") != std::wstring::npos);
     d.Send(SCI_SETEOLSELECTEDWIDTH, property(7, L"size:", 100));
@@ -1237,11 +1302,17 @@ void ConfigureDocumentStyle(EditorDocument& d) {
     d.Send(SCI_SETEXTRADESCENT, spacing - spacing / 2);
     for (auto indicator : {std::pair{9, 3u}, std::pair{10, 4u}, std::pair{8, 17u}}) {
         d.Send(SCI_INDICSETSTYLE, indicator.first, INDIC_ROUNDBOX);
-        d.Send(SCI_INDICSETFORE, indicator.first,
-               property(indicator.second, L"fore:", indicator.first == 8 ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0, 0, 0)));
-        d.Send(SCI_INDICSETALPHA, indicator.first, property(indicator.second, L"alpha:", indicator.first == 8 ? 25 : 30));
+        d.Send(
+            SCI_INDICSETFORE, indicator.first,
+            property(indicator.second, L"fore:", indicator.first == 8 ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0, 0, 0)));
+        d.Send(SCI_INDICSETALPHA, indicator.first,
+               property(indicator.second, L"alpha:", indicator.first == 8 ? 25 : 30));
         d.Send(SCI_INDICSETOUTLINEALPHA, indicator.first, property(indicator.second, L"outline:", 50));
     }
+    d.Send(SCI_INDICSETSTYLE, 11, INDIC_STRAIGHTBOX);
+    d.Send(SCI_INDICSETFORE, 11, RGB(80, 120, 200));
+    d.Send(SCI_INDICSETALPHA, 11, 12);
+    d.style.highlightBlockStyled = true;
     d.Send(SCI_BRACEHIGHLIGHTINDICATOR, TRUE, 9);
     d.Send(SCI_BRACEBADLIGHTINDICATOR, TRUE, 10);
     auto bookmark = property(18, L"fore:", RGB(0x40, 0x80, 0x40)) | 0xff000000u;
@@ -1297,6 +1368,10 @@ void ConfigureDocumentStyle(EditorDocument& d) {
         auto start = rulesChanged ? 0 : d.Send(SCI_GETENDSTYLED);
         if (rulesChanged || start < d.Send(SCI_GETLENGTH)) d.Send(SCI_COLOURISE, start, -1);
     }
+    if (!d.style.highlightBlock || d.LargeFile() || rulesChanged)
+        ClearBlockHighlight(d);
+    else
+        d.style.highlightBlockValid = false;
 }
 namespace {
 struct SchemeDialogContext {
@@ -1662,10 +1737,7 @@ bool ExecuteStyleCommand(HWND owner, EditorDocument& d, UINT id) {
         break;
     case IDM_VIEW_HIGHLIGHTCURRENT_BLOCK:
         d.style.highlightBlock = !d.style.highlightBlock;
-        if (!d.style.highlightBlock) {
-            d.Send(SCI_SETINDICATORCURRENT, 11);
-            d.Send(SCI_INDICATORCLEARRANGE, 0, d.Send(SCI_GETLENGTH));
-        }
+        ClearBlockHighlight(d);
         break;
     case IDM_VIEW_LONGLINEMARKER:
         d.style.longLineEnabled = !d.Send(SCI_GETEDGEMODE);
@@ -1748,9 +1820,40 @@ void HandleStyleNotification(EditorDocument& d, const SCNotification& n) {
             HighlightCurrentLine(d);
             return;
         }
-        if (n.nmhdr.code == SCN_MODIFIED && (n.modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) {
-            ++d.style.revision;
-            return;
+        if (n.nmhdr.code == SCN_MODIFIED) {
+            if (n.modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) {
+                ++d.style.revision;
+                if (d.style.highlightBlockStart >= 0 && d.style.highlightBlockEnd > d.style.highlightBlockStart &&
+                    n.length > 0) {
+                    if (n.modificationType & SC_MOD_INSERTTEXT) {
+                        if (n.position <= d.style.highlightBlockStart) {
+                            d.style.highlightBlockStart += n.length;
+                            d.style.highlightBlockEnd += n.length;
+                        } else if (n.position <= d.style.highlightBlockEnd) {
+                            d.style.highlightBlockEnd += n.length;
+                        }
+                    } else {
+                        const auto delStart = n.position;
+                        const auto delEnd = n.position + n.length;
+                        if (d.style.highlightBlockStart >= delEnd)
+                            d.style.highlightBlockStart -= n.length;
+                        else if (d.style.highlightBlockStart > delStart)
+                            d.style.highlightBlockStart = delStart;
+                        if (d.style.highlightBlockEnd >= delEnd)
+                            d.style.highlightBlockEnd -= n.length;
+                        else if (d.style.highlightBlockEnd > delStart)
+                            d.style.highlightBlockEnd = delStart;
+                        if (d.style.highlightBlockEnd <= d.style.highlightBlockStart)
+                            d.style.highlightBlockStart = d.style.highlightBlockEnd = -1;
+                    }
+                }
+                d.style.highlightBlockValid = false;
+                return;
+            }
+            if (n.modificationType & SC_MOD_CHANGEFOLD) {
+                d.style.highlightBlockValid = false;
+                return;
+            }
         }
         if (d.LargeFile()) return;
         if (n.nmhdr.code == SCN_AUTOCCHARDELETED) {
@@ -1992,20 +2095,7 @@ void HandleStyleNotification(EditorDocument& d, const SCNotification& n) {
                 }
                 d.Send(SCI_BRACEHIGHLIGHT, static_cast<WPARAM>(match < 0 ? -1 : brace), match);
             }
-            if (d.style.highlightBlock) {
-                d.Send(SCI_SETINDICATORCURRENT, 11);
-                d.Send(SCI_INDICATORCLEARRANGE, 0, d.Send(SCI_GETLENGTH));
-                d.Send(SCI_INDICSETSTYLE, 11, INDIC_STRAIGHTBOX);
-                d.Send(SCI_INDICSETFORE, 11, RGB(80, 120, 200));
-                d.Send(SCI_INDICSETALPHA, 11, 12);
-                auto line = d.Send(SCI_LINEFROMPOSITION, pos);
-                if (!(d.Send(SCI_GETFOLDLEVEL, line) & SC_FOLDLEVELHEADERFLAG)) line = d.Send(SCI_GETFOLDPARENT, line);
-                if (line >= 0) {
-                    auto endLine = d.Send(SCI_GETLASTCHILD, line, -1), start = d.Send(SCI_POSITIONFROMLINE, line),
-                         end = d.Send(SCI_GETLINEENDPOSITION, endLine);
-                    d.Send(SCI_INDICATORFILLRANGE, start, end - start);
-                }
-            }
+            UpdateBlockHighlight(d, pos);
             auto start = d.Send(SCI_GETSELECTIONSTART), end = d.Send(SCI_GETSELECTIONEND);
             if (start == end) {
                 start = d.Send(SCI_WORDSTARTPOSITION, pos, TRUE);
