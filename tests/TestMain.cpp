@@ -43,7 +43,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
     std::unique_ptr<wchar_t*,decltype(&LocalFree)> arguments(CommandLineToArgvW(GetCommandLineW(),&count),LocalFree);
     auto args=arguments.get();
     std::unique_ptr<PrivateClipboard> privateClipboard;
-    if (count == 2 && (wcscmp(args[1], L"--rich-text-test") == 0 || wcscmp(args[1], L"--rich-text-benchmark") == 0)) {
+    if (count == 2 && (wcscmp(args[1], L"--rich-text-test") == 0 || wcscmp(args[1], L"--rich-text-benchmark") == 0 ||
+                       wcscmp(args[1], L"--p0-05-benchmark") == 0)) {
         try { privateClipboard = std::make_unique<PrivateClipboard>(); }
         catch (const std::exception& error) { fprintf(stderr, "%s\n", error.what()); return 1; }
     }
@@ -83,6 +84,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
     bool configurationMode=configurationTest||themeReport||benchmark;
     bool refreshTest = count == 2 && wcscmp(args[1], L"--frame-refresh-test") == 0;
     bool refreshBenchmark = count == 3 && wcscmp(args[1], L"--frame-refresh-benchmark") == 0;
+    bool p005Benchmark = count == 2 && wcscmp(args[1], L"--p0-05-benchmark") == 0;
     bool modelineTest = count == 2 && wcscmp(args[1], L"--modeline-preference-test") == 0;
     bool modelineBenchmark = count == 2 && wcscmp(args[1], L"--modeline-preference-benchmark") == 0;
     bool transformTest = count == 2 && wcscmp(args[1], L"--edit-transform-test") == 0;
@@ -124,6 +126,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
         fileSearchBenchmark ||
         refreshTest ||
         refreshBenchmark ||
+        p005Benchmark ||
         indentTest ||
         indentBenchmark ||
         replacementTest ||
@@ -145,7 +148,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
     if (render) qaArtifactDirectory = std::filesystem::absolute(args[2]);
     ApplicationStartup startup;
     startup.isolated=fileWindowsTest || largeTest || smoke || report || render || pluginTest;
-    startup.pluginsEnabled = !fileWindowsTest && !(themeEnumerationTest || autosaveCaptureTest || sessionCaptureTest || saveWhitespaceTest || richTextTest || richTextBenchmark || modelineTest || modelineBenchmark || tabStripTest || transformTest || transformBenchmark || searchRetirementTest || fileSearchWakeupTest || fileSearchBenchmark || refreshTest || refreshBenchmark || indentTest || indentBenchmark || statusTest || statusBenchmark || ordinaryTest || ordinaryBenchmark || largeTest || report || lexerBaseline || configurationMode);
+    startup.pluginsEnabled = !fileWindowsTest && !(themeEnumerationTest || autosaveCaptureTest || sessionCaptureTest || saveWhitespaceTest || richTextTest || richTextBenchmark || modelineTest || modelineBenchmark || tabStripTest || transformTest || transformBenchmark || searchRetirementTest || fileSearchWakeupTest || fileSearchBenchmark || refreshTest || refreshBenchmark || p005Benchmark || indentTest || indentBenchmark || statusTest || statusBenchmark || ordinaryTest || ordinaryBenchmark || largeTest || report || lexerBaseline || configurationMode);
     if (statusPresentation || statusPresentationBenchmark) startup.pluginsEnabled = false;
     if (smoke || render) {
         startup.onlyPlugin = noPluginsTest ? L"__no_plugins__.dll" : L"__bundled__";
@@ -194,6 +197,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
             else if (richTextTest || richTextBenchmark) { RunRichTextTests(frame, richTextBenchmark); }
             else if (refreshTest) { RunFrameRefreshTests(frame); }
             else if (refreshBenchmark) { RunFrameRefreshBenchmark(frame, wcscmp(args[2], L"baseline") == 0); }
+            else if (p005Benchmark) { RunP005Benchmarks(frame); }
             else if (statusPresentation || statusPresentationBenchmark) { RunStatusPresentationTests(frame, statusPresentationBenchmark); }
             else if (statusTest || statusBenchmark) { RunStatusStatisticsTests(frame, statusBenchmark ? args[2] : nullptr); }
             else if (commentTest || commentBenchmark) { RunCommentTests(frame, commentBenchmark); }

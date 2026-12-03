@@ -37,6 +37,9 @@ struct DocumentStyleState {
     bool dark = false, folding = true, matchBraces = true;
     bool paletteDark = false;
     bool highlightBlock = true;
+    bool highlightBlockStyled = false;
+    bool highlightBlockValid = false;
+    intptr_t highlightBlockStart = -1, highlightBlockEnd = -1;
     bool completion = true, completionIgnoreCase = false, autoIndent = true;
     bool latex = false;
     int colorCalltip = 0;

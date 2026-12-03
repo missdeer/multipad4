@@ -379,6 +379,39 @@ inline void RunEditorFeatureTests(EditorDocument &document) {
     CloseClipboard();
     require(richText.starts_with("{\\rtf1"));
     require(richText.find("\\u233?") != std::string::npos);
+    // Verify CopyAll uses SCI_COPYRANGE without altering selection or clipboard equivalence.
+    {
+        struct CopyTrace {
+            SciFnDirect original = nullptr;
+            HWND window = nullptr;
+            size_t getText = 0, copyText = 0, copyRange = 0;
+        };
+        static thread_local CopyTrace* activeCopyTrace = nullptr;
+        CopyTrace trace{document.directFunction, document.hwnd};
+        auto hook = [](sptr_t ptr, unsigned msg, uptr_t w, sptr_t l) -> sptr_t {
+            auto& t = *activeCopyTrace;
+            if (msg == SCI_GETTEXT) ++t.getText;
+            if (msg == SCI_COPYTEXT) ++t.copyText;
+            if (msg == SCI_COPYRANGE) ++t.copyRange;
+            return t.original ? t.original(ptr, msg, w, l) : SendMessageW(t.window, msg, w, l);
+        };
+        load("");
+        require(!EditorCommandState(&document, IDM_EDIT_COPYALL).enabled);
+        const std::string payload = "alpha\r\n中文\n😀\r\nend";
+        load(payload.c_str());
+        document.Send(SCI_SETSEL, 2, 7);
+        document.directFunction = hook;
+        activeCopyTrace = &trace;
+        struct RestoreCopyDirect {
+            EditorDocument& doc;
+            SciFnDirect orig;
+            ~RestoreCopyDirect() { doc.directFunction = orig; activeCopyTrace = nullptr; }
+        } restoreCopy{document, trace.original};
+        require(ExecuteEditorCommand(document, IDM_EDIT_COPYALL));
+        require(trace.copyRange == 1 && trace.getText == 0 && trace.copyText == 0);
+        require(document.Send(SCI_GETSELECTIONSTART) == 2 && document.Send(SCI_GETSELECTIONEND) == 7);
+        require(clipboardText() == payload);
+    }
     RunEditScopeTests(document);
     document.Send(SCI_SETSAVEPOINT);
     document.encodingDirty = false;
