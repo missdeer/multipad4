@@ -100,7 +100,7 @@ class SearchDialog {
         enum class Stage { Prepare, Commit } stage = Stage::Prepare;
         std::atomic<bool> cancel{false};
         std::filesystem::path path;
-        std::optional<files::FileIdentity> physicalId;
+        std::optional<files::FileIdentity> physicalId, resolvedPhysicalId;
         files::ReplaceVersion version;
         files::ReplaceResult result;
         size_t errors = 0, estimatedBytes = 0;

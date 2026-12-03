@@ -1106,18 +1106,23 @@ void SearchDialog::ReplaceFileStep() {
     };
     auto submitPrepare = [&](const std::shared_ptr<ReplaceWork>& task) {
         const auto pattern = replacePattern;
+        const bool needPhysicalId = !task->physicalId;
+        task->resolvedPhysicalId.reset();
         auto wakeup = fileWakeup;
         task->stage = ReplaceWork::Stage::Prepare;
         task->task = work::Submit(
-            [task = task.get(), pattern] {
+            [task = task.get(), pattern, needPhysicalId] {
                 files::Text input;
                 if (task->input)
                     input.utf8 = std::move(*task->input);
                 else {
                     task->version = files::ReplacementVersion(task->path);
-                    if (!task->physicalId) {
-                        task->physicalId =
-                            files::FileIdentity{task->version.volume, task->version.indexHigh, task->version.indexLow};
+                    if (needPhysicalId) {
+                        if (auto identity = files::QueryIdentity(task->path))
+                            task->resolvedPhysicalId = identity;
+                        else
+                            task->resolvedPhysicalId =
+                                files::FileIdentity{task->version.volume, task->version.indexHigh, task->version.indexLow};
                     }
                     input = files::ReadReplacement(task->path, task->cancel);
                     if (input.utf8.find('\0') != std::string::npos) {
@@ -1183,6 +1188,8 @@ void SearchDialog::ReplaceFileStep() {
                         task->task.Get();
                         madeProgress = iterationProgress = true;
                     }
+                    if (!task->physicalId && task->resolvedPhysicalId)
+                        task->physicalId = std::exchange(task->resolvedPhysicalId, std::nullopt);
                     fileErrors += std::exchange(task->errors, 0);
                     if (task->stage == ReplaceWork::Stage::Commit) {
                         if (task->committed) {
