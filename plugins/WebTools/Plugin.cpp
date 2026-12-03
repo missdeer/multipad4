@@ -24,7 +24,11 @@ bool GetFormatStyles(MultiPadLexerMetadata& styles) {
 
 template <bool Pretty> void Format() {
     MultiPadLexerMetadata styles{};
-    if (GetFormatStyles(styles)) FormatDocumentCode(host._scintillaMainHandle, styles, Pretty);
+    if (!GetFormatStyles(styles)) return;
+    // Use the bound native Scintilla window so FormatDocumentCode reads notepad4's
+    // non-interleaved SCI_GETSTYLEDTEXTFULL layout rather than the N++ proxy.
+    const auto editor = reinterpret_cast<HWND>(SendMessageW(host._nppHandle, MPM_GETEDITORWINDOW, 0, 0));
+    if (editor) FormatDocumentCode(editor, styles, Pretty);
 }
 
 void Replace(LRESULT start, LRESULT end, const std::string& output) {
