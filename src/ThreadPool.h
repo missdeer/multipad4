@@ -59,12 +59,14 @@ template <class T> class Task {
     using Result = std::conditional_t<std::is_void_v<T>, std::monostate, T>;
     struct State {
         std::function<T()> action;
+        std::function<void()> onDone;
         std::optional<Result> result;
         std::exception_ptr error;
         std::atomic<bool> ready{false};
         PTP_WORK work = nullptr;
         Queue queue;
-        State(std::function<T()> value, Queue target) : action(std::move(value)), queue(target) {}
+        State(std::function<T()> value, Queue target, std::function<void()> doneCallback = {})
+            : action(std::move(value)), onDone(std::move(doneCallback)), queue(target) {}
         ~State() {
             if (work) {
                 WaitForThreadpoolWorkCallbacks(work, FALSE);
@@ -91,13 +93,19 @@ template <class T> class Task {
         }
         detail::inCompute = previous;
         value.ready.store(true, std::memory_order_release);
+        if (value.onDone) {
+            try {
+                value.onDone();
+            } catch (...) {
+            }
+        }
     }
 
   public:
     Task() = default;
-    explicit Task(std::function<T()> action, Queue queue = Queue::Background) {
+    explicit Task(std::function<T()> action, Queue queue = Queue::Background, std::function<void()> onDone = {}) {
         auto environment = queue == Queue::Compute ? detail::ComputePool::Environment() : nullptr;
-        state = std::make_unique<State>(std::move(action), queue);
+        state = std::make_unique<State>(std::move(action), queue, std::move(onDone));
         if (queue == Queue::Compute && detail::inCompute) {
             Run(nullptr, state.get(), nullptr);
             return;
@@ -127,8 +135,9 @@ template <class T> class Task {
     }
 };
 
-template <class F> auto Submit(F&& action, Queue queue = Queue::Background) {
-    return Task<std::invoke_result_t<F>>(std::forward<F>(action), queue);
+template <class F>
+auto Submit(F&& action, Queue queue = Queue::Background, std::function<void()> onDone = {}) {
+    return Task<std::invoke_result_t<F>>(std::forward<F>(action), queue, std::move(onDone));
 }
 
 // A synchronous fork/join of independent leaf jobs. All captures remain alive

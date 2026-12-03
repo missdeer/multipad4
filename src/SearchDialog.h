@@ -81,20 +81,36 @@ class SearchDialog {
     bool recursive = true, hidden = false;
     std::unique_ptr<files::FileSearch> fileTask;
     std::shared_ptr<files::SearchWalker> replaceWalker;
-    struct ReplaceWork {
-        enum class Stage { Walk, Prepare, Commit } stage = Stage::Walk;
+    struct ReplaceCandidate {
+        std::filesystem::path path;
+        std::optional<files::FileIdentity> physicalId;
+        unsigned long long fileSize = 0;
+    };
+    struct ReplaceWalk {
         std::atomic<bool> cancel{false};
-        std::optional<std::filesystem::path> path;
+        std::vector<ReplaceCandidate> paths;
+        size_t errors = 0;
+        bool eof = false;
+        work::Task<void> task; // Declared last so destruction drains before payload fields are freed.
+    };
+    std::shared_ptr<ReplaceWalk> replaceWalk;
+    std::deque<ReplaceCandidate> replacePendingPaths, replaceBlockedAliases;
+    bool replaceWalkDone = false, replaceRetirementNeedsFinish = false;
+    struct ReplaceWork {
+        enum class Stage { Prepare, Commit } stage = Stage::Prepare;
+        std::atomic<bool> cancel{false};
+        std::filesystem::path path;
+        std::optional<files::FileIdentity> physicalId;
         files::ReplaceVersion version;
         files::ReplaceResult result;
-        size_t errors = 0;
+        size_t errors = 0, estimatedBytes = 0;
         bool committed = false;
         unsigned long long identity = 0, revision = 0;
         std::shared_ptr<std::string> input;
         size_t offset = 0, length = 0;
         work::Task<void> task; // Declared last so destruction drains before payload fields are freed.
     };
-    std::shared_ptr<ReplaceWork> replaceWork;
+    std::vector<std::shared_ptr<ReplaceWork>> replaceTasks;
     files::ReplacePattern replacePattern;
     struct DeferredOpen {
         std::filesystem::path path;
