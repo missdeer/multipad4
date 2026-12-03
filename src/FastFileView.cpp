@@ -491,6 +491,8 @@ void FastFileView::Seek(unsigned long long offset, bool bottom) {
             if (!large::ResetHeadlessDocument(docBuffers[nextIndex], decoded, readOnly))
                 throw std::runtime_error("The complete document could not be loaded; the current document was retained.");
         } catch (...) {
+            if (auto* stale = std::exchange(docBuffers[nextIndex], nullptr))
+                stale->Release();
             restoreState();
             throw;
         }
@@ -501,6 +503,8 @@ void FastFileView::Seek(unsigned long long offset, bool bottom) {
             configureOnce();
         } catch (...) {
             rollbackMounted();
+            if (auto* stale = std::exchange(docBuffers[nextIndex], nullptr))
+                stale->Release();
             throw;
         }
         document.Send(SCI_SETTABWIDTH, tabWidth);
