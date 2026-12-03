@@ -5,8 +5,9 @@
 #include "SciLexer.h"
 #include <cstdint>
 #include <cstring>
+#include <limits>
+#include <memory>
 #include <string>
-#include <vector>
 #include <string_view>
 namespace {
 constexpr uint32_t DefaultWordCharSet[8] = {0x00000000U, 0x03ff0000U, 0x87fffffeU, 0x07fffffeU,
@@ -368,29 +369,31 @@ void CodePretty(std::string& output, const MultiPadLexerMetadata* pLex, const ch
 } // namespace
 
 void FormatDocumentCode(HWND editor, const MultiPadLexerMetadata& styles, bool pretty) {
+    if (!editor) return;
     const auto* lexer = &styles;
-    const auto send = [editor](UINT message, WPARAM w = 0, LPARAM l = 0) {
-        return SendMessageW(editor, message, w, l);
+    const auto direct = reinterpret_cast<SciFnDirect>(SendMessageW(editor, SCI_GETDIRECTFUNCTION, 0, 0));
+    const auto pointer = direct ? SendMessageW(editor, SCI_GETDIRECTPOINTER, 0, 0) : 0;
+    const auto send = [editor, direct, pointer](UINT message, WPARAM w = 0, LPARAM l = 0) -> LRESULT {
+        return (direct && pointer) ? direct(pointer, message, w, l) : SendMessageW(editor, message, w, l);
     };
     auto start = send(SCI_GETSELECTIONSTART), end = send(SCI_GETSELECTIONEND);
     if (start == end) {
         start = 0;
         end = send(SCI_GETLENGTH);
     }
-    if (start == end) return;
+    if (start >= end) return;
     send(SCI_COLOURISE, 0, end);
     const auto length = static_cast<size_t>(end - start);
-    std::vector<char> styled(length * 2 + 2, '\0');
-    char* text = styled.data() + length + 1;
-    Sci_TextRangeFull range{{start, end}, text};
-    send(SCI_GETTEXTRANGEFULL, 0, reinterpret_cast<LPARAM>(&range));
-    const auto direct = reinterpret_cast<SciFnDirect>(send(SCI_GETDIRECTFUNCTION));
-    const auto pointer = send(SCI_GETDIRECTPOINTER);
-    for (size_t i = 0; i < length; ++i)
-        styled[i] = static_cast<char>(direct(pointer, SCI_GETSTYLEINDEXAT, start + i, 0));
+    if (length > ((std::numeric_limits<size_t>::max)() - 2) / 2) return;
+    // Native notepad4 Scintilla packs N style bytes + NUL followed by N text bytes + NUL.
+    auto styled = std::make_unique_for_overwrite<char[]>(length * 2 + 2);
+    Sci_TextRangeFull range{{start, end}, styled.get()};
+    if (send(SCI_GETSTYLEDTEXTFULL, 0, reinterpret_cast<LPARAM>(&range)) != static_cast<LRESULT>(length)) return;
+    const char* text = styled.get() + length + 1;
     std::string output;
+    output.reserve(length);
     if (pretty)
-        CodePretty(output, lexer, styled.data(), length, static_cast<unsigned>(send(SCI_GETEOLMODE)),
+        CodePretty(output, lexer, styled.get(), length, static_cast<unsigned>(send(SCI_GETEOLMODE)),
                    send(SCI_GETUSETABS) != 0, static_cast<unsigned>(send(SCI_GETTABWIDTH)));
     else {
         int previous = 0, previousStyle = static_cast<uint8_t>(styled[0]);

@@ -31,6 +31,9 @@
 #ifdef MULTIPAD4_TEST_LSP_CLIENT
 #include "LSPPluginTests.h"
 #endif
+#ifdef MULTIPAD4_TEST_WEB_TOOLS
+#include "WebToolsBenchmark.h"
+#endif
 #include <shellapi.h>
 #include <cstdio>
 #include <fstream>
@@ -90,8 +93,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
     bool richTextBenchmark = count == 2 && wcscmp(args[1], L"--rich-text-benchmark") == 0;
     bool replacementTest = count == 2 && wcscmp(args[1], L"--file-replacement-test") == 0;
     bool lspTest = count == 3 && wcscmp(args[1], L"--lsp-test") == 0;
+    bool webToolsTest = false, webToolsBenchmark = false;
+#ifdef MULTIPAD4_TEST_WEB_TOOLS
+    webToolsTest = count == 2 && wcscmp(args[1], L"--web-tools-test") == 0;
+    webToolsBenchmark = count == 2 && wcscmp(args[1], L"--web-tools-benchmark") == 0;
+#endif
     bool smoke =
         lspTest ||
+        webToolsTest ||
+        webToolsBenchmark ||
         dpiFontTest ||
         pluginIndexTest ||
         settingsProfileTest ||
@@ -137,6 +147,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
         startup.bundledModules = bundledTestModules;
     }
     if (lspTest) startup.onlyPlugin = L"LSPClient.dll";
+    if (webToolsTest || webToolsBenchmark) startup.onlyPlugin = L"WebTools.dll";
     if (commentTest || commentBenchmark) startup.pluginsEnabled = false;
     if(startup.isolated)startup.run=[&](MainFrame& frame){
         int result=0;
@@ -151,6 +162,18 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
             #ifdef MULTIPAD4_TEST_LSP_CLIENT
             if (lspTest) { RunLSPPluginTests(frame, args[2]); }
             else
+#endif
+#ifdef MULTIPAD4_TEST_WEB_TOOLS
+            if (webToolsTest) {
+                auto* doc = frame.NewDocument();
+                if (!doc) throw std::runtime_error("Cannot create WebTools test document.");
+                RunWebToolsPluginTests(frame, *doc);
+                doc->Send(SCI_SETSAVEPOINT);
+                doc->encodingDirty = false;
+                frame.Close(frame.tabs.GetActivePage(), false);
+            } else if (webToolsBenchmark) {
+                RunWebToolsBenchmarks(frame);
+            } else
 #endif
             if (tabStripTest) { RunTabStripTests(frame, count == 3 ? args[2] : nullptr); }
             else if (searchRetirementTest) { RunSearchRetirementTests(frame); }
