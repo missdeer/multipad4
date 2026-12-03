@@ -72,10 +72,16 @@ int main() {
                 }
             }
         }
-        for (size_t offset = 0; offset < 130; ++offset) {
-            for (const std::string sequence : {std::string("\xc2\xa2"), std::string("\xe4\xb8\xad"), std::string("\xf0\x9f\x98\x80"), std::string("\xed\xa0\x80"), std::string("\xf4\x90\x80\x80"), std::string("\xc0\x80")}) {
+        for (const std::string_view sequence : {"\xc2\xa2", "\xdf\xbf", "\xe0\xa0\x80",
+                 "\xe4\xb8\xad", "\xed\x9f\xbf", "\xee\x80\x80",
+                 "\xf0\x90\x80\x80", "\xf0\x9f\x98\x80", "\xf4\x8f\xbf\xbf",
+                 "\xc1\xbf", "\xe0\x9f\xbf", "\xed\xa0\x80",
+                 "\xed\xbf\xbf", "\xf0\x8f\xbf\xbf", "\xf4\x90\x80\x80",
+                 "\xc0\x80"}) {
+            for (size_t offset : {size_t(0), size_t(1), size_t(14), size_t(15), size_t(16), size_t(17), size_t(31), size_t(32), size_t(63), size_t(64), size_t(127), size_t(129)}) {
                 for (size_t count = 1; count <= sequence.size(); ++count) {
-                    auto text = std::string(offset, 'x') + sequence.substr(0, count);
+                    auto text = std::string(offset, 'x');
+                    text.append(sequence.substr(0, count));
                     Check(text); text += std::string(130, 'x'); Check(text);
                 }
             }
@@ -91,31 +97,65 @@ int main() {
         Require(simd::DetectUtf16(std::string("\0a\0b\0c", 6)) == 2, "UTF16 BE detection failed");
         Require(simd::NarrowAsciiTag(L"input") == "input", "SIMD tag conversion failed");
         for (size_t size = 0; size < 65; ++size) Require(simd::NarrowAsciiTag(std::wstring(size, L'z')) == std::string(size, 'z'), "Tag vector boundary failed");
-        for (unsigned i = 0; i < 1000; ++i) {
-            COLORREF a = random() & 0xffffff, b = random() & 0xffffff;
+        auto checkContrast = [](COLORREF a, COLORREF b) {
             int r1 = GetRValue(a), g1 = GetGValue(a), b1 = GetBValue(a);
             int r2 = GetRValue(b), g2 = GetGValue(b), b2 = GetBValue(b);
-            bool expected = abs(3*r1+5*g1+b1-3*r2-6*g2-b2) >= 400 || abs(r1-r2)+abs(g1-g2)+abs(b1-b2) >= 400;
-            Require(simd::VerifyContrast(a,b) == expected, "Color contrast differs");
+            bool expected = abs(3 * r1 + 5 * g1 + b1 - 3 * r2 - 6 * g2 - b2) >= 400 ||
+                            abs(r1 - r2) + abs(g1 - g2) + abs(b1 - b2) >= 400;
+            Require(simd::VerifyContrast(a, b) == expected, "Color contrast differs");
+        };
+        checkContrast(RGB(0, 0, 0), RGB(0, 0, 0));
+        checkContrast(RGB(255, 255, 255), RGB(0, 0, 0));
+        checkContrast(RGB(133, 0, 0), RGB(0, 0, 0)); // 3*133 = 399
+        checkContrast(RGB(134, 0, 0), RGB(0, 0, 0)); // 3*134 = 402
+        checkContrast(RGB(0, 80, 0), RGB(0, 0, 0));  // 5*80 = 400
+        checkContrast(RGB(200, 200, 0), RGB(0, 0, 0)); // |r|+|g|=400
+        checkContrast(RGB(200, 199, 0), RGB(0, 0, 0));
+        for (unsigned i = 0; i < 1000; ++i) {
+            checkContrast(random() & 0xffffff, random() & 0xffffff);
         }
-        for (int width = 1; width <= 17; ++width) {
-            BITMAPINFO info{}; info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            info.bmiHeader.biWidth = width; info.bmiHeader.biHeight = 1;
-            info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32;
-            void* pixels = nullptr;
-            auto bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
-            Require(bitmap != nullptr, "Create test DIB failed");
-            struct Bitmap { HBITMAP p; ~Bitmap() { DeleteObject(p); } } owner{bitmap};
-            for (BYTE alpha : {BYTE(0), BYTE(1), BYTE(96), BYTE(254), BYTE(255)}) {
-                auto* data = static_cast<RGBQUAD*>(pixels);
-                for (int i=0; i<width; ++i) data[i] = {37, 139, 241, 77};
-                Require(simd::BitmapAlphaBlend(bitmap, RGB(11,22,33), alpha), "Blend rejected DIB");
-                for (int i=0; i<width; ++i) {
-                    Require(data[i].rgbBlue == (37*alpha+33*(255-alpha))/255 && data[i].rgbGreen == (139*alpha+22*(255-alpha))/255 && data[i].rgbRed == (241*alpha+11*(255-alpha))/255 && data[i].rgbReserved == 77, "Bitmap blend/tail differs");
+        for (int height : {1, 2, 3}) {
+            for (int width = 1; width <= 17; ++width) {
+                BITMAPINFO info{}; info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+                info.bmiHeader.biWidth = width; info.bmiHeader.biHeight = height;
+                info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32;
+                void* pixels = nullptr;
+                auto bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+                Require(bitmap != nullptr, "Create test DIB failed");
+                struct Bitmap { HBITMAP p; ~Bitmap() { DeleteObject(p); } } owner{bitmap};
+                const size_t total = static_cast<size_t>(width) * height;
+                for (int a = 0; a <= 255; a += (width <= 5 && height == 1 ? 1 : 51)) {
+                    const BYTE alpha = static_cast<BYTE>(a);
+                    auto* data = static_cast<RGBQUAD*>(pixels);
+                    for (size_t i = 0; i < total; ++i) {
+                        data[i] = {static_cast<BYTE>((37 + i * 13) & 0xff), static_cast<BYTE>((139 + i * 7) & 0xff),
+                                   static_cast<BYTE>((241 + i * 5) & 0xff), 77};
+                    }
+                    Require(simd::BitmapAlphaBlend(bitmap, RGB(11, 22, 33), alpha), "Blend rejected DIB");
+                    for (size_t i = 0; i < total; ++i) {
+                        const BYTE b = static_cast<BYTE>((37 + i * 13) & 0xff);
+                        const BYTE g = static_cast<BYTE>((139 + i * 7) & 0xff);
+                        const BYTE r = static_cast<BYTE>((241 + i * 5) & 0xff);
+                        Require(data[i].rgbBlue == (b * alpha + 33 * (255 - alpha)) / 255 &&
+                                data[i].rgbGreen == (g * alpha + 22 * (255 - alpha)) / 255 &&
+                                data[i].rgbRed == (r * alpha + 11 * (255 - alpha)) / 255 &&
+                                data[i].rgbReserved == 77, "Bitmap blend/tail differs");
+                    }
+                    for (size_t i = 0; i < total; ++i) {
+                        data[i] = {static_cast<BYTE>((37 + i * 13) & 0xff), static_cast<BYTE>((139 + i * 7) & 0xff),
+                                   static_cast<BYTE>((241 + i * 5) & 0xff), alpha};
+                    }
+                    Require(simd::BitmapMergeAlpha(bitmap, RGB(11, 22, 33)), "Merge rejected DIB");
+                    for (size_t i = 0; i < total; ++i) {
+                        const BYTE b = static_cast<BYTE>((37 + i * 13) & 0xff);
+                        const BYTE g = static_cast<BYTE>((139 + i * 7) & 0xff);
+                        const BYTE r = static_cast<BYTE>((241 + i * 5) & 0xff);
+                        Require(data[i].rgbBlue == (b * alpha + 33 * (255 - alpha)) / 255 &&
+                                data[i].rgbGreen == (g * alpha + 22 * (255 - alpha)) / 255 &&
+                                data[i].rgbRed == (r * alpha + 11 * (255 - alpha)) / 255 &&
+                                data[i].rgbReserved == 255, "Bitmap merge/tail differs");
+                    }
                 }
-                for (int i=0; i<width; ++i) data[i] = {37, 139, 241, alpha};
-                Require(simd::BitmapMergeAlpha(bitmap, RGB(11,22,33)), "Merge rejected DIB");
-                for (int i=0; i<width; ++i) Require(data[i].rgbBlue == (37*alpha+33*(255-alpha))/255 && data[i].rgbRed == (241*alpha+11*(255-alpha))/255 && data[i].rgbReserved == 255, "Bitmap merge/tail differs");
             }
         }
         std::cout << "SIMD guard-page, encoding, newline, indentation, graphics checks passed\n";

@@ -29,7 +29,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cstdlib>
-#include "VectorISA.h"
+#include "SimdISA.h"
 namespace simd {
 namespace {
 constexpr int SC_EOL_CRLF = 0, SC_EOL_CR = 1, SC_EOL_LF = 2;
@@ -724,6 +724,9 @@ bool IsUTF8(const char* data, DWORD length) noexcept {
 #if defined(__clang__)
 #include <tmmintrin.h>
 #endif
+#if MULTIPAD4_USE_SSE4_1 && (defined(__clang__) || defined(__GNUC__))
+#include <smmintrin.h>
+#endif
 
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((__target__("ssse3"), __always_inline__)) static inline
@@ -793,7 +796,7 @@ static __forceinline
     __m128i e_3 = _mm_shuffle_epi8(error_3, _mm_and_si128(_mm_srli_epi16(bytes, 4), nibbles));
 
     // Check if any bits are set in all three error masks
-#if defined(__SSE4_1__)
+#if MULTIPAD4_USE_SSE4_1
     if (!_mm_testz_si128(_mm_and_si128(e_1, e_2), e_3)) {
         return false;
     }
@@ -866,11 +869,13 @@ static inline bool z_validate_utf8_sse4(const char* data, DWORD length) noexcept
     return last_cont == 0;
 }
 
+#if !MULTIPAD4_USE_SSSE3
 static inline int did_cpu_supports_ssse3() noexcept {
     int info[4]{};
     __cpuid(info, 0x00000001);
     return info[2] & 0x0000200;
 }
+#endif
 // end NP2_USE_SSE2
 #endif
 
@@ -880,10 +885,16 @@ static inline int did_cpu_supports_ssse3() noexcept {
 #if !NP2_USE_AVX2
 bool IsUTF8(const char* data, DWORD length) noexcept {
 #if NP2_USE_SSE2
-    if (true) {
+#if MULTIPAD4_USE_SSSE3
+    return z_validate_utf8_sse4(data, length);
+#else
+    if (did_cpu_supports_ssse3()) {
         return z_validate_utf8_sse4(data, length);
     }
+#endif
 #endif // NP2_USE_SSE2
+
+#if !(NP2_USE_SSE2 && MULTIPAD4_USE_SSSE3)
 
     enum {
         UTF8_ACCEPT = 0,
@@ -1380,6 +1391,7 @@ bool IsUTF8(const char* data, DWORD length) noexcept {
     }
 
     return state == UTF8_ACCEPT;
+#endif // !(NP2_USE_SSE2 && MULTIPAD4_USE_SSSE3)
 }
 #endif // !NP2_USE_AVX2
 
