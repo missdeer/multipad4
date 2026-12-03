@@ -442,32 +442,63 @@ namespace {
 struct ReadCancelled final : std::exception {
     const char* what() const noexcept override { return "File read cancelled."; }
 };
+Text ValidateOrDecode(std::string_view bytes, Encoding encoding, const ReadOptions& options, bool keepDecoded) {
+    const auto page = CodePage(encoding);
+    if (page == CP_UTF7 || page == 50220 || page == 50221 || page == 50222) {
+        if (options.cancel && options.cancel->load()) throw ReadCancelled{};
+        auto decoded = Decode(bytes, encoding); // Stateful decoders require the complete encoded stream.
+        if (options.cancel && options.cancel->load()) throw ReadCancelled{};
+        return keepDecoded ? std::move(decoded) : Text{{}, encoding};
+    }
+    Text result{{}, encoding};
+    const bool utf8 = encoding == Encoding::Utf8 || encoding == Encoding::Utf8Bom;
+    const bool utf16 = encoding == Encoding::Utf16LE || encoding == Encoding::Utf16BE ||
+                       encoding == Encoding::Utf16LEPlain || encoding == Encoding::Utf16BEPlain;
+    for (size_t offset = 0; offset < bytes.size();) {
+        if (options.cancel && options.cancel->load()) throw ReadCancelled{};
+        auto chunk = bytes.substr(offset, ConversionChunk + SampleLookahead);
+        auto count = ChunkEnd(chunk, encoding, offset + chunk.size() == bytes.size());
+        if (!count) throw InvalidByteSequence("Invalid byte sequence for selected encoding.");
+        auto text = chunk.substr(0, count);
+        if (utf8) {
+            if (!offset && text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
+            Validate(text);
+        } else {
+            auto decoded = Decode(text, encoding, offset == 0);
+            if (keepDecoded) {
+                if (!offset && count < bytes.size()) result.utf8.reserve(utf16 ? bytes.size() / 2 : bytes.size());
+                result.utf8 += decoded.utf8;
+            }
+        }
+        offset += count;
+    }
+    return result;
+}
 } // namespace
 Encoding DetectEncoding(std::string_view bytes, const ReadOptions& options) {
     return DetectUsing(bytes, options,
-                       [&](Encoding encoding) {
-                           const auto page = CodePage(encoding);
-                           if (page == CP_UTF7 || page == 50220 || page == 50221 || page == 50222) {
-                               if (options.cancel && options.cancel->load()) throw ReadCancelled{};
-                               Decode(bytes, encoding); // Stateful decoders require the complete encoded stream.
-                               return Text{{}, encoding};
-                           }
-                           for (size_t offset = 0; offset < bytes.size();) {
-                               if (options.cancel && options.cancel->load()) throw ReadCancelled{};
-                               auto chunk = bytes.substr(offset, ConversionChunk + SampleLookahead);
-                               auto count = ChunkEnd(chunk, encoding, offset + chunk.size() == bytes.size());
-                               if (!count) throw InvalidByteSequence("Invalid byte sequence for selected encoding.");
-                               auto text = chunk.substr(0, count);
-                               if (encoding == Encoding::Utf8 || encoding == Encoding::Utf8Bom) {
-                                   if (!offset && text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
-                                   Validate(text);
-                               } else
-                                   Decode(text, encoding, offset == 0);
-                               offset += count;
-                           }
-                           return Text{{}, encoding};
-                       })
+                       [&](Encoding encoding) { return ValidateOrDecode(bytes, encoding, options, false); })
         .encoding;
+}
+Text DecodeMapped(std::string_view bytes, const ReadOptions& options) {
+    try {
+        auto result = DetectUsing(
+            bytes, options, [&](Encoding encoding) { return ValidateOrDecode(bytes, encoding, options, true); });
+        if (result.encoding == Encoding::Utf8 || result.encoding == Encoding::Utf8Bom) {
+            auto text = bytes;
+            if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
+            result.utf8.reserve(text.size());
+            constexpr size_t CopyChunk = 4 * 1024 * 1024;
+            for (size_t offset = 0; offset < text.size(); offset += CopyChunk) {
+                if (options.cancel && options.cancel->load()) throw ReadCancelled{};
+                result.utf8.append(text.substr(offset, CopyChunk));
+            }
+        }
+        if (options.cancel && options.cancel->load()) throw ReadCancelled{};
+        return result;
+    } catch (const ReadCancelled&) {
+        Fail("File read cancelled.");
+    }
 }
 Text Read(const std::filesystem::path& path, const ReadOptions& options) {
     return DetectSample(ReadBytes(path), true, options);

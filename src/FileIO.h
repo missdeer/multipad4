@@ -63,6 +63,7 @@ class MappedFile {
 inline constexpr size_t SampleLookahead = 8;
 // Incomplete samples include SampleLookahead bytes beyond the probe boundary.
 Encoding DetectEncoding(std::string_view bytes, const ReadOptions& options);
+Text DecodeMapped(std::string_view bytes, const ReadOptions& options);
 Text DetectSample(const std::string& bytes, bool complete, const ReadOptions& options);
 using ChunkConsumer = std::function<void(std::string_view)>;
 // Wall-clock milliseconds. Mapping first-touch faults are charged to the
