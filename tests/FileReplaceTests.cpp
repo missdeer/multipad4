@@ -190,7 +190,10 @@ int main(int argc, char** argv) {
             std::string(2*1024*1024, 'a') + "\ncoding: windows-1252\n\x80",
             files::Encode({"中文 alpha", files::Encoding::Utf16LE}),
             files::Encode({"中文 alpha", files::Encoding::Utf16BEPlain}),
-            files::Encode({"alpha", files::Encoding::Utf16LE}) + "a"
+            files::Encode({"alpha", files::Encoding::Utf16LE}) + "a",
+            std::string(16 * 1024 * 1024 - 2, 'a') + "\xf0\x9f\x98\x80" + "tail",
+            "\xef\xbb\xbf" + std::string(16 * 1024 * 1024 - 5, 'a') + "\xf0\x9f\x98\x80" + "tail",
+            files::Encode({std::string(8 * 1024 * 1024 - 2, 'a') + "\xf0\x9f\x98\x80" + "tail", files::Encoding::Utf16LE})
         }) {
             files::WriteAtomicChunks(detectionPath, [&](const files::ChunkConsumer& consume) { consume(bytes); });
             files::Text expected, actual; bool expectedError = false, actualError = false;
@@ -200,11 +203,29 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "Read parity failed sample bytes=%zu first=%.24s expectedEncoding=%u actualEncoding=%u expectedError=%d actualError=%d\n", bytes.size(), bytes.c_str(), unsigned(expected.encoding), unsigned(actual.encoding), expectedError, actualError); return 3;
             }
         }
+        if (IsValidCodePage(932)) {
+            const auto shiftJis = files::FromCodePage(932);
+            const std::string prefix = "# coding: shift_jis\n";
+            const std::string text = prefix + std::string(16 * 1024 * 1024 - prefix.size() - 1, 'a') + "日本語";
+            files::WriteAtomic(detectionPath, {text, shiftJis});
+            auto expected = files::Read(detectionPath);
+            auto actual = files::ReadReplacement(detectionPath, cancel);
+            Require(expected.encoding == shiftJis && actual.encoding == expected.encoding && actual.utf8 == text);
+        }
         {
             std::atomic<bool> stopped{true}; files::ReadOptions options; options.cancel = &stopped;
             bool cancelled = false;
             try { files::DetectEncoding(std::string(1024, 'a'), options); }
             catch (const std::exception& error) { cancelled = std::string_view(error.what()) == "File read cancelled."; }
+            Require(cancelled);
+            cancelled = false;
+            files::WriteAtomic(detectionPath, {"cancel-check"});
+            try { files::ReadReplacement(detectionPath, stopped); }
+            catch (const std::runtime_error& error) { cancelled = std::string_view(error.what()) == "File read cancelled."; }
+            Require(cancelled);
+            cancelled = false;
+            try { files::DecodeMapped(std::string(1024, 'a'), options); }
+            catch (const std::runtime_error& error) { cancelled = std::string_view(error.what()) == "File read cancelled."; }
             Require(cancelled);
         }
         auto path = dir / L"test.txt"; files::WriteAtomic(path, {"before"}); auto version = files::ReplacementVersion(path);

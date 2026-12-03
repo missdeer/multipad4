@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstring>
 #include <forward_list>
+#include <limits>
 #include <algorithm>
 #include "Scintilla.h"
 #include "ScintillaTypes.h"
@@ -39,6 +40,8 @@ Text ReadReplacement(const std::filesystem::path& path, const std::atomic<bool>&
     LARGE_INTEGER size{};
     if (input.file == INVALID_HANDLE_VALUE || !GetFileSizeEx(input.file, &size) || size.QuadPart < 0)
         throw std::runtime_error("Cannot read replacement file.");
+    if (static_cast<unsigned long long>(size.QuadPart) > (std::numeric_limits<size_t>::max)())
+        throw std::runtime_error("File exceeds available address space.");
     if (size.QuadPart) {
         input.mapping = CreateFileMappingW(input.file, nullptr, PAGE_READONLY, 0, 0, nullptr);
         if (input.mapping) input.view = static_cast<const char*>(MapViewOfFile(input.mapping, FILE_MAP_READ, 0, 0, 0));
@@ -46,19 +49,7 @@ Text ReadReplacement(const std::filesystem::path& path, const std::atomic<bool>&
     }
     ReadOptions options;
     options.cancel = &cancel;
-    const auto encoding =
-        DetectEncoding(std::string_view(input.view ? input.view : "", static_cast<size_t>(size.QuadPart)), options);
-    if (cancel.load()) throw std::runtime_error("File read cancelled.");
-    const auto page = CodePage(encoding);
-    if (page == CP_UTF7 || page == 50220 || page == 50221 || page == 50222) {
-        auto decoded =
-            Decode(std::string_view(input.view ? input.view : "", static_cast<size_t>(size.QuadPart)), encoding);
-        if (cancel.load()) throw std::runtime_error("File read cancelled.");
-        return decoded;
-    }
-    Text result;
-    result.encoding = ReadChunks(path, [&](std::string_view chunk) { result.utf8.append(chunk); }, options, encoding);
-    return result;
+    return DecodeMapped(std::string_view(input.view ? input.view : "", static_cast<size_t>(size.QuadPart)), options);
 }
 ReplaceResult ReplaceContents(Text text, const ReplacePattern& pattern, const std::atomic<bool>& cancel) {
     using namespace Scintilla;
