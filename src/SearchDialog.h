@@ -69,7 +69,7 @@ class SearchDialog {
     EditorDocument* FindOpenFile(const std::filesystem::path& path, bool live = false);
     unsigned long long pendingIdentity = 0;
     void WatchMappedTask();
-    bool fileRunning = false, replaceFiles = false;
+    bool fileRunning = false, replaceFiles = false, fileYielding = false;
     bool expanded = true, active = true, transparentAlways = false;
     int opacity = 180;
     bool Chinese() const;

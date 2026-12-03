@@ -245,7 +245,11 @@ inline void RunFileSearchWakeupTests(MainFrame& frame) {
     for (int i = 0; i < 16; ++i)
         files::WriteAtomic(mixedDir / (std::to_wstring(i) + L".txt"), {"needle one\n"});
 
-    std::string largeText(16 * 1024 * 1024, 'b');
+    std::string line(127, 'b');
+    line += '\n';
+    std::string largeText;
+    largeText.reserve(16 * 1024 * 1024);
+    while (largeText.size() + line.size() <= 16 * 1024 * 1024) largeText += line;
     for (int m = 0; m < 8; ++m)
         largeText.replace(static_cast<size_t>(m) * 1500000 + 64, 6, "needle");
     auto* openDoc = frame.NewDocument();
@@ -260,12 +264,18 @@ inline void RunFileSearchWakeupTests(MainFrame& frame) {
     SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
     results.Clear();
     dialog.Execute(IDC_SEARCH_FILES);
-    // Post input & repaint while search is running; input must be processed promptly.
+    // Post input & invalidate paint while search is running; paint/input must not be starved by posted notifications.
     InvalidateRect(openDoc->hwnd, nullptr, FALSE);
     PostMessageW(openDoc->hwnd, WM_KEYDOWN, VK_RIGHT, 0);
     const auto inputDeadline = Clock::now() + std::chrono::seconds(2);
-    while (openDoc->Send(SCI_GETCURRENTPOS) == 0) {
-        check(Clock::now() < inputDeadline);
+    while (openDoc->Send(SCI_GETCURRENTPOS) == 0 || GetUpdateRect(openDoc->hwnd, nullptr, FALSE)) {
+        if (Clock::now() >= inputDeadline) {
+            throw std::runtime_error("Input/paint stalled: pos=" + std::to_string(openDoc->Send(SCI_GETCURRENTPOS)) +
+                                     " updateRect=" + std::to_string(GetUpdateRect(openDoc->hwnd, nullptr, FALSE)) +
+                                     " visible=" + std::to_string(IsWindowVisible(openDoc->hwnd)) +
+                                     " running=" + std::to_string(dialog.fileRunning) +
+                                     " yielding=" + std::to_string(dialog.fileYielding));
+        }
         pump();
     }
     until([&] { return !dialog.fileRunning; });

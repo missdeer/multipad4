@@ -668,11 +668,11 @@ void SearchDialog::UpdateFilePollTimer() {
     if (!hwnd || !IsWindow(hwnd)) return;
     if (fileRunning && !replaceFiles) {
         const bool needsFallbackTimer =
-            (fileTask && !fileTask->WorkerPermit()) ||
+            fileYielding || (fileTask && !fileTask->WorkerPermit()) ||
             (openSearch &&
              (openSearch->mapped || (!openSearch->search.Valid() && openSearch->offset >= openSearch->length)));
         if (needsFallbackTimer)
-            SetTimer(hwnd, 1, 20, nullptr);
+            SetTimer(hwnd, 1, fileYielding ? USER_TIMER_MINIMUM : 20, nullptr);
         else
             KillTimer(hwnd, 1);
     }
@@ -684,6 +684,7 @@ void SearchDialog::FinishFiles(bool cancelled, bool publish) {
         fileWakeup.reset();
     }
     fileRunning = false;
+    fileYielding = false;
     if (openSearch) {
         if (openSearch->mapped) {
             auto found = owner->tabs.documentsById.find(openSearch->identity);
@@ -759,6 +760,7 @@ void SearchDialog::FileStep() {
         ReplaceFileStep();
         return;
     }
+    fileYielding = false;
     if (fileWakeup) fileWakeup->ResetCoalescing();
 
     constexpr auto StepBudget = std::chrono::milliseconds(4);
@@ -921,7 +923,12 @@ void SearchDialog::FileStep() {
          (openSearch->offset < openSearch->length ||
           (fileTask && fileTask->WorkerPermit() && fileTask->WorkerPermit()->HasCapacity()))) ||
         (!openSearch && fileTask->HasQueuedResults());
-    if (hasMoreReadyWork && fileWakeup) fileWakeup->Notify();
+    if (hasMoreReadyWork) {
+        if (HIWORD(GetQueueStatus(QS_INPUT | QS_PAINT)))
+            fileYielding = true;
+        else if (fileWakeup)
+            fileWakeup->Notify();
+    }
     UpdateFilePollTimer();
 }
 bool SearchDialog::CommittingReplacement() const {
@@ -1251,8 +1258,15 @@ INT_PTR CALLBACK SearchDialog::Procedure(HWND window, UINT message, WPARAM w, LP
             return TRUE;
         }
         if (message == FileSearchNotifyMessage) {
-            if (dialog->fileRunning && !dialog->replaceFiles && w == static_cast<WPARAM>(dialog->fileGeneration))
-                dialog->FileStep();
+            if (dialog->fileRunning && !dialog->replaceFiles && w == static_cast<WPARAM>(dialog->fileGeneration)) {
+                // Defer posted wakeup through a timer when input or paint is pending so Win32 drains them first.
+                if (HIWORD(GetQueueStatus(QS_INPUT | QS_PAINT))) {
+                    dialog->fileYielding = true;
+                    dialog->UpdateFilePollTimer();
+                } else {
+                    dialog->FileStep();
+                }
+            }
             return TRUE;
         }
         if (message == WM_TIMER && w == 3) {
