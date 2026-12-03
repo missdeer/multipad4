@@ -1,12 +1,18 @@
 #include "Transport.h"
+#include <vector>
 
 namespace lsp {
+namespace {
+constexpr size_t MaxIncomingMessages = 1024;
+constexpr size_t ReadBufferSize = 65536;
+} // namespace
+
 void Transport::Fail(const char* message) {
     {
         std::lock_guard lock(mutex);
         if (failure.empty()) failure = message;
+        stopped = true;
     }
-    stopped = true;
     wake.notify_all();
 }
 Transport::Transport(const std::wstring& command, const std::filesystem::path& root,
@@ -65,13 +71,13 @@ Transport::Transport(const std::wstring& command, const std::filesystem::path& r
         reader = std::thread([this] {
             try {
                 Decoder decoder;
-                char bytes[8192];
+                std::vector<char> bytes(ReadBufferSize);
                 DWORD count;
-                while (!stopped && ReadFile(output, bytes, sizeof(bytes), &count, nullptr) && count)
-                    decoder.Feed({bytes, count}, [this](Json value) {
-                        const auto size = value.dump().size();
+                while (!stopped && ReadFile(output, bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr) &&
+                       count)
+                    decoder.Feed({bytes.data(), count}, [this](Json value, size_t size) {
                         std::lock_guard lock(mutex);
-                        if (incoming.size() >= 1024 || received + size > MaxMessage)
+                        if (incoming.size() >= MaxIncomingMessages || size > MaxMessage - received)
                             throw std::runtime_error("LSP receive queue overflow");
                         received += size;
                         incoming.push_back(std::move(value));
@@ -106,7 +112,10 @@ Transport::Transport(const std::wstring& command, const std::filesystem::path& r
             }
         });
     } catch (...) {
-        stopped = true;
+        {
+            std::lock_guard lock(mutex);
+            stopped = true;
+        }
         wake.notify_all();
         if (job) TerminateJobObject(job, 1);
         if (process) TerminateProcess(process, 1);
@@ -118,7 +127,10 @@ Transport::Transport(const std::wstring& command, const std::filesystem::path& r
     }
 }
 Transport::~Transport() {
-    stopped = true;
+    {
+        std::lock_guard lock(mutex);
+        stopped = true;
+    }
     wake.notify_all();
     // Closing all server pipe ends releases blocked I/O on every thread backend.
     if (job) TerminateJobObject(job, 0);
@@ -132,7 +144,7 @@ void Transport::Send(const Json& value) {
     {
         std::lock_guard lock(mutex);
         if (stopped) throw std::runtime_error(failure.empty() ? "LSP transport stopped" : failure);
-        if (queued + message.size() > MaxMessage) throw std::runtime_error("LSP send queue overflow");
+        if (message.size() > MaxMessage - queued) throw std::runtime_error("LSP send queue overflow");
         queued += message.size();
         outgoing.push_back(std::move(message));
     }
