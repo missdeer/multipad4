@@ -25,6 +25,42 @@ public static class InstanceWindows {
         }, IntPtr.Zero);
         return found;
     }
+    public static IntPtr OwnedDialog(int processId, string expectedTitle) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, parameter) => {
+            uint owner; GetWindowThreadProcessId(window, out owner);
+            if (owner != processId) return true;
+            var name = new StringBuilder(256); GetClassName(window, name, name.Capacity);
+            if (name.ToString() == "#32770" && Title(window) == expectedTitle) { found = window; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+    public static string DialogText(IntPtr dialog) {
+        var result = new StringBuilder();
+        EnumChildWindows(dialog, (child, parameter) => {
+            var name = new StringBuilder(256); GetClassName(child, name, name.Capacity);
+            if (name.ToString() == "Static") {
+                var text = Title(child);
+                if (!string.IsNullOrEmpty(text)) {
+                    if (result.Length > 0) result.Append('\n');
+                    result.Append(text);
+                }
+            }
+            return true;
+        }, IntPtr.Zero);
+        return result.ToString();
+    }
+    public static void DismissDialog(IntPtr dialog) {
+        IntPtr button = IntPtr.Zero;
+        EnumChildWindows(dialog, (child, parameter) => {
+            var name = new StringBuilder(256); GetClassName(child, name, name.Capacity);
+            if (name.ToString() == "Button") { button = child; return false; }
+            return true;
+        }, IntPtr.Zero);
+        if (button != IntPtr.Zero) PostMessage(button, 0x00F5, IntPtr.Zero, IntPtr.Zero);
+        else PostMessage(dialog, 0x0010, IntPtr.Zero, IntPtr.Zero);
+    }
     public static string Title(IntPtr window) {
         var text = new StringBuilder(4096); GetWindowText(window, text, text.Capacity); return text.ToString();
     }
@@ -47,7 +83,7 @@ $testRoot = Join-Path ([IO.Path]::GetTempPath()) ('MultiPad4-instance-' + [Guid]
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 $settings = Join-Path $testRoot 'settings.ini'
 $processes = [Collections.Generic.List[Diagnostics.Process]]::new()
-function Start-Editor([string]$arguments = '', [string]$editorExecutable = $Executable) {
+function Start-Editor([string]$arguments = '', [string]$editorExecutable = $Executable, [hashtable]$extraEnv = @{}) {
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $editorExecutable
     $info.Arguments = $arguments
@@ -55,6 +91,9 @@ function Start-Editor([string]$arguments = '', [string]$editorExecutable = $Exec
     $info.UseShellExecute = $false
     $info.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
     $info.EnvironmentVariables['MULTIPAD4_SETTINGS'] = $settings
+    foreach ($entry in $extraEnv.GetEnumerator()) {
+        $info.EnvironmentVariables[$entry.Key] = $entry.Value
+    }
     $process = [Diagnostics.Process]::Start($info)
     $processes.Add($process)
     return $process
@@ -113,14 +152,21 @@ try {
     if (@([InstanceWindows]::Editors($window)).Count -ne $count + 1) { throw 'Multiple files were not forwarded correctly' }
     $separate = Start-Editor '/n'
     Wait-Until { [InstanceWindows]::MainWindow($separate.Id) -ne [IntPtr]::Zero } '/n no longer creates a new window'
+    $separateNs = Start-Editor '/ns'
+    Wait-Until { [InstanceWindows]::MainWindow($separateNs.Id) -ne [IntPtr]::Zero } '/ns no longer creates a new window'
     Stop-Editors
 
-    # With both preferences disabled, normal launches must remain independent.
+    # With both preferences disabled, normal launches remain independent, while /r still forwards.
     "[Options]`r`nCommand40040=0`r`nCommand40423=0" | Set-Content -LiteralPath $settings -Encoding Unicode
     $one = Start-Editor
     Wait-Until { [InstanceWindows]::MainWindow($one.Id) -ne [IntPtr]::Zero } 'Disabled preference: first launch failed'
     $two = Start-Editor
     Wait-Until { [InstanceWindows]::MainWindow($two.Id) -ne [IntPtr]::Zero } 'Disabled preference still reuses the window'
+    $twoWindow = [InstanceWindows]::MainWindow($two.Id)
+    [void][InstanceWindows]::PostMessage($twoWindow, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+    if (!$two.WaitForExit(15000) -or $two.ExitCode -ne 0) { throw 'Second independent window did not close cleanly' }
+    $script:window = [InstanceWindows]::MainWindow($one.Id)
+    Assert-Forwarded ('/r "' + $unicodeFile + '"') $unicodeFile
     Stop-Editors
 
     # Simultaneous launches must elect one process, even before its HWND exists.
@@ -185,6 +231,111 @@ try {
     $ordinary = Start-Editor
     Wait-Until { [InstanceWindows]::Title([InstanceWindows]::MainWindow($ordinary.Id)).Contains($unicodeFile) } 'Ordinary copy did not restore its own session'
     Write-Output 'PASS: marker location, ordinary and portable window isolation, portable reuse, timed backup and both session restores.'
+
+    # Isolated test runs must neither forward to an active window nor disturb it.
+    $testExe = Join-Path (Split-Path -Parent $Executable) 'multipad4-tests.exe'
+    if (Test-Path -LiteralPath $testExe -PathType Leaf) {
+        $isolated = Start-Editor '--file-windows-test' $testExe
+        if (!$isolated.WaitForExit(30000) -or $isolated.ExitCode -ne 0) { throw 'Isolated run failed while a primary window was open' }
+    }
+
+    # Update restarts must bypass forwarding even when single-instance reuse is active.
+    $updateDir = Join-Path $testRoot 'Update copy'
+    $stageName = '.multipad4-update-{00000000-0000-0000-0000-000000000001}'
+    $stageDir = Join-Path $updateDir $stageName
+    New-Item -ItemType Directory -Path $stageDir | Out-Null
+    $updateExe = Join-Path $updateDir 'multipad4.exe'
+    Copy-Item -LiteralPath $Executable -Destination $updateExe
+    $exitedWorker = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c exit 0' -WindowStyle Hidden -PassThru
+    $exitedWorker.WaitForExit()
+    $updateProcess = Start-Editor '' $updateExe @{ 'MULTIPAD4_UPDATE_CLEANUP' = ($exitedWorker.Id.ToString() + ' ' + $stageName) }
+    Wait-Until { [InstanceWindows]::MainWindow($updateProcess.Id) -ne [IntPtr]::Zero } 'Update restart forwarded instead of creating its own window'
+    Wait-Until { !(Test-Path -LiteralPath $stageDir) } 'Update restart did not clean up staged update directory'
+    Stop-Editors
+
+    # Forwarding failure prompt (singleInstance=1) vs fallback window creation (singleInstance=0, reuse=1), and invalid CLI prompt.
+    $rejectorScript = Join-Path $testRoot 'rejector.ps1'
+    @"
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class RejectorHost {
+    delegate IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct WNDCLASSEX {
+        public uint cbSize, style;
+        public WndProc lpfnWndProc;
+        public int cbClsExtra, cbWndExtra;
+        public IntPtr hInstance, hIcon, hCursor, hbrBackground;
+        public string lpszMenuName, lpszClassName;
+        public IntPtr hIconSm;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern ushort RegisterClassEx(ref WNDCLASSEX wc);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateWindowEx(uint exStyle, string cls, string name, uint style, int x, int y, int w, int h,
+        IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
+    [DllImport("user32.dll")]
+    static extern IntPtr DefWindowProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    static extern sbyte GetMessage(out MSG msg, IntPtr hwnd, uint min, uint max);
+    [DllImport("user32.dll")]
+    static extern bool TranslateMessage(ref MSG msg);
+    [DllImport("user32.dll")]
+    static extern IntPtr DispatchMessage(ref MSG msg);
+    [DllImport("user32.dll")]
+    static extern void PostQuitMessage(int code);
+    static WndProc _keepAlive;
+    public static void Run() {
+        _keepAlive = (hwnd, msg, w, l) => {
+            if (msg == 0x004A) return IntPtr.Zero; // Reject WM_COPYDATA immediately.
+            if (msg == 0x0002) { PostQuitMessage(0); return IntPtr.Zero; }
+            return DefWindowProc(hwnd, msg, w, l);
+        };
+        var wc = new WNDCLASSEX { cbSize = (uint)Marshal.SizeOf(typeof(WNDCLASSEX)), lpfnWndProc = _keepAlive, lpszClassName = "MultiPad4.MainFrame" };
+        if (RegisterClassEx(ref wc) == 0) throw new Exception("RegisterClassEx failed");
+        var wnd = CreateWindowEx(0, "MultiPad4.MainFrame", "Rejector", 0x00CF0000, 0, 0, 100, 100, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        if (wnd == IntPtr.Zero) throw new Exception("CreateWindowEx failed");
+        MSG m;
+        while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) {
+            TranslateMessage(ref m);
+            DispatchMessage(ref m);
+        }
+    }
+}
+'@
+[RejectorHost]::Run()
+"@ | Set-Content -LiteralPath $rejectorScript -Encoding UTF8
+
+    $rejectorInfo = [Diagnostics.ProcessStartInfo]::new('powershell.exe', ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $rejectorScript + '"'))
+    $rejectorInfo.UseShellExecute = $false
+    $rejectorInfo.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    $rejector = [Diagnostics.Process]::Start($rejectorInfo)
+    $processes.Add($rejector)
+    Wait-Until { [InstanceWindows]::MainWindow($rejector.Id) -ne [IntPtr]::Zero } 'Rejector window did not start'
+
+    "[Options]`r`nCommand40040=1`r`nCommand40423=0" | Set-Content -LiteralPath $settings -Encoding Unicode
+    $failedForward = Start-Editor
+    Wait-Until { [InstanceWindows]::OwnedDialog($failedForward.Id, 'MultiPad4') -ne [IntPtr]::Zero } 'Forwarding failure prompt was not shown'
+    $dlg = [InstanceWindows]::OwnedDialog($failedForward.Id, 'MultiPad4')
+    $dlgText = [InstanceWindows]::DialogText($dlg)
+    if (!$dlgText.Contains('could not accept the command')) { throw "Unexpected forwarding failure text: $dlgText" }
+    [InstanceWindows]::DismissDialog($dlg)
+    if (!$failedForward.WaitForExit(15000) -or $failedForward.ExitCode -ne 6) { throw "Forwarding failure did not exit with code 6 (got $($failedForward.ExitCode))" }
+    if ([InstanceWindows]::MainWindow($failedForward.Id) -ne [IntPtr]::Zero) { throw 'Forwarding failure created a window despite singleInstance=1' }
+
+    "[Options]`r`nCommand40040=0`r`nCommand40423=1" | Set-Content -LiteralPath $settings -Encoding Unicode
+    $fallbackWindow = Start-Editor
+    Wait-Until { [InstanceWindows]::MainWindow($fallbackWindow.Id) -ne [IntPtr]::Zero } 'Reuse fallback did not create a new window when singleInstance=0'
+
+    $invalidCli = Start-Editor '/e invalid-encoding-xyz'
+    Wait-Until { [InstanceWindows]::OwnedDialog($invalidCli.Id, 'Command Line') -ne [IntPtr]::Zero } 'Invalid CLI error prompt was not shown'
+    $cliDlg = [InstanceWindows]::OwnedDialog($invalidCli.Id, 'Command Line')
+    [InstanceWindows]::DismissDialog($cliDlg)
+    if (!$invalidCli.WaitForExit(15000) -or $invalidCli.ExitCode -ne 5) { throw "Invalid CLI did not exit with code 5 (got $($invalidCli.ExitCode))" }
+    Write-Output 'PASS: /r and /ns overrides, isolated coexistence, update restart gating, forwarding failure prompt/fallback, invalid CLI prompt.'
 } finally {
     Stop-Editors
     Remove-Item -LiteralPath $testRoot -Recurse -Force

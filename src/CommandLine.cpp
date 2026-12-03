@@ -327,7 +327,10 @@ bool RelaunchElevatedIfRequested(const ParsedCommandLine& options) {
     info.lpFile = executable;
     info.lpParameters = arguments.c_str();
     info.nShow = SW_SHOWNORMAL;
-    if (!ShellExecuteExW(&info)) throw std::runtime_error("Elevation was cancelled or failed.");
+    const HRESULT hr = OleInitialize(nullptr);
+    const BOOL launched = ShellExecuteExW(&info);
+    if (SUCCEEDED(hr)) OleUninitialize();
+    if (!launched) throw std::runtime_error("Elevation was cancelled or failed.");
     return true;
 }
 void ApplyCommandLine(MainFrame& frame, const ParsedCommandLine& options) {
