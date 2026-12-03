@@ -504,6 +504,7 @@ public:
 	Sci::Position InsertString(Sci::Position position, std::string_view sv);
 	void ChangeInsertion(const char *s, Sci::Position length);
 	int SCI_METHOD AddData(const char *data, Sci_Position length) override;
+	bool ResetContents(std::string_view text, bool readOnly_);
 	IDocumentEditable *AsDocumentEditable() noexcept {
 		return this;
 	}

@@ -231,3 +231,9 @@ void CommitReplacement(const std::filesystem::path& path, const Text& text, cons
     WriteAtomicChunks(path, [&](const ChunkConsumer& consume) { consume(bytes); }, validate, committed);
 }
 } // namespace files
+namespace large {
+bool ResetHeadlessDocument(Scintilla::IDocumentEditable* handle, std::string_view text, bool readOnly) {
+    auto* doc = static_cast<Scintilla::Internal::Document*>(handle);
+    return doc != nullptr && doc->ResetContents(text, readOnly);
+}
+} // namespace large

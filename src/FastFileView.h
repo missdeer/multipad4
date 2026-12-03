@@ -31,7 +31,10 @@ class FastFileView {
     size_t Utf8Position(size_t native) const;
     void UpdatePositions(size_t first, size_t last, std::string_view raw, std::string_view text);
     std::optional<large::Selection> extendedSelection;
-    bool loading = false, readOnly = false;
+    bool loading = false, readOnly = false, lexerConfigured = false;
+    Scintilla::IDocumentEditable* docBuffers[2]{};
+    size_t activeBuffer = 0;
+    void ReleaseBuffers() noexcept;
     DpiGuiFont guiFont;
     void UpdateGuiFont(UINT dpi);
     unsigned editDepth = 0;
@@ -92,6 +95,9 @@ class FastFileView {
                           const files::ReadOptions& options, std::optional<files::Encoding> forced,
                           bool deleteOnClose = false);
     ~FastFileView();
+#ifdef MULTIPAD4_TESTING
+#include "../tests/hooks/FastFileView.h.01.inc"
+#endif
     void Attach();
     void Seek(large::Position offset, bool bottom = false);
     void ShowSelection(large::Position start, large::Position length);

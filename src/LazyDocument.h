@@ -5,10 +5,14 @@
 #include <functional>
 #include <memory>
 #include <optional>
+namespace Scintilla {
+class IDocumentEditable;
+}
 namespace large {
 #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
 #include "../tests/hooks/LazyDocument.h.01.inc"
 #endif
+bool ResetHeadlessDocument(Scintilla::IDocumentEditable* handle, std::string_view text, bool readOnly);
 using Position = uint64_t;
 struct Selection {
     Position caret = 0, anchor = 0;
