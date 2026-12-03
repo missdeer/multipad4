@@ -2,17 +2,17 @@
   "multipad4-cpp": {
     "PreToolUse": [{
       "matcher": "run_command",
-      "hooks": [{"type": "command", "command": "python ../.claude/hooks/cpp-hooks.py antigravity pre", "timeout": 10}]
+      "hooks": [{"type": "command", "command": "python -c \"import os,runpy,sys; p='.claude/hooks/cpp-hooks.py'; sys.argv=[p if os.path.exists(p) else '../'+p,*sys.argv[1:]]; runpy.run_path(sys.argv[0],run_name='__main__')\" antigravity pre", "timeout": 10}]
     }],
     "PostToolUse": [{
       "matcher": "write_to_file|write_file|edit_file|replace_file_content|multi_replace_file_content|apply_patch",
-      "hooks": [{"type": "command", "command": "python ../.claude/hooks/cpp-hooks.py antigravity post", "timeout": 600}]
+      "hooks": [{"type": "command", "command": "python -c \"import os,runpy,sys; p='.claude/hooks/cpp-hooks.py'; sys.argv=[p if os.path.exists(p) else '../'+p,*sys.argv[1:]]; runpy.run_path(sys.argv[0],run_name='__main__')\" antigravity post", "timeout": 600}]
     }],
     "PreInvocation": [
-      {"type": "command", "command": "python ../.claude/hooks/cpp-hooks.py antigravity feedback", "timeout": 10}
+      {"type": "command", "command": "python -c \"import os,runpy,sys; p='.claude/hooks/cpp-hooks.py'; sys.argv=[p if os.path.exists(p) else '../'+p,*sys.argv[1:]]; runpy.run_path(sys.argv[0],run_name='__main__')\" antigravity feedback", "timeout": 10}
     ],
     "Stop": [
-      {"type": "command", "command": "python ../.claude/hooks/cpp-hooks.py antigravity stop", "timeout": 600}
+      {"type": "command", "command": "python -c \"import os,runpy,sys; p='.claude/hooks/cpp-hooks.py'; sys.argv=[p if os.path.exists(p) else '../'+p,*sys.argv[1:]]; runpy.run_path(sys.argv[0],run_name='__main__')\" antigravity stop", "timeout": 600}
     ]
   }
 }

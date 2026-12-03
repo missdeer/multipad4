@@ -125,11 +125,11 @@ def check(files, event):
 
 
 def result(client, event, text, failed):
+    if event == 'pre' and client == 'antigravity':
+        return {'decision': 'deny', 'reason': text} if text else {'decision': 'ask'}
     if not text:
         return {}
     if event == 'pre':
-        if client == 'antigravity':
-            return {'decision': 'deny', 'reason': text}
         return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
                                        'permissionDecisionReason': text}}
     if event == 'stop':
