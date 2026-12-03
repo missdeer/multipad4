@@ -1,10 +1,13 @@
 #pragma once
 #include "../../3rdparty/nlohmann-json/json.hpp"
 #include <windows.h>
+#include <algorithm>
+#include <charconv>
+#include <concepts>
+#include <stdexcept>
 #include <string>
 #include <string_view>
-#include <stdexcept>
-#include <charconv>
+#include <utility>
 
 namespace lsp {
 using Json = nlohmann::json;
@@ -93,50 +96,160 @@ inline std::wstring Quote(std::wstring_view arg) {
     return result + L'"';
 }
 inline std::string Frame(const Json& value) {
-    auto body = value.dump();
+    const auto body = value.dump();
     if (body.size() > MaxMessage) throw std::runtime_error("LSP message too large");
-    return "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+    char header[48] = "Content-Length: ";
+    constexpr size_t prefixLen = 16;
+    auto [ptr, ec] = std::to_chars(header + prefixLen, header + sizeof(header) - 4, body.size());
+    if (ec != std::errc{}) throw std::runtime_error("Cannot format LSP length");
+    ptr[0] = '\r';
+    ptr[1] = '\n';
+    ptr[2] = '\r';
+    ptr[3] = '\n';
+    const auto headerLen = static_cast<size_t>((ptr + 4) - header);
+    std::string framed;
+    framed.reserve(headerLen + body.size());
+    framed.append(header, headerLen);
+    framed.append(body);
+    return framed;
 }
 class Decoder {
-    std::string buffer;
+    static constexpr size_t MaxHeader = 8192;
+    static constexpr size_t CompactThreshold = 65536;
+    static constexpr size_t MaxRetainedBuffer = 2 * 1024 * 1024;
 
-  public:
-    template <class Receive> void Feed(std::string_view bytes, Receive receive) {
-        buffer.append(bytes);
+    std::string buffer;
+    size_t cursor = 0;
+    size_t headerScanned = 0;
+    size_t bodyLength = 0;
+    bool hasHeader = false;
+
+    static bool IsContentLengthName(std::string_view name) noexcept {
+        constexpr std::string_view target = "content-length";
+        if (name.size() != target.size()) return false;
+        for (size_t i = 0; i < target.size(); ++i) {
+            auto c = static_cast<unsigned char>(name[i]);
+            if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+            if (c != static_cast<unsigned char>(target[i])) return false;
+        }
+        return true;
+    }
+
+    static size_t ParseContentLength(std::string_view headerBlock) {
+        size_t length = 0;
+        bool found = false;
+        for (size_t start = 0; start < headerBlock.size();) {
+            const auto next = headerBlock.find("\r\n", start);
+            const auto lineEnd = next == std::string_view::npos ? headerBlock.size() : next;
+            const auto header = headerBlock.substr(start, lineEnd - start);
+            const auto colon = header.find(':');
+            if (colon == std::string_view::npos) throw std::runtime_error("Malformed LSP header");
+            if (IsContentLengthName(header.substr(0, colon))) {
+                if (found) throw std::runtime_error("Duplicate LSP length");
+                auto value = header.substr(colon + 1);
+                while (!value.empty() && value.front() == ' ')
+                    value.remove_prefix(1);
+                auto [ptr, error] = std::from_chars(value.data(), value.data() + value.size(), length);
+                if (error != std::errc{} || ptr != value.data() + value.size() || length > MaxMessage || !length)
+                    throw std::runtime_error("Invalid LSP length");
+                found = true;
+            }
+            if (next == std::string_view::npos) break;
+            start = next + 2;
+        }
+        if (!found) throw std::runtime_error("Missing LSP length");
+        return length;
+    }
+
+    void CompactBuffer() {
+        if (cursor == 0) return;
+        if (cursor >= buffer.size()) {
+            buffer.clear();
+            cursor = 0;
+            headerScanned = 0;
+            return;
+        }
+        buffer.erase(0, cursor);
+        headerScanned = headerScanned > cursor ? headerScanned - cursor : 0;
+        cursor = 0;
+    }
+
+    void MaybeShrinkBuffer() noexcept {
+        if (buffer.empty() && !hasHeader && buffer.capacity() > MaxRetainedBuffer) {
+            std::string{}.swap(buffer);
+        }
+    }
+
+    template <class Receive> void Consume(std::string_view source, size_t& pos, size_t& scanned, Receive& receive) {
         for (;;) {
-            auto end = buffer.find("\r\n\r\n");
-            if (end == std::string::npos) {
-                if (buffer.size() > 8192) throw std::runtime_error("LSP header too large");
-                return;
-            }
-            if (end > 8192) throw std::runtime_error("LSP header too large");
-            size_t length = 0;
-            bool found = false;
-            for (size_t start = 0; start < end;) {
-                const auto next = buffer.find("\r\n", start);
-                auto header = std::string_view(buffer).substr(start, next - start);
-                auto colon = header.find(':');
-                if (colon == std::string_view::npos) throw std::runtime_error("Malformed LSP header");
-                // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): the comparison is bounded by the header length.
-                if (colon == 14 && _strnicmp(header.data(), "Content-Length", 14) == 0) {
-                    if (found) throw std::runtime_error("Duplicate LSP length");
-                    auto value = header.substr(colon + 1);
-                    while (!value.empty() && value.front() == ' ')
-                        value.remove_prefix(1);
-                    auto [ptr, error] = std::from_chars(value.data(), value.data() + value.size(), length);
-                    if (error != std::errc{} || ptr != value.data() + value.size() || length > MaxMessage || !length)
-                        throw std::runtime_error("Invalid LSP length");
-                    found = true;
+            if (!hasHeader) {
+                const auto searchFrom = (std::max)(pos, scanned);
+                const auto end = source.find("\r\n\r\n", searchFrom);
+                if (end == std::string_view::npos) {
+                    if (source.size() - pos > MaxHeader) throw std::runtime_error("LSP header too large");
+                    scanned = source.size() - pos >= 3 ? source.size() - 3 : pos;
+                    return;
                 }
-                start = next + 2;
+                if (end - pos > MaxHeader) throw std::runtime_error("LSP header too large");
+                bodyLength = ParseContentLength(source.substr(pos, end - pos));
+                hasHeader = true;
+                pos = end + 4;
             }
-            if (!found) throw std::runtime_error("Missing LSP length");
-            if (buffer.size() - end - 4 < length) return;
-            auto value = Json::parse(buffer.begin() + end + 4, buffer.begin() + end + 4 + length);
+            if (source.size() - pos < bodyLength) return;
+            const auto body = source.substr(pos, bodyLength);
+            auto value = Json::parse(body.begin(), body.end());
             if (!value.is_object() || value.value("jsonrpc", "") != "2.0")
                 throw std::runtime_error("Invalid JSON-RPC message");
-            receive(std::move(value));
-            buffer.erase(0, end + 4 + length);
+            if constexpr (std::invocable<Receive&, Json, size_t>) {
+                receive(std::move(value), bodyLength);
+            } else {
+                receive(std::move(value));
+            }
+            pos += bodyLength;
+            hasHeader = false;
+            bodyLength = 0;
+            scanned = pos;
+        }
+    }
+
+  public:
+    static constexpr bool HasKnownLengthCallback = true;
+
+    template <class Receive> void Feed(std::string_view bytes, Receive receive) {
+        if (bytes.empty()) return;
+        if (buffer.empty()) {
+            size_t pos = 0;
+            size_t scanned = 0;
+            Consume(bytes, pos, scanned, receive);
+            if (pos < bytes.size()) {
+                const auto tail = bytes.substr(pos);
+                if (hasHeader) buffer.reserve((std::max)(bodyLength, tail.size()));
+                buffer.assign(tail);
+                cursor = 0;
+                headerScanned = hasHeader ? 0 : (buffer.size() >= 3 ? buffer.size() - 3 : 0);
+            } else {
+                MaybeShrinkBuffer();
+            }
+            return;
+        }
+        if (cursor > 0 && (buffer.size() + bytes.size() > buffer.capacity() ||
+                           (hasHeader && buffer.capacity() < cursor + bodyLength) ||
+                           (cursor >= CompactThreshold && cursor * 2 >= buffer.size()))) {
+            CompactBuffer();
+        }
+        if (hasHeader && buffer.capacity() < cursor + bodyLength) {
+            buffer.reserve(cursor + bodyLength);
+        }
+        buffer.append(bytes);
+        Consume(buffer, cursor, headerScanned, receive);
+        if (cursor == buffer.size()) {
+            buffer.clear();
+            cursor = 0;
+            headerScanned = 0;
+            MaybeShrinkBuffer();
+        } else if (hasHeader && buffer.capacity() < cursor + bodyLength) {
+            CompactBuffer();
+            buffer.reserve(bodyLength);
         }
     }
 };

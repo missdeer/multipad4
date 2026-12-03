@@ -12,11 +12,40 @@ void Require(bool value, std::source_location where=std::source_location::curren
 int main(int argc,char** argv) {
     try {
         if(argc>1) {
-            if(std::string_view(argv[1])=="--idle-server") { Sleep(INFINITE); return 0; }
-            if(std::string_view(argv[1])=="--exit-test") { std::cerr<<"mock server fatal detail"<<std::endl; return 37; }
+            const std::string_view mode(argv[1]);
+            if(mode=="--idle-server") { Sleep(INFINITE); return 0; }
+            if(mode=="--exit-test") { std::cerr<<"mock server fatal detail"<<std::endl; return 37; }
             _setmode(_fileno(stdout),_O_BINARY);
+            if(mode=="--flood-count-server") {
+                std::string burst;
+                for(int i=0;i<1100;++i) burst+=Frame({{"jsonrpc","2.0"},{"method","n"},{"params",i}});
+                std::cout<<burst<<std::flush;
+                Sleep(INFINITE);
+                return 0;
+            }
+            if(mode=="--flood-bytes-server") {
+                const auto big=Frame({{"jsonrpc","2.0"},{"method","big"},{"params",std::string(17*1024*1024,'b')}});
+                std::cout<<big<<big<<std::flush;
+                Sleep(INFINITE);
+                return 0;
+            }
+            if(mode=="--disconnect-server") {
+                std::cout<<Frame({{"jsonrpc","2.0"},{"method","bye"},{"params",1}})<<std::flush;
+                return 0;
+            }
+            if(mode=="--disconnect-partial-server") {
+                std::cout<<"Content-Length: 100\r\n\r\n{\"jsonrpc\":\"2.0\""<<std::flush;
+                return 0;
+            }
+            if(mode=="--coalesced-server") {
+                std::string burst;
+                for(int i=0;i<300;++i) burst+=Frame({{"jsonrpc","2.0"},{"id",i},{"result",i}});
+                std::cout<<burst<<std::flush;
+                Sleep(INFINITE);
+                return 0;
+            }
             Decoder decoder;char bytes[8192]; DWORD count;
-            const bool mock=std::string_view(argv[1])=="--mock-lsp";
+            const bool mock=mode=="--mock-lsp";
             std::string uri;
             Json formattingReply;
             unsigned completions=0;
@@ -132,8 +161,102 @@ int main(int argc,char** argv) {
         auto frame=Frame(value);Decoder decoder;int count=0;
         for(char c:frame)decoder.Feed({&c,1},[&](Json message){Require(message==value);++count;});
         decoder.Feed(frame+frame,[&](Json message){Require(message==value);++count;});Require(count==3);
-        for(auto invalid:{"Content-Length: -1\r\n\r\n","Content-Length: 999999999\r\n\r\n","Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}","Other: 2\r\n\r\n{}"}) {
+        // Verify 2-arg callback delivers exact wire body length (not dump().size()) and handles split boundaries.
+        {
+            const std::string prettyBody="{\n  \"jsonrpc\" : \"2.0\",\n  \"id\" : 42,\n  \"params\" : \"ok\"\n}";
+            const std::string customHeader="Content-Type: application/vscode-jsonrpc; charset=utf-8\r\ncontent-length:    "+std::to_string(prettyBody.size())+"\r\n\r\n";
+            const std::string customFrame=customHeader+prettyBody;
+            // Split right inside "\r\n\r\n" (empty buffer -> buffered partial header -> body).
+            {
+                Decoder splitHdr;size_t seen=0,seenLen=0;
+                const auto splitAt=customHeader.size()-2;
+                splitHdr.Feed(std::string_view(customFrame).substr(0,splitAt),[&](Json,size_t){++seen;});
+                Require(seen==0);
+                splitHdr.Feed(std::string_view(customFrame).substr(splitAt),[&](Json msg,size_t len){++seen;seenLen=len;Require(msg.at("id")==42);});
+                Require(seen==1 && seenLen==prettyBody.size());
+            }
+            // Split right after "\r\n\r\n" (tests cached header on empty buffer, zero-copy body, and partial body).
+            {
+                Decoder afterHdr;size_t seen=0,seenLen=0;
+                afterHdr.Feed(customHeader,[&](Json,size_t){++seen;});
+                Require(seen==0);
+                afterHdr.Feed(prettyBody,[&](Json msg,size_t len){++seen;seenLen=len;Require(msg.at("id")==42);});
+                Require(seen==1 && seenLen==prettyBody.size());
+            }
+            // Partial body after header, followed by second message coalesced in next feed.
+            {
+                Decoder mixed;size_t seen=0;
+                const std::string two=customFrame+frame;
+                mixed.Feed(std::string_view(two).substr(0,customHeader.size()+5),[&](Json,size_t){++seen;});
+                Require(seen==0);
+                mixed.Feed(std::string_view(two).substr(customHeader.size()+5),[&](Json,size_t len){
+                    Require((seen==0 && len==prettyBody.size()) || (seen==1 && len==frame.size()-frame.find('{')));
+                    ++seen;
+                });
+                Require(seen==2);
+            }
+        }
+        // Coalesced stream + odd-sized chunking to exercise cursor advancement and buffer compaction.
+        {
+            std::string stream;
+            for(int i=0;i<1200;++i) stream+=Frame({{"jsonrpc","2.0"},{"id",i},{"params",{{"seq",i},{"pad",std::string(64,'p')}}}});
+            Decoder coalesced;int nextId=0;
+            for(size_t off=0;off<stream.size();off+=777) {
+                const size_t len=(std::min)(size_t{777},stream.size()-off);
+                coalesced.Feed(std::string_view(stream).substr(off,len),[&](Json msg,size_t bodyLen){
+                    Require(msg.at("id")==nextId++);
+                    Require(bodyLen>0 && bodyLen<=MaxMessage);
+                });
+            }
+            Require(nextId==1200);
+        }
+        // Large message (> MaxRetainedBuffer = 2 MiB) fed in 4 KiB chunks followed by a small message.
+        {
+            const Json bigMsg{{"jsonrpc","2.0"},{"id",99},{"result",std::string(3*1024*1024,'z')}};
+            const auto bigFrame=Frame(bigMsg);
+            Decoder largeDec;int got=0;
+            for(size_t off=0;off<bigFrame.size();off+=4096) {
+                const size_t len=(std::min)(size_t{4096},bigFrame.size()-off);
+                largeDec.Feed(std::string_view(bigFrame).substr(off,len),[&](Json msg,size_t bodyLen){
+                    Require(msg.at("id")==99 && bodyLen==bigMsg.dump().size());
+                    ++got;
+                });
+            }
+            largeDec.Feed(frame,[&](Json msg,size_t){Require(msg==value);++got;});
+            Require(got==2);
+        }
+        // Oversized message rejected by Frame and Decoder.
+        {
+            bool frameThrew=false;
+            try{Frame({{"jsonrpc","2.0"},{"method","big"},{"params",std::string(MaxMessage+1,'a')}});}catch(...){frameThrew=true;}
+            Require(frameThrew);
+        }
+        for(std::string invalid : {
+                std::string("Content-Length: 0\r\n\r\n"),
+                std::string("Content-Length: -1\r\n\r\n"),
+                std::string("Content-Length: 12abc\r\n\r\n"),
+                std::string("Content-Length: \r\n\r\n"),
+                std::string("Content-Length: 33554433\r\n\r\n"),
+                std::string("Content-Length: 999999999\r\n\r\n"),
+                std::string("Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}"),
+                std::string("Content-Length: 2\r\ncontent-length: 2\r\n\r\n{}"),
+                std::string("MalformedHeaderNoColon\r\nContent-Length: 2\r\n\r\n{}"),
+                std::string("Other: 2\r\n\r\n{}"),
+                std::string("Content-Length: 2\r\n\r\n{}"),
+                std::string("Content-Length: 2\r\n\r\n[]"),
+                std::string("X-Pad: ") + std::string(8200,'x') + "\r\n\r\n",
+                std::string("X-Pad: ") + std::string(8200,'x')}) {
             bool threw=false;try{Decoder bad;bad.Feed(invalid,[](Json){});}catch(...){threw=true;}Require(threw);
+        }
+        // Split oversized header across two Feed calls must also throw.
+        {
+            bool threw=false;
+            try {
+                Decoder badSplit;
+                badSplit.Feed("X-Pad: "+std::string(5000,'x'),[](Json){});
+                badSplit.Feed(std::string(4000,'y')+"\r\n\r\n",[](Json){});
+            } catch(...) { threw=true; }
+            Require(threw);
         }
         Require(Quote(L"a b\\")==L"\"a b\\\\\"");
         wchar_t executable[32768];GetModuleFileNameW(nullptr,executable,_countof(executable));
@@ -165,6 +288,92 @@ int main(int argc,char** argv) {
         }
         {std::ifstream input(log);std::string detail((std::istreambuf_iterator<char>(input)),{});Require(detail.find("mock server fatal detail")!=std::string::npos);}
         std::filesystem::remove(log);
+        // End-to-end coalesced burst over Transport.
+        {
+            Transport transport(Quote(executable)+L" --coalesced-server",std::filesystem::path(executable).parent_path());
+            int total=0;
+            for(int i=0;i<200 && total<300;++i) {
+                for(const auto& msg:transport.Poll()) { Require(msg.at("id")==total); ++total; }
+                if(total<300) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            Require(total==300);
+        }
+        // End-to-end large message + Poll() receive-byte counter reset across > MaxMessage cumulative traffic.
+        {
+            Transport transport(Quote(executable)+L" --server",std::filesystem::path(executable).parent_path());
+            const std::string bigParam(20*1024*1024,'k');
+            for(int round=0;round<2;++round) {
+                transport.Send({{"jsonrpc","2.0"},{"id",round},{"method","big"},{"params",bigParam}});
+                bool got=false;
+                for(int i=0;i<300 && !got;++i) {
+                    for(const auto& response:transport.Poll()) {
+                        Require(response.at("id")==round && response.at("result").get<std::string>().size()==bigParam.size());
+                        got=true;
+                    }
+                    if(!got) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+                Require(got);
+            }
+        }
+        // Receive queue message-count overflow (>= 1024).
+        {
+            Transport transport(Quote(executable)+L" --flood-count-server",std::filesystem::path(executable).parent_path());
+            bool overflowed=false;
+            for(int i=0;i<300 && !overflowed;++i) {
+                overflowed=transport.Error().find("LSP receive queue overflow")!=std::string::npos;
+                if(!overflowed) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            Require(overflowed);
+        }
+        // Receive queue byte-limit overflow (> MaxMessage across 2 messages).
+        {
+            Transport transport(Quote(executable)+L" --flood-bytes-server",std::filesystem::path(executable).parent_path());
+            bool overflowed=false;
+            for(int i=0;i<300 && !overflowed;++i) {
+                overflowed=transport.Error().find("LSP receive queue overflow")!=std::string::npos;
+                if(!overflowed) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            Require(overflowed);
+        }
+        // Send queue overflow (> MaxMessage).
+        {
+            Transport transport(Quote(executable)+L" --idle-server",std::filesystem::path(executable).parent_path());
+            const std::string chunk(12*1024*1024,'s');
+            bool threwOverflow=false;
+            try {
+                for(int i=0;i<4;++i) transport.Send({{"jsonrpc","2.0"},{"method","s"},{"params",chunk}});
+            } catch(const std::runtime_error& e) {
+                threwOverflow=std::string_view(e.what()).find("LSP send queue overflow")!=std::string::npos;
+            }
+            Require(threwOverflow);
+        }
+        // Server clean disconnect after delivering one message and mid-frame disconnect.
+        {
+            Transport transport(Quote(executable)+L" --disconnect-server",std::filesystem::path(executable).parent_path());
+            bool disconnected=false;
+            int got=0;
+            for(int i=0;i<200 && !disconnected;++i) {
+                got+=static_cast<int>(transport.Poll().size());
+                disconnected=transport.Error().find("Language server disconnected")!=std::string::npos;
+                if(!disconnected) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            got+=static_cast<int>(transport.Poll().size());
+            Require(disconnected && got==1);
+        }
+        {
+            Transport transport(Quote(executable)+L" --disconnect-partial-server",std::filesystem::path(executable).parent_path());
+            bool disconnected=false;
+            for(int i=0;i<200 && !disconnected;++i) {
+                disconnected=transport.Error().find("Language server disconnected")!=std::string::npos;
+                if(!disconnected) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            Require(disconnected && transport.Poll().empty());
+        }
+        // Stress exit wakeup on writer/reader destruction (20 rapid cycles).
+        for(int cycle=0;cycle<20;++cycle) {
+            Transport transport(Quote(executable)+L" --idle-server",std::filesystem::path(executable).parent_path());
+            if(cycle%2==0) transport.Send({{"jsonrpc","2.0"},{"method","ping"},{"params",cycle}});
+        }
         std::cout<<"LSP framing, UTF-16, quoting, process I/O and cancellation passed\n";
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
