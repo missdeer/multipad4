@@ -1,8 +1,10 @@
 #pragma once
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <stdexcept>
 struct ConfigurationValidationError : std::runtime_error {
@@ -12,7 +14,7 @@ struct ConfigurationValidationError : std::runtime_error {
 };
 struct ConfigurationXmlNode {
     std::wstring name, text;
-    std::map<std::wstring, std::wstring> attributes;
+    std::map<std::wstring, std::wstring, std::less<>> attributes;
     std::vector<ConfigurationXmlNode> children;
     unsigned line = 0, column = 0;
     std::wstring Attribute(const wchar_t* key, const std::wstring& fallback = {}) const;
@@ -25,5 +27,5 @@ ConfigurationXmlNode ReadConfigurationXmlRoot(const std::filesystem::path& sourc
 std::string EmbeddedConfiguration(unsigned resource);
 std::string ConfigurationUtf8(const std::wstring& value);
 std::wstring ConfigurationWide(const std::string& value);
-uint64_t ConfigurationInteger(const std::wstring& value, uint64_t maximum = UINT64_MAX);
-void ValidateLegacyStyle(const std::wstring& value);
+uint64_t ConfigurationInteger(std::wstring_view value, uint64_t maximum = UINT64_MAX);
+void ValidateLegacyStyle(std::wstring_view value);
