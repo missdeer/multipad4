@@ -5428,19 +5428,13 @@
       "path": "src/ThemeConfiguration.cpp",
       "references": [
         {
-          "line": 87,
-          "symbols": [
-            "LanguageCatalog"
-          ]
-        },
-        {
-          "line": 284,
+          "line": 427,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 297,
+          "line": 440,
           "symbols": [
             "LanguageDefinition"
           ]

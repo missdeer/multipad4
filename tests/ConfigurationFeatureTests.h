@@ -158,6 +158,22 @@ inline void RunConfigurationFeatureTests(MainFrame& frame,const std::filesystem:
     require(rejects("<theme version='1'><style id='cpp.keyword' font='bad;font'/></theme>"));
     require(rejects("<theme version='1'><style id='cpp.keyword'/><style id='cpp.keyword'/></theme>"));
     require(rejects("<theme version='1'><keywords language='cpp' slot='15'>bad</keywords></theme>"));
+    require(rejects("<theme version='1'><style id='cpp.keyword' clear='bogus'/></theme>"));
+    auto rejectsLegacy=[&](const wchar_t* value){try{ValidateLegacyStyle(value);return false;}catch(const std::exception&){return true;}};
+    ValidateLegacyStyle(L"  ; #comment\n; fore:#0a1B2c; back:inherit; font:Consolas; size:-512; alpha:65535; outline:0; weight:700; charset:1; case; bold; italic; underline; strike; strikeout; overline; eolfilled; notbold; notitalic; x-custom:ok ; ");
+    require(rejectsLegacy(L"unknownflag"));
+    require(rejectsLegacy(L"fore:#12345"));
+    require(rejectsLegacy(L"back:#12345g"));
+    require(rejectsLegacy(L"size:-513"));
+    require(rejectsLegacy(L"size:65536"));
+    require(rejectsLegacy(L"size:nan"));
+    require(rejectsLegacy(L"alpha:12px"));
+    require(rejectsLegacy(std::wstring(L"font:").append(129,L'a').c_str()));
+    require(rejectsLegacy(std::wstring(8193,L' ').c_str()));
+    auto fallbackTheme=LoadTheme(write(L"fallbacks.xml","<theme version='1'><style id='cpp.preprocessor' fg='112233'/><style id='cpp.string' fg='223344'/><style id='cpp.function' fg='334455' decorations='5'/></theme>"));
+    require(ThemeStyleValue(*fallbackTheme,"cpp.macro")==L"; fore:#112233");
+    require(ThemeStyleValue(*fallbackTheme,"cpp.escapesequence")==L"; fore:#223344");
+    require(ThemeStyleValue(*fallbackTheme,"cpp.functiondefinition")==L"; fore:#334455; bold:1; italic:0; underline:1");
     auto native=LoadTheme(write(L"清除.xml","<theme version='1' name='test'><style id='cpp.interface' decorations='0'/><style id='cpp.number' clear='fg,bg,font,size,decorations'/><x-optional/></theme>"));
     require(native->styles.at("cpp.interface").decorations==0&&native->styles.at("cpp.number").clearForeground);
     SaveNativeTheme(*native,directory/L"roundtrip.xml");auto roundtrip=LoadTheme(directory/L"roundtrip.xml");require(ThemeStyleValue(*roundtrip,"cpp.number")==ThemeStyleValue(*native,"cpp.number"));
@@ -208,9 +224,24 @@ inline void RunConfigurationFeatureTests(MainFrame& frame,const std::filesystem:
 #ifdef MULTIPAD4_LEXER_METRICS
     require(lexerMetrics::counters.fetchedBytes>0);
 #endif
-    auto previous=CurrentConfiguration();require(!ReloadLanguageConfiguration(write(L"invalid-language.xml","<languages version='99'/>")));require(CurrentConfiguration()==previous);
+    auto previous=CurrentConfiguration();
+    const auto cache1=CurrentThemeKnownStyleCacheState();
+    require(cache1.valid&&cache1.snapshotVersion==previous->version&&cache1.styleCount>0);
+    (void)LoadTheme(fixture);
+    const auto cache2=CurrentThemeKnownStyleCacheState();
+    require(cache2.valid&&cache2.rebuildCount==cache1.rebuildCount);
+    require(!ReloadLanguageConfiguration(write(L"invalid-language.xml","<languages version='99'/>")));require(CurrentConfiguration()==previous);
+    const auto cacheAfterFailedReload=CurrentThemeKnownStyleCacheState();
+    require(cacheAfterFailedReload.valid&&cacheAfterFailedReload.rebuildCount==cache1.rebuildCount);
     auto defaultXml=EmbeddedConfiguration(5520);auto location=defaultXml.find("cppm; hxx");require(location!=std::string::npos);defaultXml.replace(location,4,"testextension");
     auto modified=write(L"languages.xml",defaultXml);require(ReloadLanguageConfiguration(modified));require(CurrentConfiguration()!=previous);require(CurrentConfiguration()->version>previous->version);
+    require(!CurrentThemeKnownStyleCacheState().valid);
+    const auto reloadedTheme=LoadTheme(fixture);
+    require(reloadedTheme->styles.at("cpp.keyword").foreground==0x123456);
+    const auto cache3=CurrentThemeKnownStyleCacheState();
+    require(cache3.valid&&cache3.snapshotVersion==CurrentConfiguration()->version&&cache3.rebuildCount==cache1.rebuildCount+1);
+    (void)LoadTheme(fixture);
+    require(CurrentThemeKnownStyleCacheState().rebuildCount==cache3.rebuildCount);
     require(std::wstring(previous->languages[3]->pszDefExt).find(L"testextension")==std::wstring::npos);
     require(first->style.configuration!=CurrentConfiguration());ConfigureDocumentStyle(*first);require(first->style.configuration->languages[3]==CurrentConfiguration()->languages[3]);
     require(ReloadLanguageConfiguration());

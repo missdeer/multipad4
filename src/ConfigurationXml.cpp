@@ -3,12 +3,11 @@
 #include <objbase.h>
 #include <xmllite.h>
 #include <shlwapi.h>
+#include <algorithm>
+#include <array>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
-#include <charconv>
-#include <sstream>
-#include <set>
 #include <cmath>
 namespace {
 template <class T> struct Release {
@@ -16,6 +15,14 @@ template <class T> struct Release {
         if (value) value->Release();
     }
 };
+constexpr std::wstring_view TrimLegacyView(std::wstring_view text) noexcept {
+    const auto begin = text.find_first_not_of(L" \t\r\n");
+    if (begin == std::wstring_view::npos) return {};
+    return text.substr(begin, text.find_last_not_of(L" \t\r\n") - begin + 1);
+}
+constexpr bool IsHexDigit(wchar_t ch) noexcept {
+    return (ch >= L'0' && ch <= L'9') || (ch >= L'a' && ch <= L'f') || (ch >= L'A' && ch <= L'F');
+}
 } // namespace
 std::string ConfigurationUtf8(const std::wstring& value) {
     if (value.empty()) return {};
@@ -37,44 +44,67 @@ std::wstring ConfigurationWide(const std::string& value) {
                         size);
     return result;
 }
-uint64_t ConfigurationInteger(const std::wstring& value, uint64_t maximum) {
-    auto text = ConfigurationUtf8(value);
-    uint64_t number = 0;
-    auto parsed = std::from_chars(text.data(), text.data() + text.size(), number);
-    if (text.empty() || parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || number > maximum)
-        throw std::runtime_error("Invalid integer: " + text);
-    return number;
+uint64_t ConfigurationInteger(std::wstring_view value, uint64_t maximum) {
+    if (!value.empty()) {
+        uint64_t number = 0;
+        bool valid = true;
+        for (wchar_t ch : value) {
+            if (ch < L'0' || ch > L'9') {
+                valid = false;
+                break;
+            }
+            const uint64_t digit = static_cast<uint64_t>(ch - L'0');
+            if (digit > maximum || number > (maximum - digit) / 10) {
+                valid = false;
+                break;
+            }
+            number = number * 10 + digit;
+        }
+        if (valid) return number;
+    }
+    auto text = ConfigurationUtf8(std::wstring(value));
+    throw std::runtime_error("Invalid integer: " + text);
 }
-void ValidateLegacyStyle(const std::wstring& value) {
+void ValidateLegacyStyle(std::wstring_view value) {
     if (value.size() > 8192) throw std::runtime_error("Style definition too large");
-    auto trim = [](const std::wstring& text) {
-        auto begin = text.find_first_not_of(L" \t\r\n");
-        if (begin == std::wstring::npos) return std::wstring{};
-        return text.substr(begin, text.find_last_not_of(L" \t\r\n") - begin + 1);
+    static constexpr std::array<std::wstring_view, 9> kFlags = {
+        L"bold", L"italic", L"underline", L"strike", L"strikeout", L"overline", L"eolfilled", L"notbold", L"notitalic",
     };
-    std::wistringstream stream(value);
-    std::wstring item;
-    const std::set<std::wstring> flags = {L"bold",     L"italic",    L"underline", L"strike",   L"strikeout",
-                                          L"overline", L"eolfilled", L"notbold",   L"notitalic"};
-    while (std::getline(stream, item, L';')) {
-        item = trim(item);
+    std::wstring_view rest = value;
+    while (!rest.empty()) {
+        const auto semi = rest.find(L';');
+        const auto item = TrimLegacyView(semi == std::wstring_view::npos ? rest : rest.substr(0, semi));
+        rest = semi == std::wstring_view::npos ? std::wstring_view{} : rest.substr(semi + 1);
         if (item.empty() || item.front() == L'#') continue;
-        auto colon = item.find(L':');
-        auto key = trim(item.substr(0, colon));
-        auto text = colon == std::wstring::npos ? L"" : trim(item.substr(colon + 1));
+        const auto colon = item.find(L':');
+        const auto key = TrimLegacyView(item.substr(0, colon));
+        const auto text =
+            colon == std::wstring_view::npos ? std::wstring_view{} : TrimLegacyView(item.substr(colon + 1));
         if (key == L"fore" || key == L"back") {
             if (text == L"inherit") continue;
-            if (text.size() != 7 || text.front() != L'#' ||
-                text.find_first_not_of(L"0123456789abcdefABCDEF", 1) != std::wstring::npos)
+            if (text.size() != 7 || text.front() != L'#' || !std::all_of(text.begin() + 1, text.end(), IsHexDigit))
                 throw std::runtime_error("Invalid legacy style color");
         } else if (key == L"size" || key == L"alpha" || key == L"outline" || key == L"weight" || key == L"charset") {
+            if (text.empty()) throw std::runtime_error("Invalid legacy style numeric value");
+            std::wstring overflowCopy;
+            wchar_t stackBuffer[64];
+            const wchar_t* numericText = nullptr;
+            if (text.size() < std::size(stackBuffer)) {
+                std::copy_n(text.data(), text.size(), stackBuffer);
+                stackBuffer[text.size()] = L'\0';
+                numericText = stackBuffer;
+            } else {
+                overflowCopy.assign(text);
+                numericText = overflowCopy.c_str();
+            }
             wchar_t* end = nullptr;
-            double number = wcstod(text.c_str(), &end);
-            if (text.empty() || *end || !std::isfinite(number) || number < -512 || number > 65535)
+            const double number = wcstod(numericText, &end);
+            if (*end || !std::isfinite(number) || number < -512 || number > 65535)
                 throw std::runtime_error("Invalid legacy style numeric value");
         } else if (key == L"font") {
             if (text.size() > 128) throw std::runtime_error("Invalid legacy style font");
-        } else if (key != L"case" && !flags.contains(key) && !key.starts_with(L"x-"))
+        } else if (key != L"case" && std::find(kFlags.begin(), kFlags.end(), key) == kFlags.end() &&
+                   !key.starts_with(L"x-"))
             throw std::runtime_error("Unknown legacy style property");
     }
 }
@@ -125,7 +155,7 @@ static ConfigurationXmlNode ParseConfigurationXmlImpl(const std::string& bytes, 
                         std::wstring key(value, length);
                         reader->GetValue(&value, &length);
                         if (node.attributes.size() >= 64 ||
-                            !node.attributes.emplace(key, std::wstring(value, length)).second)
+                            !node.attributes.try_emplace(std::move(key), value, length).second)
                             throw std::runtime_error("Duplicate or excessive XML attributes");
                     } while (reader->MoveToNextAttribute() == S_OK);
                 reader->MoveToElement();
