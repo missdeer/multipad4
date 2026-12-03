@@ -96,11 +96,15 @@ inline void RunSearchRetirementTests(MainFrame& frame) {
         check(dialog.fileHits == 2);
     }
     until(drained);
+    ResetEvent(gate.event);
+    unsigned long long beforeSnapshot = 0;
+    dialog.beforeOpenSearchLaunch = [&] {
+        work::searchDetail::gate = gate.event;
+        beforeSnapshot = work::searchDetail::entered.load();
+    };
     dialog.Execute(IDC_SEARCH_FILES);
-    until([&] { SendMessageW(dialog.hwnd, WM_TIMER, 1, 0); return dialog.openSearch != nullptr; });
-    ResetEvent(gate.event); work::searchDetail::gate = gate.event;
-    const auto beforeSnapshot = work::searchDetail::entered.load();
-    until([&] { SendMessageW(dialog.hwnd, WM_TIMER, 1, 0); return dialog.openSearch && dialog.openSearch->search.Valid(); });
+    until([&] { return dialog.openSearch && dialog.openSearch->search.Valid(); });
+    dialog.beforeOpenSearchLaunch = {};
     until([&] { return work::searchDetail::entered > beforeSnapshot; });
     begin = std::chrono::steady_clock::now(); dialog.Close(); check(std::chrono::steady_clock::now() - begin < std::chrono::milliseconds(100));
     frame.ShowSearch(false); check(replacement->Text() == "one two one"); gate.Release(); until(drained); dialog.Close();

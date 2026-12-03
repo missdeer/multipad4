@@ -7,6 +7,7 @@
 #include "DeferredQueueTests.h"
 #include "PluginIndexTests.h"
 #include "SearchRetirementTests.h"
+#include "FileSearchWakeupTests.h"
 #include "TabStripTests.h"
 #include "FrameRefreshTests.h"
 #include "EditTransformTests.h"
@@ -42,7 +43,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
     std::unique_ptr<wchar_t*,decltype(&LocalFree)> arguments(CommandLineToArgvW(GetCommandLineW(),&count),LocalFree);
     auto args=arguments.get();
     std::unique_ptr<PrivateClipboard> privateClipboard;
-    if (count == 2 && (wcscmp(args[1], L"--rich-text-test") == 0 || wcscmp(args[1], L"--rich-text-benchmark") == 0)) {
+    if (count == 2 && (wcscmp(args[1], L"--rich-text-test") == 0 || wcscmp(args[1], L"--rich-text-benchmark") == 0 ||
+                       wcscmp(args[1], L"--p0-05-benchmark") == 0)) {
         try { privateClipboard = std::make_unique<PrivateClipboard>(); }
         catch (const std::exception& error) { fprintf(stderr, "%s\n", error.what()); return 1; }
     }
@@ -56,6 +58,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
     bool ordinaryBenchmark = count == 3 && wcscmp(args[1], L"--ordinary-search-benchmark") == 0;
     bool tabStripTest = (count == 3 && wcscmp(args[1], L"--tab-strip-test") == 0) || (count == 2 && wcscmp(args[1], L"--tab-strip-layout-test") == 0);
     bool searchRetirementTest = count == 2 && wcscmp(args[1], L"--search-retirement-test") == 0;
+    bool fileSearchWakeupTest = count == 2 && wcscmp(args[1], L"--file-search-wakeup-test") == 0;
+    bool fileSearchBenchmark = count == 3 && wcscmp(args[1], L"--file-search-benchmark") == 0;
     bool statusTest = count == 2 && wcscmp(args[1], L"--status-statistics-test") == 0;
     bool statusBenchmark = count == 3 && wcscmp(args[1], L"--status-statistics-benchmark") == 0;
     bool commentTest = count == 2 && wcscmp(args[1], L"--comment-test") == 0;
@@ -80,6 +84,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
     bool configurationMode=configurationTest||themeReport||benchmark;
     bool refreshTest = count == 2 && wcscmp(args[1], L"--frame-refresh-test") == 0;
     bool refreshBenchmark = count == 3 && wcscmp(args[1], L"--frame-refresh-benchmark") == 0;
+    bool p005Benchmark = count == 2 && wcscmp(args[1], L"--p0-05-benchmark") == 0;
     bool modelineTest = count == 2 && wcscmp(args[1], L"--modeline-preference-test") == 0;
     bool modelineBenchmark = count == 2 && wcscmp(args[1], L"--modeline-preference-benchmark") == 0;
     bool transformTest = count == 2 && wcscmp(args[1], L"--edit-transform-test") == 0;
@@ -117,8 +122,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
         transformTest ||
         transformBenchmark ||
         searchRetirementTest ||
+        fileSearchWakeupTest ||
+        fileSearchBenchmark ||
         refreshTest ||
         refreshBenchmark ||
+        p005Benchmark ||
         indentTest ||
         indentBenchmark ||
         replacementTest ||
@@ -140,7 +148,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
     if (render) qaArtifactDirectory = std::filesystem::absolute(args[2]);
     ApplicationStartup startup;
     startup.isolated=fileWindowsTest || largeTest || smoke || report || render || pluginTest;
-    startup.pluginsEnabled = !fileWindowsTest && !(themeEnumerationTest || autosaveCaptureTest || sessionCaptureTest || saveWhitespaceTest || richTextTest || richTextBenchmark || modelineTest || modelineBenchmark || tabStripTest || transformTest || transformBenchmark || searchRetirementTest || refreshTest || refreshBenchmark || indentTest || indentBenchmark || statusTest || statusBenchmark || ordinaryTest || ordinaryBenchmark || largeTest || report || lexerBaseline || configurationMode);
+    startup.pluginsEnabled = !fileWindowsTest && !(themeEnumerationTest || autosaveCaptureTest || sessionCaptureTest || saveWhitespaceTest || richTextTest || richTextBenchmark || modelineTest || modelineBenchmark || tabStripTest || transformTest || transformBenchmark || searchRetirementTest || fileSearchWakeupTest || fileSearchBenchmark || refreshTest || refreshBenchmark || p005Benchmark || indentTest || indentBenchmark || statusTest || statusBenchmark || ordinaryTest || ordinaryBenchmark || largeTest || report || lexerBaseline || configurationMode);
     if (statusPresentation || statusPresentationBenchmark) startup.pluginsEnabled = false;
     if (smoke || render) {
         startup.onlyPlugin = noPluginsTest ? L"__no_plugins__.dll" : L"__bundled__";
@@ -177,6 +185,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
 #endif
             if (tabStripTest) { RunTabStripTests(frame, count == 3 ? args[2] : nullptr); }
             else if (searchRetirementTest) { RunSearchRetirementTests(frame); }
+            else if (fileSearchWakeupTest) { RunFileSearchWakeupTests(frame); }
+            else if (fileSearchBenchmark) { RunFileSearchWakeupBenchmark(frame, args[2]); }
             else if (modelineTest || modelineBenchmark) { RunModelinePreferenceTests(frame, modelineBenchmark); }
             else if (transformTest || transformBenchmark) { RunEditTransformTests(frame, transformBenchmark); }
             else if (saveWhitespaceTest) { RunSaveWhitespaceTests(frame, wcscmp(args[1], L"--save-whitespace-benchmark") == 0); }
@@ -187,6 +197,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
             else if (richTextTest || richTextBenchmark) { RunRichTextTests(frame, richTextBenchmark); }
             else if (refreshTest) { RunFrameRefreshTests(frame); }
             else if (refreshBenchmark) { RunFrameRefreshBenchmark(frame, wcscmp(args[2], L"baseline") == 0); }
+            else if (p005Benchmark) { RunP005Benchmarks(frame); }
             else if (statusPresentation || statusPresentationBenchmark) { RunStatusPresentationTests(frame, statusPresentationBenchmark); }
             else if (statusTest || statusBenchmark) { RunStatusStatisticsTests(frame, statusBenchmark ? args[2] : nullptr); }
             else if (commentTest || commentBenchmark) { RunCommentTests(frame, commentBenchmark); }

@@ -221,6 +221,111 @@ inline void RunStyleFeatureTests(EditorDocument& d) {
     {std::ifstream input(preferences,std::ios::binary);char bom[2]{};input.read(bom,2);require(static_cast<unsigned char>(bom[0])==255&&static_cast<unsigned char>(bom[1])==254);}
     WritePrivateProfileStringW(L"Test",L"Font",L"中文字体",preferences.c_str());wchar_t fontName[32]{};GetPrivateProfileStringW(L"Test",L"Font",L"",fontName,32,preferences.c_str());require(wcscmp(fontName,L"中文字体")==0);
     std::filesystem::remove_all(preferences.parent_path().parent_path(),cleanup);
+    // Verify highlightBlock incremental caching, invalidation, and zero cursor-move style reconfiguration.
+    {
+        struct BlockTrace {
+            SciFnDirect original = nullptr;
+            HWND window = nullptr;
+            LRESULT currentIndicator = 0;
+            size_t styleSets = 0, clearCalls = 0, fillCalls = 0;
+            intptr_t clearedBytes = 0, filledBytes = 0;
+        };
+        static thread_local BlockTrace* activeTrace = nullptr;
+        BlockTrace trace{d.directFunction, d.hwnd};
+        auto hook = [](sptr_t ptr, unsigned msg, uptr_t w, sptr_t l) -> sptr_t {
+            auto& t = *activeTrace;
+            if (msg == SCI_SETINDICATORCURRENT) t.currentIndicator = static_cast<LRESULT>(w);
+            if (t.currentIndicator == 11 || w == 11) {
+                if (msg == SCI_INDICSETSTYLE || msg == SCI_INDICSETFORE || msg == SCI_INDICSETALPHA) ++t.styleSets;
+                if (msg == SCI_INDICATORCLEARRANGE) { ++t.clearCalls; t.clearedBytes += static_cast<intptr_t>(l); }
+                if (msg == SCI_INDICATORFILLRANGE) { ++t.fillCalls; t.filledBytes += static_cast<intptr_t>(l); }
+            }
+            return t.original ? t.original(ptr, msg, w, l) : SendMessageW(t.window, msg, w, l);
+        };
+        d.style.highlightBlock = true;
+        d.style.matchBraces = false;
+        d.style.markOccurrences = 0;
+        d.style.scheme = 0;
+        d.path = L"blocks.cpp";
+        d.Load({"int a() {\n    int x = 1;\n    int y = 2;\n}\n\nint b() {\n    int z = 3;\n}\n"});
+        ConfigureDocumentStyle(d);
+        d.Send(SCI_COLOURISE, 0, -1);
+        require(d.Send(SCI_INDICGETSTYLE, 11) == INDIC_STRAIGHTBOX);
+        require(d.Send(SCI_INDICGETFORE, 11) == RGB(80, 120, 200));
+        require(d.Send(SCI_INDICGETALPHA, 11) == 12);
+        const auto blockAStart = d.Send(SCI_POSITIONFROMLINE, 0);
+        const auto blockAEnd = d.Send(SCI_GETLINEENDPOSITION, 3);
+        const auto blockBStart = d.Send(SCI_POSITIONFROMLINE, 5);
+        const auto blockBEnd = d.Send(SCI_GETLINEENDPOSITION, 7);
+        require(blockAEnd > blockAStart && blockBEnd > blockBStart && blockAEnd < blockBStart);
+        d.directFunction = hook;
+        activeTrace = &trace;
+        struct RestoreDirect {
+            EditorDocument& doc;
+            SciFnDirect orig;
+            ~RestoreDirect() { doc.directFunction = orig; activeTrace = nullptr; }
+        } restoreDirect{d, trace.original};
+        auto resetCounters = [&] { trace.styleSets = trace.clearCalls = trace.fillCalls = 0; trace.clearedBytes = trace.filledBytes = 0; };
+        auto moveToLine = [&](LRESULT line) {
+            d.Send(SCI_GOTOPOS, d.Send(SCI_POSITIONFROMLINE, line));
+            HandleStyleNotification(d, update);
+        };
+        // First caret inside block A fills only block A, with zero style reconfiguration.
+        resetCounters();
+        moveToLine(1);
+        require(d.style.highlightBlockValid && trace.styleSets == 0 && trace.clearCalls == 0 && trace.fillCalls == 1);
+        require(trace.filledBytes == blockAEnd - blockAStart);
+        require(d.Send(SCI_INDICATORVALUEAT, 11, blockAStart) != 0 && d.Send(SCI_INDICATORVALUEAT, 11, blockBStart) == 0);
+        // Moving within block A avoids clearing, filling, and style reconfiguration.
+        resetCounters();
+        moveToLine(2);
+        require(d.style.highlightBlockValid && trace.styleSets == 0 && trace.clearCalls == 0 && trace.fillCalls == 0);
+        // Moving to block B clears only block A (not full document) and fills only block B.
+        resetCounters();
+        moveToLine(6);
+        require(d.style.highlightBlockValid && trace.styleSets == 0 && trace.clearCalls == 1 && trace.fillCalls == 1);
+        require(trace.clearedBytes == blockAEnd - blockAStart && trace.filledBytes == blockBEnd - blockBStart);
+        require(d.Send(SCI_INDICATORVALUEAT, 11, blockAStart) == 0 && d.Send(SCI_INDICATORVALUEAT, 11, blockBStart) != 0);
+        // Moving outside any block clears only block B.
+        resetCounters();
+        moveToLine(4);
+        require(d.style.highlightBlockValid && trace.styleSets == 0 && trace.clearCalls == 1 && trace.fillCalls == 0);
+        require(trace.clearedBytes == blockBEnd - blockBStart && d.Send(SCI_INDICATORVALUEAT, 11, blockBStart) == 0);
+        // Invalidation on document modification before block B shifts tracked range accurately.
+        moveToLine(6);
+        d.Send(SCI_INSERTTEXT, 0, reinterpret_cast<LPARAM>("// prefix\n"));
+        require(!d.style.highlightBlockValid);
+        resetCounters();
+        moveToLine(2);
+        require(d.style.highlightBlockValid && trace.clearCalls == 1 && trace.clearedBytes == blockBEnd - blockBStart);
+        // Invalidation on fold-structure change.
+        SCNotification foldChanged{}; foldChanged.nmhdr.code = SCN_MODIFIED; foldChanged.modificationType = SC_MOD_CHANGEFOLD;
+        HandleStyleNotification(d, foldChanged);
+        require(!d.style.highlightBlockValid);
+        moveToLine(2);
+        require(d.style.highlightBlockValid);
+        // Invalidation on theme change and lexer change.
+        d.style.dark = !d.style.dark; ConfigureDocumentStyle(d);
+        require(!d.style.highlightBlockValid);
+        d.style.dark = !d.style.dark; ConfigureDocumentStyle(d);
+        moveToLine(2);
+        require(d.style.highlightBlockValid);
+        require(SelectDocumentScheme(d, L"txt"));
+        require(!d.style.highlightBlockValid && d.Send(SCI_INDICATORVALUEAT, 11, d.Send(SCI_POSITIONFROMLINE, 2)) == 0);
+        // Invalidation and incremental clear on feature toggle.
+        require(SelectDocumentScheme(d, L"cpp"));
+        moveToLine(2);
+        require(d.style.highlightBlockValid);
+        const auto activeLen = d.style.highlightBlockEnd - d.style.highlightBlockStart;
+        resetCounters();
+        require(ExecuteStyleCommand(d.hwnd, d, IDM_VIEW_HIGHLIGHTCURRENT_BLOCK));
+        require(!d.style.highlightBlock && !d.style.highlightBlockValid && trace.clearCalls == 1 && trace.clearedBytes == activeLen);
+        require(ExecuteStyleCommand(d.hwnd, d, IDM_VIEW_HIGHLIGHTCURRENT_BLOCK));
+        require(d.style.highlightBlock && !d.style.highlightBlockValid);
+        resetCounters();
+        moveToLine(2);
+        require(d.style.highlightBlockValid && trace.styleSets == 0 && trace.fillCalls == 1);
+    }
     d.Load({""});d.path.clear();d.style={};ConfigureDocumentStyle(d);d.Send(SCI_SETSAVEPOINT);
 }
 

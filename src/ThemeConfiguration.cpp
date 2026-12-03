@@ -1,17 +1,25 @@
 #include "LanguageConfiguration.h"
 #include "ConfigurationXml.h"
 #include <windows.h>
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <fstream>
+#include <mutex>
 #include <set>
 #include <sstream>
-#include <fstream>
-#include <iomanip>
 #include <stdexcept>
-#include <algorithm>
+#include <string_view>
+#include <unordered_set>
 #ifdef MULTIPAD4_THEME_ENUM_TEST
 #include "../tests/ThemeEnumerationHooks.h"
 #endif
 namespace {
-uint32_t Color(const std::wstring& value) {
+const std::wstring* FindAttribute(const ConfigurationXmlNode& node, std::wstring_view key) noexcept {
+    const auto found = node.attributes.find(key);
+    return found == node.attributes.end() ? nullptr : &found->second;
+}
+uint32_t Color(std::wstring_view value) {
     if (value.size() != 6) throw std::runtime_error("Color must contain six RGB hex digits");
     unsigned result = 0;
     for (wchar_t ch : value) {
@@ -24,53 +32,83 @@ uint32_t Color(const std::wstring& value) {
     }
     return result;
 }
+void AppendHex(std::wstring& out, uint32_t value) {
+    static constexpr wchar_t kHexDigits[] = L"0123456789ABCDEF";
+    if (value <= 0xFFFFFFu) {
+        const size_t offset = out.size();
+        out.resize(offset + 6);
+        for (int i = 5; i >= 0; --i) {
+            out[offset + static_cast<size_t>(i)] = kHexDigits[value & 0xFu];
+            value >>= 4;
+        }
+        return;
+    }
+    wchar_t buffer[16]{};
+    int pos = 16;
+    while (value) {
+        buffer[--pos] = kHexDigits[value & 0xFu];
+        value >>= 4;
+    }
+    out.append(buffer + pos, buffer + 16);
+}
 std::wstring Hex(uint32_t value) {
-    std::wostringstream out;
-    out << std::uppercase << std::hex << std::setw(6) << std::setfill(L'0') << value;
-    return out.str();
+    std::wstring result;
+    AppendHex(result, value);
+    return result;
+}
+void AppendInt(std::wstring& out, int value) {
+    char buffer[16];
+    const auto [ptr, ec] = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    (void)ec;
+    for (const char* it = buffer; it != ptr; ++it)
+        out.push_back(static_cast<wchar_t>(*it));
 }
 StylePatch ParsePatch(const ConfigurationXmlNode& node) {
     StylePatch result;
-    static const std::set<std::wstring> attributes = {L"id",          L"fg",    L"bg",     L"font",   L"size",
-                                                      L"decorations", L"clear", L"legacy", L"inherit"};
+    static constexpr std::array<std::wstring_view, 9> kAttributes = {
+        L"id", L"fg", L"bg", L"font", L"size", L"decorations", L"clear", L"legacy", L"inherit",
+    };
     for (const auto& [key, value] : node.attributes)
-        if (!attributes.contains(key) && !key.starts_with(L"x-"))
+        if (std::find(kAttributes.begin(), kAttributes.end(), std::wstring_view(key)) == kAttributes.end() &&
+            !key.starts_with(L"x-"))
             throw std::runtime_error("Unknown native theme style field: " + ConfigurationUtf8(key));
-    auto foreground = node.Attribute(L"fg");
-    auto background = node.Attribute(L"bg");
-    if (!foreground.empty()) result.foreground = Color(foreground);
-    if (!background.empty()) result.background = Color(background);
-    auto font = node.attributes.find(L"font");
-    if (font != node.attributes.end()) {
-        if (font->second.size() > 128 || font->second.find_first_of(L";\r\n") != std::wstring::npos)
+    if (const auto* foreground = FindAttribute(node, L"fg"); foreground && !foreground->empty())
+        result.foreground = Color(*foreground);
+    if (const auto* background = FindAttribute(node, L"bg"); background && !background->empty())
+        result.background = Color(*background);
+    if (const auto* font = FindAttribute(node, L"font")) {
+        if (font->size() > 128 || font->find_first_of(L";\r\n") != std::wstring::npos)
             throw std::runtime_error("Invalid font name");
-        result.font = font->second;
+        result.font = *font;
     }
-    auto size = node.Attribute(L"size");
-    if (!size.empty()) {
-        int number = static_cast<int>(ConfigurationInteger(size, 512));
+    if (const auto* size = FindAttribute(node, L"size"); size && !size->empty()) {
+        int number = static_cast<int>(ConfigurationInteger(*size, 512));
         if (number < 2) throw std::runtime_error("Invalid font size");
         result.size = number;
     }
-    auto flags = node.Attribute(L"decorations");
-    if (!flags.empty()) result.decorations = static_cast<unsigned>(ConfigurationInteger(flags, 7));
-    std::wistringstream clear(node.Attribute(L"clear"));
-    std::wstring field;
-    while (std::getline(clear, field, L',')) {
-        if (field == L"fg") {
-            result.foreground.reset();
-            result.clearForeground = true;
-        } else if (field == L"bg") {
-            result.background.reset();
-            result.clearBackground = true;
-        } else if (field == L"font")
-            result.font = L"";
-        else if (field == L"size")
-            result.size = 0;
-        else if (field == L"decorations")
-            result.decorations = 0;
-        else
-            throw std::runtime_error("Unknown theme clear field");
+    if (const auto* flags = FindAttribute(node, L"decorations"); flags && !flags->empty())
+        result.decorations = static_cast<unsigned>(ConfigurationInteger(*flags, 7));
+    if (const auto* clear = FindAttribute(node, L"clear")) {
+        std::wstring_view rest(*clear);
+        while (!rest.empty()) {
+            const auto comma = rest.find(L',');
+            const auto field = comma == std::wstring_view::npos ? rest : rest.substr(0, comma);
+            rest = comma == std::wstring_view::npos ? std::wstring_view{} : rest.substr(comma + 1);
+            if (field == L"fg") {
+                result.foreground.reset();
+                result.clearForeground = true;
+            } else if (field == L"bg") {
+                result.background.reset();
+                result.clearBackground = true;
+            } else if (field == L"font")
+                result.font = L"";
+            else if (field == L"size")
+                result.size = 0;
+            else if (field == L"decorations")
+                result.decorations = 0;
+            else
+                throw std::runtime_error("Unknown theme clear field");
+        }
     }
     return result;
 }
@@ -81,75 +119,189 @@ StylePatch Patch(const ConfigurationXmlNode& node) {
         throw ConfigurationValidationError(node.line, node.column, error.what());
     }
 }
-std::set<std::string> KnownStyles() {
-    std::set<std::string> result{"editor.default", "editor.selection",        "editor.selection.additional",
-                                 "editor.caret",   "editor.caret.additional", "editor.fold.margin"};
-    for (auto language : LanguageCatalog()) {
-        for (const auto& style : language->Styles)
-            result.insert(ConfigurationUtf8(style.id));
-        for (const auto& category : language->categories)
-            result.insert(category.id);
+struct KnownStyleIndex {
+    std::vector<std::string> ids;
+    bool Contains(std::string_view id) const noexcept {
+        const auto it = std::lower_bound(ids.begin(), ids.end(), id, std::less<>{});
+        return it != ids.end() && *it == id;
     }
-    return result;
+};
+struct KnownStyleCache {
+    std::mutex mutex;
+    uint64_t version = 0;
+    uint64_t rebuildCount = 0;
+    std::shared_ptr<const KnownStyleIndex> index;
+};
+KnownStyleCache& StyleCache() {
+    static KnownStyleCache cache;
+    return cache;
+}
+std::shared_ptr<const KnownStyleIndex> KnownStylesFor(const ConfigurationSnapshot& configuration) {
+    auto& cache = StyleCache();
+    std::lock_guard lock(cache.mutex);
+    if (cache.index && cache.version == configuration.version) return cache.index;
+    auto built = std::make_shared<KnownStyleIndex>();
+    size_t capacity = 6;
+    for (const auto* language : configuration.catalog)
+        capacity += language->Styles.size() + language->categories.size();
+    built->ids.reserve(capacity);
+    for (const char* builtin : {"editor.default", "editor.selection", "editor.selection.additional", "editor.caret",
+                                "editor.caret.additional", "editor.fold.margin"})
+        built->ids.emplace_back(builtin);
+    for (const auto* language : configuration.catalog) {
+        for (const auto& style : language->Styles)
+            built->ids.push_back(ConfigurationUtf8(style.id));
+        for (const auto& category : language->categories)
+            built->ids.push_back(category.id);
+    }
+    std::sort(built->ids.begin(), built->ids.end());
+    built->ids.erase(std::unique(built->ids.begin(), built->ids.end()), built->ids.end());
+    cache.version = configuration.version;
+    ++cache.rebuildCount;
+    cache.index = built;
+    return built;
 }
 void Report(ThemeDefinition& theme, const std::filesystem::path& file, const ConfigurationXmlNode& node,
             const std::string& status, const std::wstring& message) {
     theme.diagnostics.push_back({file.wstring(), message, node.line, node.column, status});
 }
+void AppendThemeStyleValue(const ThemeDefinition& theme, const std::string& id, std::wstring& result) {
+    result.clear();
+    auto legacy = theme.legacy.find(id);
+    if (legacy != theme.legacy.end()) result = legacy->second;
+    auto found = theme.styles.find(id);
+    if (found == theme.styles.end()) {
+        static constexpr std::array<std::pair<std::string_view, std::string_view>, 11> kFallbacks = {{
+            {"escapesequence", "string"},
+            {"formatspecifier", "string"},
+            {"macro", "preprocessor"},
+            {"taskmarker", "comment"},
+            {"formattedstring", "string"},
+            {"triplequotedfstring", "triplequotedstring"},
+            {"rawstring", "string"},
+            {"bytes", "string"},
+            {"triplequotedbytes", "triplequotedstring"},
+            {"templateliteral", "string"},
+            {"functiondefinition", "function"},
+        }};
+        auto dot = id.find('.');
+        if (dot != std::string::npos) {
+            const std::string_view suffix(id.data() + dot + 1, id.size() - dot - 1);
+            for (const auto& [from, to] : kFallbacks) {
+                if (from == suffix) {
+                    std::string fallbackId;
+                    fallbackId.reserve(dot + 1 + to.size());
+                    fallbackId.append(id, 0, dot + 1);
+                    fallbackId.append(to);
+                    found = theme.styles.find(fallbackId);
+                    break;
+                }
+            }
+        }
+    }
+    if (found == theme.styles.end()) return;
+    const auto& patch = found->second;
+    if (patch.foreground) {
+        result += L"; fore:#";
+        AppendHex(result, *patch.foreground);
+    } else if (patch.clearForeground)
+        result += L"; fore:inherit";
+    if (patch.background) {
+        result += L"; back:#";
+        AppendHex(result, *patch.background);
+    } else if (patch.clearBackground)
+        result += L"; back:inherit";
+    if (patch.font) {
+        result += L"; font:";
+        result += *patch.font;
+    }
+    if (patch.size) {
+        result += L"; size:";
+        AppendInt(result, *patch.size);
+    }
+    if (patch.decorations) {
+        unsigned flags = *patch.decorations;
+        result += L"; bold:";
+        result += (flags & 1) ? L"1" : L"0";
+        result += L"; italic:";
+        result += (flags & 2) ? L"1" : L"0";
+        result += L"; underline:";
+        result += (flags & 4) ? L"1" : L"0";
+    }
+}
+void HashBytes(uint64_t& hash, std::string_view bytes) noexcept {
+    for (unsigned char ch : bytes) {
+        hash ^= ch;
+        hash *= 1099511628211ULL;
+    }
+}
 std::shared_ptr<ThemeDefinition> DecodeTheme(const ConfigurationXmlNode& root, const std::filesystem::path& source) {
     auto result = std::make_shared<ThemeDefinition>();
     result->name = root.Attribute(L"name", source.stem().wstring());
-    auto known = KnownStyles();
+    const auto known = KnownStylesFor(*CurrentConfiguration());
     if (root.name == L"theme") {
-        if (root.Attribute(L"version") != L"1") throw std::runtime_error("Unsupported theme schema version");
-        std::set<std::string> ids;
+        if (const auto* version = FindAttribute(root, L"version"); !version || *version != L"1")
+            throw std::runtime_error("Unsupported theme schema version");
+        std::unordered_set<std::string> ids;
+        ids.reserve(root.children.size());
         for (const auto& node : root.children) {
             if (node.name == L"style") {
-                auto id = ConfigurationUtf8(node.Attribute(L"id"));
+                const auto* idAttr = FindAttribute(node, L"id");
+                auto id = idAttr ? ConfigurationUtf8(*idAttr) : std::string{};
                 if (!ids.insert(id).second) throw std::runtime_error("Duplicate theme style");
-                if (!known.contains(id)) {
+                if (!known->Contains(id)) {
                     Report(*result, source, node, "unsupported", L"Unknown semantic style: " + ConfigurationWide(id));
                     continue;
                 }
-                if (node.Attribute(L"inherit") == L"true") continue;
+                if (const auto* inherit = FindAttribute(node, L"inherit"); inherit && *inherit == L"true") continue;
                 for (const auto& [key, value] : node.attributes)
                     if (key.starts_with(L"x-"))
                         Report(*result, source, node, "unsupported", L"Ignored optional style attribute: " + key);
                 result->styles[id] = Patch(node);
-                if (node.attributes.contains(L"legacy")) {
-                    ValidateLegacyStyle(node.Attribute(L"legacy"));
-                    result->legacy[id] = node.Attribute(L"legacy");
+                if (const auto* legacy = FindAttribute(node, L"legacy")) {
+                    ValidateLegacyStyle(*legacy);
+                    result->legacy[id] = *legacy;
                 }
                 Report(*result, source, node, "exact", ConfigurationWide(id));
             } else if (node.name == L"keywords") {
-                auto id = ConfigurationUtf8(node.Attribute(L"language"));
+                const auto* langAttr = FindAttribute(node, L"language");
+                auto id = langAttr ? ConfigurationUtf8(*langAttr) : std::string{};
                 const auto& language = Language(id);
-                unsigned slot = static_cast<unsigned>(ConfigurationInteger(node.Attribute(L"slot"), 15));
+                const auto* slotAttr = FindAttribute(node, L"slot");
+                unsigned slot = static_cast<unsigned>(
+                    ConfigurationInteger(slotAttr ? std::wstring_view(*slotAttr) : std::wstring_view{}, 15));
                 if (slot >= language.keywordCount || ((language.keywordAttr >> (4 * slot)) & KeywordAttr_NoLexer))
                     throw std::runtime_error("Unsupported keyword slot");
                 auto key = std::make_pair(id, slot);
                 if (result->keywords.contains(key)) throw std::runtime_error("Duplicate keyword override");
-                auto mode = node.Attribute(L"mode", L"append");
+                const auto* modeAttr = FindAttribute(node, L"mode");
+                const std::wstring_view mode = modeAttr ? std::wstring_view(*modeAttr) : std::wstring_view(L"append");
                 if (mode != L"append" && mode != L"replace" && mode != L"inherit")
                     throw std::runtime_error("Invalid keyword merge mode");
                 if (mode != L"inherit")
                     result->keywords[key] =
                         (mode == L"replace" ? "replace:" : "append:") + ConfigurationUtf8(node.text);
             } else if (node.name == L"extensions") {
-                auto id = ConfigurationUtf8(node.Attribute(L"language"));
+                const auto* langAttr = FindAttribute(node, L"language");
+                auto id = langAttr ? ConfigurationUtf8(*langAttr) : std::string{};
                 if (Language(id).id == "global" || result->extensions.contains(id))
                     throw std::runtime_error("Duplicate/invalid extension language");
                 if (node.text.size() > 2048 || node.text.find_first_of(L"<>|/\\:\r\n") != std::wstring::npos)
                     throw std::runtime_error("Invalid filename extensions");
                 result->extensions[id] = node.text;
             } else if (node.name == L"diagnostic") {
-                auto status = ConfigurationUtf8(node.Attribute(L"status"));
+                const auto* statusAttr = FindAttribute(node, L"status");
+                auto status = statusAttr ? ConfigurationUtf8(*statusAttr) : std::string{};
                 if (status != "approximate" && status != "fallback" && status != "unsupported")
                     throw std::runtime_error("Invalid persisted diagnostic status");
-                result->diagnostics.push_back(
-                    {node.Attribute(L"source"), node.text,
-                     static_cast<unsigned>(ConfigurationInteger(node.Attribute(L"line", L"0"), UINT32_MAX)),
-                     static_cast<unsigned>(ConfigurationInteger(node.Attribute(L"column", L"0"), UINT32_MAX)), status});
+                const auto* lineAttr = FindAttribute(node, L"line");
+                const auto* columnAttr = FindAttribute(node, L"column");
+                result->diagnostics.push_back({node.Attribute(L"source"), node.text,
+                                               static_cast<unsigned>(ConfigurationInteger(
+                                                   lineAttr ? std::wstring_view(*lineAttr) : L"0", UINT32_MAX)),
+                                               static_cast<unsigned>(ConfigurationInteger(
+                                                   columnAttr ? std::wstring_view(*columnAttr) : L"0", UINT32_MAX)),
+                                               status});
             } else if (node.name.starts_with(L"x-"))
                 Report(*result, source, node, "unsupported", L"Ignored optional extension: " + node.name);
             else
@@ -157,17 +309,32 @@ std::shared_ptr<ThemeDefinition> DecodeTheme(const ConfigurationXmlNode& root, c
         }
     } else
         throw std::runtime_error("Expected a MultiPad4 theme document");
-    std::string fingerprint;
-    for (const auto& [id, patch] : result->styles)
-        fingerprint += id + ConfigurationUtf8(ThemeStyleValue(*result, id));
-    for (const auto& [key, value] : result->keywords)
-        fingerprint += key.first + std::to_string(key.second) + value;
-    for (const auto& [id, value] : result->extensions)
-        fingerprint += id + ConfigurationUtf8(value);
     result->version = 14695981039346656037ULL;
-    for (unsigned char ch : fingerprint) {
-        result->version ^= ch;
-        result->version *= 1099511628211ULL;
+    std::wstring styledValue;
+    std::string utf8Buffer;
+    for (const auto& [id, patch] : result->styles) {
+        (void)patch;
+        HashBytes(result->version, id);
+        AppendThemeStyleValue(*result, id, styledValue);
+        if (!styledValue.empty()) {
+            utf8Buffer = ConfigurationUtf8(styledValue);
+            HashBytes(result->version, utf8Buffer);
+        }
+    }
+    for (const auto& [key, value] : result->keywords) {
+        HashBytes(result->version, key.first);
+        char slotBuf[16];
+        const auto [ptr, ec] = std::to_chars(slotBuf, slotBuf + sizeof(slotBuf), key.second);
+        (void)ec;
+        HashBytes(result->version, std::string_view(slotBuf, static_cast<size_t>(ptr - slotBuf)));
+        HashBytes(result->version, value);
+    }
+    for (const auto& [id, value] : result->extensions) {
+        HashBytes(result->version, id);
+        if (!value.empty()) {
+            utf8Buffer = ConfigurationUtf8(value);
+            HashBytes(result->version, utf8Buffer);
+        }
     }
     return result;
 }
@@ -226,46 +393,22 @@ std::shared_ptr<const ThemeDefinition> DefaultTheme(bool dark) {
     }
     return cached;
 }
+void InvalidateThemeKnownStyles() {
+    auto& cache = StyleCache();
+    std::lock_guard lock(cache.mutex);
+    cache.index.reset();
+    cache.version = 0;
+}
+#ifdef MULTIPAD4_TESTING
+ThemeKnownStyleCacheState CurrentThemeKnownStyleCacheState() {
+    auto& cache = StyleCache();
+    std::lock_guard lock(cache.mutex);
+    return {cache.version, cache.rebuildCount, cache.index ? cache.index->ids.size() : 0, bool(cache.index)};
+}
+#endif
 std::wstring ThemeStyleValue(const ThemeDefinition& theme, const std::string& id) {
     std::wstring result;
-    auto legacy = theme.legacy.find(id);
-    if (legacy != theme.legacy.end()) result = legacy->second;
-    auto found = theme.styles.find(id);
-    if (found == theme.styles.end()) {
-        static const std::map<std::string, std::string> fallbacks = {{"escapesequence", "string"},
-                                                                     {"formatspecifier", "string"},
-                                                                     {"macro", "preprocessor"},
-                                                                     {"taskmarker", "comment"},
-                                                                     {"formattedstring", "string"},
-                                                                     {"triplequotedfstring", "triplequotedstring"},
-                                                                     {"rawstring", "string"},
-                                                                     {"bytes", "string"},
-                                                                     {"triplequotedbytes", "triplequotedstring"},
-                                                                     {"templateliteral", "string"},
-                                                                     {"functiondefinition", "function"}};
-        auto dot = id.find('.');
-        if (dot != std::string::npos) {
-            auto fallback = fallbacks.find(id.substr(dot + 1));
-            if (fallback != fallbacks.end()) found = theme.styles.find(id.substr(0, dot + 1) + fallback->second);
-        }
-    }
-    if (found == theme.styles.end()) return result;
-    const auto& patch = found->second;
-    if (patch.foreground)
-        result += L"; fore:#" + Hex(*patch.foreground);
-    else if (patch.clearForeground)
-        result += L"; fore:inherit";
-    if (patch.background)
-        result += L"; back:#" + Hex(*patch.background);
-    else if (patch.clearBackground)
-        result += L"; back:inherit";
-    if (patch.font) result += L"; font:" + *patch.font;
-    if (patch.size) result += L"; size:" + std::to_wstring(*patch.size);
-    if (patch.decorations) {
-        unsigned flags = *patch.decorations;
-        result += L"; bold:" + std::to_wstring(flags & 1 ? 1 : 0) + L"; italic:" + std::to_wstring(flags & 2 ? 1 : 0) +
-                  L"; underline:" + std::to_wstring(flags & 4 ? 1 : 0);
-    }
+    AppendThemeStyleValue(theme, id, result);
     return result;
 }
 std::shared_ptr<const ConfigurationSnapshot>

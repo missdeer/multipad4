@@ -23,6 +23,12 @@ class SearchResultsPane : public PaneWindow<SearchResultsPane> {
     void CreatePane(MainFrame& frame);
     void Reveal();
     void Clear();
+    struct Batch {
+        SearchResultsPane& pane;
+        int exceptions;
+        explicit Batch(SearchResultsPane& pane);
+        ~Batch() noexcept(false);
+    };
     void Begin(const std::wstring& query);
     void Add(EditorDocument& document, const std::vector<SearchMatch>& matches);
     void AddOrdinary(EditorDocument& document, std::shared_ptr<OrdinarySearchResult> result);
@@ -81,12 +87,6 @@ class SearchResultsPane : public PaneWindow<SearchResultsPane> {
     unsigned batchDepth = 0;
     bool changingText = false;
     size_t pendingStyle = SIZE_MAX;
-    struct Batch {
-        SearchResultsPane& pane;
-        int exceptions;
-        explicit Batch(SearchResultsPane& pane);
-        ~Batch() noexcept(false);
-    };
     void CommitRows();
     void StyleRows(size_t first, size_t last = SIZE_MAX);
     size_t header = 0;

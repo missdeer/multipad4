@@ -118,3 +118,13 @@ const char* const* ConfigurationDialectWords(int command);
 std::wstring ThemeStyleValue(const ThemeDefinition& theme, const std::string& id);
 std::shared_ptr<const ConfigurationSnapshot>
 ConfigurationWithTheme(const std::shared_ptr<const ConfigurationSnapshot>& base, const ThemeDefinition& theme);
+void InvalidateThemeKnownStyles();
+#ifdef MULTIPAD4_TESTING
+struct ThemeKnownStyleCacheState {
+    uint64_t snapshotVersion = 0;
+    uint64_t rebuildCount = 0;
+    size_t styleCount = 0;
+    bool valid = false;
+};
+ThemeKnownStyleCacheState CurrentThemeKnownStyleCacheState();
+#endif

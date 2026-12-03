@@ -245,29 +245,55 @@ std::optional<std::filesystem::path> SearchWalker::Next(const std::atomic<bool>&
     return {};
 }
 struct FileSearch::State {
+    struct QueuedResult {
+        FileSearchResult result;
+        size_t bytes = 0;
+    };
     std::shared_ptr<work::SearchPermit> permit;
     SearchWalker walker;
     large::SearchOptions pattern;
     std::vector<std::filesystem::path> openPaths;
     std::unique_ptr<OpenFileIndex> openFiles;
     std::once_flag openIndexOnce;
+    std::function<void()> onNotify;
+    size_t maxQueuedResults = 64;
+    size_t maxQueuedBytes = 16 * 1024 * 1024;
     std::atomic<bool> cancel{false};
     std::atomic<size_t> errors{0};
     std::mutex walkMutex, resultMutex;
     std::condition_variable space;
-    std::deque<FileSearchResult> results;
+    std::deque<QueuedResult> results;
+    size_t queuedBytes = 0;
     std::vector<work::SearchTask<void>> tasks;
     unsigned workers;
+    size_t launchedWorkers = 0;
+    size_t finishedWorkers = 0;
     bool started = false;
+    bool launching = false;
     State(const DirectorySearchOptions& options, large::SearchOptions search,
-          std::vector<std::filesystem::path> openDocuments)
+          std::vector<std::filesystem::path> openDocuments, std::function<void()> notifyCallback)
         : walker(options), pattern(std::move(search)), openPaths(std::move(openDocuments)),
+          onNotify(std::move(notifyCallback)),
+          maxQueuedResults(options.maxQueuedResults ? options.maxQueuedResults : 64),
+          maxQueuedBytes(options.maxQueuedBytes ? options.maxQueuedBytes : 16 * 1024 * 1024),
           workers((std::min)(8u, options.workers ? options.workers : work::Concurrency())) {
         pattern.workers = 1;
         large::Search validate({}, Encoding::Utf8, pattern);
     }
     void Run();
-    void Publish(FileSearchResult result);
+    void Publish(FileSearchResult result, size_t itemBytes);
+    void Notify() {
+        if (onNotify) onNotify();
+    }
+    void OnWorkerDone() {
+        bool notify = false;
+        {
+            std::lock_guard guard(resultMutex);
+            ++finishedWorkers;
+            notify = !launching && finishedWorkers == launchedWorkers;
+        }
+        if (notify) Notify();
+    }
     void Cancel() {
         {
             std::lock_guard guard(resultMutex);
@@ -277,29 +303,57 @@ struct FileSearch::State {
     }
 };
 FileSearch::FileSearch(const DirectorySearchOptions& options, large::SearchOptions search,
-                       std::vector<std::filesystem::path> openDocuments)
-    : state(std::make_shared<State>(options, std::move(search), std::move(openDocuments))) {
+                       std::vector<std::filesystem::path> openDocuments, std::function<void()> onNotify)
+    : state(std::make_shared<State>(options, std::move(search), std::move(openDocuments), std::move(onNotify))) {
     Start();
 }
 void FileSearch::Start() {
     if (state->started || state->cancel.load()) return;
     state->permit = work::TrySearchPermit();
     if (!state->permit) return;
-    state->started = true;
+    {
+        std::lock_guard guard(state->resultMutex);
+        state->started = true;
+        state->launching = true;
+        state->launchedWorkers = 0;
+        state->finishedWorkers = 0;
+    }
+    bool notifyOnFinish = false;
     try {
         state->tasks.reserve(state->workers);
         for (unsigned i = 0; i < state->workers; ++i) {
+            {
+                std::lock_guard guard(state->resultMutex);
+                if (state->cancel.load()) break;
+                ++state->launchedWorkers;
+            }
             state->tasks.emplace_back(
-                state->permit, [state = state](const auto&) { state->Run(); }, [state = state] { state->Cancel(); });
+                state->permit, [state = state](const auto&) { state->Run(); }, [state = state] { state->Cancel(); },
+                [state = state] { state->OnWorkerDone(); });
             if (!state->tasks.back().Valid()) {
+                state->tasks.pop_back();
+                {
+                    std::lock_guard guard(state->resultMutex);
+                    --state->launchedWorkers;
+                }
                 state->Cancel();
                 break;
             }
         }
+        {
+            std::lock_guard guard(state->resultMutex);
+            state->launching = false;
+            notifyOnFinish = state->finishedWorkers == state->launchedWorkers || state->cancel.load();
+        }
     } catch (...) {
+        {
+            std::lock_guard guard(state->resultMutex);
+            state->launching = false;
+        }
         Stop();
         throw;
     }
+    if (notifyOnFinish) state->Notify();
 }
 FileSearch::~FileSearch() {
     Stop();
@@ -317,28 +371,48 @@ size_t FileSearch::Errors() const {
 std::shared_ptr<work::SearchPermit> FileSearch::WorkerPermit() const {
     return state->permit;
 }
-void FileSearch::State::Publish(FileSearchResult result) {
-    std::unique_lock lock(resultMutex);
-    space.wait(lock, [&] { return cancel.load() || results.size() < 8; });
-    if (!cancel.load()) results.push_back(std::move(result));
+void FileSearch::State::Publish(FileSearchResult result, size_t itemBytes) {
+    {
+        std::unique_lock lock(resultMutex);
+        space.wait(lock, [&] {
+            return cancel.load(std::memory_order_acquire) || results.empty() ||
+                   (results.size() < maxQueuedResults && queuedBytes + itemBytes <= maxQueuedBytes);
+        });
+        if (cancel.load(std::memory_order_acquire)) return;
+        results.push_back({std::move(result), itemBytes});
+        queuedBytes += itemBytes;
+    }
+    Notify();
 }
 bool FileSearch::Poll(FileSearchResult& result) {
     Start();
     std::lock_guard lock(state->resultMutex);
     if (state->results.empty()) return false;
-    result = std::move(state->results.front());
+    auto entry = std::move(state->results.front());
     state->results.pop_front();
-    state->space.notify_one();
+    state->queuedBytes -= entry.bytes;
+    result = std::move(entry.result);
+    state->space.notify_all();
     return true;
+}
+bool FileSearch::HasQueuedResults() const {
+    std::lock_guard lock(state->resultMutex);
+    return !state->results.empty();
+}
+size_t FileSearch::QueuedCount() const {
+    std::lock_guard lock(state->resultMutex);
+    return state->results.size();
+}
+size_t FileSearch::QueuedBytes() const {
+    std::lock_guard lock(state->resultMutex);
+    return state->queuedBytes;
 }
 bool FileSearch::Done() {
     Start();
     std::lock_guard lock(state->resultMutex);
-    const bool done =
-        state->results.empty() &&
-        (state->cancel.load() || (state->started && std::all_of(state->tasks.begin(), state->tasks.end(),
-                                                                [](const auto& task) { return task.Ready(); })));
-    return done;
+    return state->results.empty() &&
+           (state->cancel.load() ||
+            (state->started && !state->launching && state->finishedWorkers == state->launchedWorkers));
 }
 void FileSearch::State::Run() {
     try {
@@ -361,7 +435,7 @@ void FileSearch::State::Run() {
                     result.openDocument = std::filesystem::equivalent(openPaths[*index], *path, error);
                 }
                 if (result.openDocument) {
-                    Publish(std::move(result));
+                    Publish(std::move(result), 0);
                     continue;
                 }
                 matcher.Rebase({});
@@ -495,7 +569,10 @@ void FileSearch::State::Run() {
                         std::filesystem::file_size(*path) != result.originalSize)
                         throw std::runtime_error("File changed while searching.");
                     sourceGuard.reset();
-                    Publish(std::move(result));
+                    const size_t resultBytes =
+                        (spool.file != INVALID_HANDLE_VALUE ? size_t(64 * 1024) : text->size()) +
+                        (std::min)(archive->Count(), size_t(4096)) * 32;
+                    Publish(std::move(result), resultBytes);
                 }
             } catch (const std::exception&) {
                 if (!cancel.load()) ++errors;

@@ -293,12 +293,20 @@ void EditorDocument::LoadStream(size_t reserve, int additionalDocumentOptions,
         LRESULT value;
         ~DocumentReference() { editor.Send(SCI_RELEASEDOCUMENT, 0, value); }
     } retained{*this, oldDocument};
+    const bool oldHighlightValid = style.highlightBlockValid;
+    const auto oldHighlightStart = style.highlightBlockStart, oldHighlightEnd = style.highlightBlockEnd;
+    style.highlightBlockValid = false;
+    style.highlightBlockStart = -1;
+    style.highlightBlockEnd = -1;
     Send(SCI_SETDOCPOINTER, 0, stagedDocument);
     tick = LoadClock::now();
     try {
         ConfigureLexer();
         loadMetrics.configure = LoadElapsed(tick);
     } catch (...) {
+        style.highlightBlockValid = oldHighlightValid;
+        style.highlightBlockStart = oldHighlightStart;
+        style.highlightBlockEnd = oldHighlightEnd;
         Send(SCI_SETDOCPOINTER, 0, oldDocument);
         Send(SCI_SETSEL, oldAnchor, oldPosition);
         throw;

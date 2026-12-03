@@ -59,6 +59,12 @@ HWND FindReusableWindow(const AppSettings& settings) {
     return nullptr;
 }
 
+void ApplyThreadUILanguage(const AppSettings& settings, bool isolated) {
+    SetThreadUILanguage(isolated
+                            ? MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US)
+                            : LanguageForCommand(settings.Get(IDM_LANG_USER_DEFAULT, IDM_LANG_USER_DEFAULT)));
+}
+
 void FinishPluginMaintenance(const PluginMaintenance& task) {
     std::string failure;
     const auto log = task.directory / L"result.log";
@@ -111,54 +117,29 @@ int RunApplication(HINSTANCE instance, int show, const ApplicationStartup& start
     }
     const auto updateRestart = TakeAppUpdateRestart();
 
-    HRESULT hr = OleInitialize(nullptr);
-    if (FAILED(hr)) return 1;
-    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_WIN95_CLASSES | ICC_BAR_CLASSES};
-    InitCommonControlsEx(&controls);
-    SetCurrentProcessExplicitAppUserModelID(L"MultiPad4.Editor");
-    extern UINT g_uSystemDPI;
-    g_uSystemDPI = GetDpiForSystem();
-    if (!Scintilla_RegisterClasses(instance)) {
-        OleUninitialize();
-        return 2;
-    }
-
     int result = 0;
-    std::optional<PluginMaintenance> pendingPluginMaintenance;
-    std::unique_ptr<StagedAppUpdate> pendingUpdate;
-    std::filesystem::path updateSettingsPath;
-    {
-        MainFrame frame;
-        StartupLock startupLock;
-        bool startupReady = startup.isolated || startupLock.Acquire();
-        frame.plugins.enabled = startup.pluginsEnabled;
-        frame.plugins.onlyModule = startup.onlyPlugin;
-        frame.plugins.bundledModules = startup.bundledModules;
-        frame.settings.Initialize(startup.isolated);
-        SetThreadUILanguage(startup.isolated
-                                ? MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US)
-                                : LanguageForCommand(frame.settings.Get(IDM_LANG_USER_DEFAULT, IDM_LANG_USER_DEFAULT)));
-        SetConfigurationUserDirectory(frame.settings.path.parent_path());
-        if (frame.settings.persistent) LoadStylePreferences(frame.settings.path.c_str());
-        if (frame.settings.persistent) LoadEditPreferences(frame.settings.path);
-        ParsedCommandLine options;
-        bool reused = !startupReady;
-        if (!startupReady) {
-            MessageBoxW(nullptr, L"Cannot synchronize with another MultiPad4 startup. Please try again.", L"MultiPad4",
-                        MB_ICONERROR);
-            result = 6;
-        }
-        if (startupReady && !startup.isolated) {
-            try {
-                options = ParseCommandLine(GetCommandLineW());
-                if (!options.appId.empty()) SetCurrentProcessExplicitAppUserModelID(options.appId.c_str());
-                if (RelaunchElevatedIfRequested(options)) reused = true;
-                bool singleInstance =
-                    options.singleFileInstance || frame.settings.Get(IDM_VIEW_SINGLEFILEINSTANCE, 1) != 0;
-                bool reuse = options.reuseWindow >= 0 ? options.reuseWindow != 0
-                                                      : singleInstance || frame.settings.Get(IDM_VIEW_REUSEWINDOW) != 0;
-                if (!reused && reuse && !updateRestart) {
-                    if (HWND existing = FindReusableWindow(frame.settings)) {
+    AppSettings settings;
+    settings.Initialize(startup.isolated);
+    StartupLock startupLock;
+    const bool startupReady = startup.isolated || startupLock.Acquire();
+    ParsedCommandLine options;
+    bool reused = !startupReady;
+    if (!startupReady) {
+        ApplyThreadUILanguage(settings, startup.isolated);
+        MessageBoxW(nullptr, L"Cannot synchronize with another MultiPad4 startup. Please try again.", L"MultiPad4",
+                    MB_ICONERROR);
+        result = 6;
+    } else if (!startup.isolated) {
+        try {
+            options = ParseCommandLine(GetCommandLineW());
+            if (RelaunchElevatedIfRequested(options)) reused = true;
+            if (!reused && !updateRestart && options.reuseWindow != 0) {
+                const bool singleInstance =
+                    options.singleFileInstance || settings.Get(IDM_VIEW_SINGLEFILEINSTANCE, 1) != 0;
+                const bool reuse =
+                    options.reuseWindow > 0 || singleInstance || settings.Get(IDM_VIEW_REUSEWINDOW) != 0;
+                if (reuse) {
+                    if (HWND existing = FindReusableWindow(settings)) {
                         auto text = std::filesystem::current_path().wstring() + L"\n" + GetCommandLineW();
                         COPYDATASTRUCT data{0x4D503434, static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t)),
                                             text.data()};
@@ -168,6 +149,7 @@ int RunApplication(HINSTANCE instance, int show, const ApplicationStartup& start
                                                      SMTO_ABORTIFHUNG, 5000, &accepted) &&
                                  accepted;
                         if (!reused && singleInstance) {
+                            ApplyThreadUILanguage(settings, startup.isolated);
                             MessageBoxW(nullptr,
                                         L"The existing MultiPad4 window could not accept the command. Please try again "
                                         L"when it is available.",
@@ -177,19 +159,50 @@ int RunApplication(HINSTANCE instance, int show, const ApplicationStartup& start
                         }
                     }
                 }
-            } catch (const std::exception& error) {
-                auto text = files::FromUtf8(error.what());
-                MessageBoxW(nullptr, text.c_str(), L"Command Line", MB_ICONERROR);
-                reused = true;
-                result = 5;
             }
+        } catch (const std::exception& error) {
+            ApplyThreadUILanguage(settings, startup.isolated);
+            auto text = files::FromUtf8(error.what());
+            MessageBoxW(nullptr, text.c_str(), L"Command Line", MB_ICONERROR);
+            reused = true;
+            result = 5;
         }
+    }
+    if (reused) {
+        if (startup.beforeOleShutdown) result = startup.beforeOleShutdown(result);
+        return result;
+    }
+
+    HRESULT hr = OleInitialize(nullptr);
+    if (FAILED(hr)) return 1;
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_WIN95_CLASSES | ICC_BAR_CLASSES};
+    InitCommonControlsEx(&controls);
+    SetCurrentProcessExplicitAppUserModelID(options.appId.empty() ? L"MultiPad4.Editor" : options.appId.c_str());
+    extern UINT g_uSystemDPI;
+    g_uSystemDPI = GetDpiForSystem();
+    if (!Scintilla_RegisterClasses(instance)) {
+        OleUninitialize();
+        return 2;
+    }
+
+    std::optional<PluginMaintenance> pendingPluginMaintenance;
+    std::unique_ptr<StagedAppUpdate> pendingUpdate;
+    std::filesystem::path updateSettingsPath;
+    {
+        MainFrame frame;
+        frame.plugins.enabled = startup.pluginsEnabled;
+        frame.plugins.onlyModule = startup.onlyPlugin;
+        frame.plugins.bundledModules = startup.bundledModules;
+        frame.settings = std::move(settings);
+        ApplyThreadUILanguage(frame.settings, startup.isolated);
+        SetConfigurationUserDirectory(frame.settings.path.parent_path());
+        if (frame.settings.persistent) LoadStylePreferences(frame.settings.path.c_str());
+        if (frame.settings.persistent) LoadEditPreferences(frame.settings.path);
         frame.appUpdater.enabled =
             MULTIPAD4_UPDATE_ASSET[0] && frame.settings.persistent && !options.print && !options.help;
         if (updateRestart) frame.appUpdater.nextCheck = std::chrono::steady_clock::now() + std::chrono::hours(24);
         RECT rect{80, 60, 1280, 860};
-        if (reused) {
-        } else if (!frame.Create(rect, instance))
+        if (!frame.Create(rect, instance))
             result = 3;
         else if (startup.run)
             result = startup.run(frame);
@@ -241,6 +254,7 @@ int RunApplication(HINSTANCE instance, int show, const ApplicationStartup& start
             }
         }
     }
+    startupLock.Release();
     Scintilla_ReleaseResources();
     if (startup.beforeOleShutdown) result = startup.beforeOleShutdown(result);
     OleUninitialize();

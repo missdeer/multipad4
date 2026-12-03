@@ -249,6 +249,119 @@ int main(int argc, char** argv) {
         const auto legacy = files::FromCodePage(1252);
         files::WriteAtomic(streamedPath, {"# coding: windows-1252\nneedle" + std::string(2 * 1024 * 1024, 'x') + "é", legacy});
         Check(Collect(options, pattern).at(streamedPath).archive->Count() == 1);
+
+        // Regression: item-count backpressure bounds queue depth and still delivers all matches.
+        {
+            const auto bpDir = root / L"bp_items";
+            std::filesystem::create_directories(bpDir);
+            for (int i = 0; i < 20; ++i)
+                files::WriteAtomic(bpDir / (std::to_wstring(i) + L".txt"), {"needle\n"});
+            files::DirectorySearchOptions bpOpts{bpDir, L"*.txt"};
+            bpOpts.workers = 4;
+            bpOpts.maxQueuedResults = 3;
+            bpOpts.maxQueuedBytes = 64 * 1024 * 1024;
+            files::FileSearch bpSearch(bpOpts, {L"needle", false, true});
+            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+            Check(bpSearch.QueuedCount() <= 3);
+            size_t seen = 0;
+            const auto bpDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            while (!bpSearch.Done()) {
+                files::FileSearchResult r;
+                while (bpSearch.Poll(r)) ++seen;
+                Check(std::chrono::steady_clock::now() < bpDeadline);
+                std::this_thread::yield();
+            }
+            Check(seen == 20 && bpSearch.Errors() == 0);
+        }
+
+        // Regression: snapshot-memory backpressure bounds queued bytes without deadlocking oversized items.
+        {
+            const auto memDir = root / L"bp_bytes";
+            std::filesystem::create_directories(memDir);
+            const std::string payload = "needle\n" + std::string(100 * 1024, 'a');
+            for (int i = 0; i < 10; ++i)
+                files::WriteAtomic(memDir / (std::to_wstring(i) + L".txt"), {payload});
+            files::DirectorySearchOptions memOpts{memDir, L"*.txt"};
+            memOpts.workers = 4;
+            memOpts.maxQueuedResults = 64;
+            memOpts.maxQueuedBytes = 128 * 1024;
+            files::FileSearch memSearch(memOpts, {L"needle", false, true});
+            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+            Check(memSearch.QueuedCount() <= 1 && memSearch.QueuedBytes() <= 128 * 1024);
+            size_t seen = 0;
+            const auto memDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            while (!memSearch.Done()) {
+                files::FileSearchResult r;
+                while (memSearch.Poll(r)) ++seen;
+                Check(std::chrono::steady_clock::now() < memDeadline);
+                std::this_thread::yield();
+            }
+            Check(seen == 10 && memSearch.Errors() == 0);
+
+            // Single item larger than maxQueuedBytes must still publish when queue is empty, then Stop() unblocks waiters.
+            memOpts.maxQueuedBytes = 1024;
+            files::FileSearch cancelSearch(memOpts, {L"needle", false, true});
+            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+            Check(cancelSearch.QueuedCount() == 1);
+            const auto stopBegin = std::chrono::steady_clock::now();
+            cancelSearch.Stop();
+            Check(std::chrono::steady_clock::now() - stopBegin < std::chrono::milliseconds(200));
+            files::FileSearchResult r;
+            while (cancelSearch.Poll(r)) {}
+            Check(cancelSearch.Done());
+        }
+
+        // Regression: coalesced notification flag reset race never loses wakeups across 8 workers.
+        {
+            const auto raceDir = root / L"wakeup_race";
+            std::filesystem::create_directories(raceDir);
+            for (int i = 0; i < 150; ++i)
+                files::WriteAtomic(raceDir / (std::to_wstring(i) + L".txt"), {"needle\n"});
+            files::DirectorySearchOptions raceOpts{raceDir, L"*.txt"};
+            raceOpts.workers = 8;
+            raceOpts.maxQueuedResults = 16;
+            for (int round = 0; round < 3; ++round) {
+                std::mutex wakeMutex;
+                std::condition_variable wakeCv;
+                std::atomic<bool> pending{false};
+                bool wakeSignal = false;
+                size_t notifyCalls = 0;
+                auto notify = [&] {
+                    if (pending.load(std::memory_order_seq_cst)) return;
+                    std::lock_guard guard(wakeMutex);
+                    if (pending.load(std::memory_order_relaxed)) return;
+                    pending.store(true, std::memory_order_seq_cst);
+                    wakeSignal = true;
+                    ++notifyCalls;
+                    wakeCv.notify_one();
+                };
+                files::FileSearch search(raceOpts, {L"needle", false, true}, {}, notify);
+                notify();
+                size_t collected = 0;
+                const auto raceDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                for (;;) {
+                    {
+                        std::unique_lock lock(wakeMutex);
+                        Check(wakeCv.wait_until(lock, raceDeadline, [&] { return wakeSignal; }));
+                        wakeSignal = false;
+                        pending.store(false, std::memory_order_seq_cst);
+                    }
+                    files::FileSearchResult r;
+                    size_t batch = 0;
+                    while (batch < 5 && search.Poll(r)) {
+                        ++collected;
+                        ++batch;
+                    }
+                    if (search.HasQueuedResults()) {
+                        notify();
+                        continue;
+                    }
+                    if (search.Done()) break;
+                }
+                Check(collected == 150 && search.Errors() == 0 && notifyCalls > 0);
+            }
+        }
+
         std::filesystem::remove_all(root); std::cout << "File search tests passed.\n"; return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n'; std::filesystem::remove_all(root); return 1;

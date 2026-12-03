@@ -452,6 +452,7 @@ bool ReloadLanguageConfiguration(const std::filesystem::path& file) {
             }
         }
         current = std::move(candidate);
+        InvalidateThemeKnownStyles();
         return true;
     } catch (const std::exception& error) {
         Diagnostic(activeSource, error);
