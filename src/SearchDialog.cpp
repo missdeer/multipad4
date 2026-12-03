@@ -1073,6 +1073,16 @@ void SearchDialog::ReplaceFileStep() {
         }
         return false;
     };
+    auto candidateMemoryBytes = [&](const ReplaceCandidate& candidate, const EditorDocument* open) {
+        return open ? static_cast<size_t>(open->Send(SCI_GETLENGTH))
+                    : static_cast<size_t>((std::min)(candidate.fileSize,
+                                                     static_cast<unsigned long long>(MaxInFlightBytes)));
+    };
+    auto canAdmitCandidate = [&](const ReplaceCandidate& candidate, const EditorDocument* open) {
+        return replaceTasks.empty() ||
+               (replaceTasks.size() < maxTasks &&
+                inFlightBytes() + candidateMemoryBytes(candidate, open) <= MaxInFlightBytes);
+    };
     auto requeueAliases = [&] {
         while (!replaceBlockedAliases.empty()) {
             replacePendingPaths.push_front(std::move(replaceBlockedAliases.back()));
@@ -1409,13 +1419,8 @@ void SearchDialog::ReplaceFileStep() {
                     madeProgress = iterationProgress = true;
                     continue;
                 }
-                const size_t candidateBytes =
-                    open ? static_cast<size_t>(open->Send(SCI_GETLENGTH))
-                         : static_cast<size_t>((std::min)(front.fileSize,
-                                                          static_cast<unsigned long long>(MaxInFlightBytes)));
-                if (!replaceTasks.empty() &&
-                    (replaceTasks.size() >= maxTasks || inFlightBytes() + candidateBytes > MaxInFlightBytes))
-                    break;
+                const size_t candidateBytes = candidateMemoryBytes(front, open);
+                if (!canAdmitCandidate(front, open)) break;
 
                 auto candidate = std::move(front);
                 replacePendingPaths.pop_front();
@@ -1487,11 +1492,21 @@ void SearchDialog::ReplaceFileStep() {
                 return false;
             return true;
         });
+    bool canAdmitPending = false;
+    if (!replacePendingPaths.empty()) {
+        if (replaceTasks.empty()) {
+            canAdmitPending = true;
+        } else if (replaceTasks.size() < maxTasks) {
+            const auto& front = replacePendingPaths.front();
+            EditorDocument* open = FindOpenFile(front.path);
+            if (!hasActiveIdentity(open ? open->searchIdentity : 0, front.physicalId))
+                canAdmitPending = canAdmitCandidate(front, open);
+        }
+    }
     const bool canAdmitWork =
         (!replaceWalk && !replaceWalkDone &&
          replacePendingPaths.size() + replaceBlockedAliases.size() < maxTasks * 2) ||
-        (!replacePendingPaths.empty() &&
-         (replaceTasks.empty() || (replaceTasks.size() < maxTasks && inFlightBytes() < MaxInFlightBytes)));
+        canAdmitPending;
     const bool hasMoreReadyWork = hasOpenCopyWork || hasReadyWork || canAdmitWork || !opensToReplay.empty();
     if (hasMoreReadyWork) {
         if (HIWORD(GetQueueStatus(QS_INPUT | QS_PAINT)))

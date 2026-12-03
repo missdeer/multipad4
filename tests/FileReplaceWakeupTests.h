@@ -614,6 +614,51 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
     check(dialog.fileErrors == 0 && dialog.foundFiles == 12 && dialog.fileHits == 24);
     check(files::Read(boundedDir / L"0.txt").utf8.substr(100, 7) == "BOUNDED");
 
+    // Verify 24 MiB in-flight + 16 MiB pending does not spin UI wakeup messages while waiting on byte budget.
+    const auto throttleDir = root / L"throttle_budget";
+    std::filesystem::create_directories(throttleDir);
+    {
+        std::string file24(24 * 1024 * 1024, 'q');
+        file24.replace(64, 6, "needle");
+        std::string file16(16 * 1024 * 1024, 'r');
+        file16.replace(64, 6, "needle");
+        files::WriteAtomic(throttleDir / L"0_first_24m.txt", {file24});
+        files::WriteAtomic(throttleDir / L"1_second_16m.txt", {file16});
+    }
+    HANDLE throttleGate = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::atomic<bool> throttleEntered{false};
+    dialog.onReplaceCommitLaunch = [&](const std::filesystem::path& path) {
+        if (path.filename() == L"0_first_24m.txt") {
+            throttleEntered.store(true);
+            WaitForSingleObject(throttleGate, 10000);
+        }
+    };
+    SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, throttleDir.c_str());
+    SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
+    SetDlgItemTextW(dialog.hwnd, IDC_REPLACETEXT, L"THROTTLED");
+    results.Clear();
+    confirmAndStart(dialog);
+    until([&] { return throttleEntered.load(); });
+    size_t idleWakeups = 0;
+    const auto idleEnd = Clock::now() + std::chrono::milliseconds(100);
+    while (Clock::now() < idleEnd) {
+        MSG message{};
+        if (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            if (message.message == WM_APP + 0x211) ++idleWakeups;
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        } else {
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 10, QS_ALLINPUT);
+        }
+    }
+    check(idleWakeups <= 2);
+    SetEvent(throttleGate);
+    until([&] { return !dialog.fileRunning; });
+    dialog.onReplaceCommitLaunch = {};
+    CloseHandle(throttleGate);
+    check(dialog.fileErrors == 0 && dialog.foundFiles == 2 && dialog.fileHits == 2);
+    check(files::Read(throttleDir / L"1_second_16m.txt").utf8.substr(64, 9) == "THROTTLED");
+
     // 9. Window destruction during active replacement invalidates wakeup and retires cleanly.
     ensureDialog();
     SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, boundedDir.c_str());
