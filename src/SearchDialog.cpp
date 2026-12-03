@@ -50,6 +50,21 @@ void CaptureDocumentSlice(const EditorDocument& document, std::string& buffer, s
     offset += actual;
     if (actual == 0 && offset < length) length = offset;
 }
+bool IsProcessStagingFile(const std::filesystem::path& path) {
+    const auto name = path.filename().native();
+    const auto pid = std::to_wstring(GetCurrentProcessId());
+    auto matches = [&](std::wstring_view prefix, std::wstring_view suffix) {
+        if (!name.ends_with(suffix)) return false;
+        const auto pos = name.rfind(prefix);
+        if (pos == std::wstring::npos || pos == 0) return false;
+        const auto digits = std::wstring_view(name).substr(pos + prefix.size(),
+                                                           name.size() - pos - prefix.size() - suffix.size());
+        return !digits.empty() &&
+               std::all_of(digits.begin(), digits.end(), [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; });
+    };
+    return matches(L".multipad4-" + pid + L"-", L".tmp") ||
+           matches(L".multipad4-rollback-" + pid + L"-", L".bak");
+}
 } // namespace
 struct SearchDialog::FileWakeup {
     std::mutex mutex;
@@ -1356,6 +1371,7 @@ void SearchDialog::ReplaceFileStep() {
                                 walk->eof = true;
                                 break;
                             }
+                            if (IsProcessStagingFile(*next)) continue;
                             ReplaceCandidate candidate;
                             candidate.path = std::move(*next);
                             HANDLE handle =

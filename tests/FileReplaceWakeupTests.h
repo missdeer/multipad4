@@ -659,6 +659,31 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
     check(dialog.fileErrors == 0 && dialog.foundFiles == 2 && dialog.fileHits == 2);
     check(files::Read(throttleDir / L"1_second_16m.txt").utf8.substr(64, 9) == "THROTTLED");
 
+    // Verify *.* filter skips this process's staging/rollback files while still replacing user .tmp files.
+    const auto stagingDir = root / L"staging_filter";
+    std::filesystem::create_directories(stagingDir);
+    const auto pidText = std::to_wstring(GetCurrentProcessId());
+    const auto stagingTmp = stagingDir / (L"target.txt.multipad4-" + pidText + L"-0.tmp");
+    const auto stagingBak = stagingDir / (L"target.txt.multipad4-rollback-" + pidText + L"-0.bak");
+    const auto userTmp = stagingDir / L"user.tmp";
+    files::WriteAtomic(stagingDir / L"target.txt", {"needle target\n"});
+    files::WriteAtomic(userTmp, {"needle user\n"});
+    files::WriteAtomic(stagingTmp, {"needle staging\n"});
+    files::WriteAtomic(stagingBak, {"needle rollback\n"});
+    SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, stagingDir.c_str());
+    SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_FILTER, L"*.*");
+    SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
+    SetDlgItemTextW(dialog.hwnd, IDC_REPLACETEXT, L"CLEAN");
+    results.Clear();
+    confirmAndStart(dialog);
+    until([&] { return !dialog.fileRunning; });
+    check(dialog.fileErrors == 0 && dialog.foundFiles == 2 && dialog.fileHits == 2);
+    check(files::Read(stagingDir / L"target.txt").utf8 == "CLEAN target\n");
+    check(files::Read(userTmp).utf8 == "CLEAN user\n");
+    check(files::Read(stagingTmp).utf8 == "needle staging\n");
+    check(files::Read(stagingBak).utf8 == "needle rollback\n");
+    SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_FILTER, L"*.txt");
+
     // 9. Window destruction during active replacement invalidates wakeup and retires cleanly.
     ensureDialog();
     SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, boundedDir.c_str());
