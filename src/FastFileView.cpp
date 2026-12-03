@@ -1,8 +1,11 @@
 #include "FastFileView.h"
 #include "EditorDocument.h"
+#include "ILoader.h"
+#include "StyleManager.h"
 #include "resource.h"
 #include "EditClipboard.h"
 #include <stdexcept>
+#include <utility>
 namespace {
 constexpr size_t WindowBytes = 128 * 1024, LookBehind = 32 * 1024;
 constexpr int ScrollRange = 1000000;
@@ -57,8 +60,18 @@ FastFileView::FastFileView(EditorDocument& d, const std::filesystem::path& path,
     const auto attributes = GetFileAttributesW(path.c_str());
     readOnly = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY);
 }
+void FastFileView::ReleaseBuffers() noexcept {
+    for (auto*& buffer : docBuffers) {
+        if (buffer) {
+            buffer->Release();
+            buffer = nullptr;
+        }
+    }
+    activeBuffer = 0;
+}
 FastFileView::~FastFileView() {
     CancelTask();
+    ReleaseBuffers();
     if (::IsWindow(document.hwnd)) RemoveWindowSubclass(document.hwnd, EditorProc, reinterpret_cast<UINT_PTR>(this));
     if (::IsWindow(window)) DestroyWindow(window);
 }
@@ -184,6 +197,16 @@ void FastFileView::Attach() {
     button = CreateWindowExW(0, L"BUTTON", L"Full editor...", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 1, 1, window,
                              reinterpret_cast<HMENU>(ID_LOAD_FOR_EDITING), cls.hInstance, nullptr);
     UpdateGuiFont(GetDpiForWindow(window));
+    struct PauseExisting {
+        FastFileView* existing;
+        bool previous = false;
+        explicit PauseExisting(FastFileView* view) : existing(view), previous(view ? view->loading : false) {
+            if (existing) existing->loading = true;
+        }
+        ~PauseExisting() {
+            if (existing) existing->loading = previous;
+        }
+    } pauseExisting{document.fastView.get()};
     // Prepare the prefix before reparenting or replacing an existing viewport.
     Seek(0);
     SetParent(document.hwnd, window);
@@ -194,7 +217,9 @@ void FastFileView::Attach() {
 }
 void FastFileView::Seek(unsigned long long offset, bool bottom) {
     if (!model) return;
-    extendedSelection.reset();
+#ifdef MULTIPAD4_TESTING
+    ++SeekTestHooks::seekCalls;
+#endif
     offset = (std::min)(offset, Size());
     if (offset == Size()) offset = Size() > WindowBytes / 2 ? Size() - WindowBytes / 2 : 0;
     auto start = offset > LookBehind ? offset - LookBehind : 0;
@@ -259,8 +284,13 @@ void FastFileView::Seek(unsigned long long offset, bool bottom) {
             }
         }
     }
+#ifdef MULTIPAD4_TESTING
+    if (std::exchange(SeekTestHooks::failSeekDecode, false))
+        throw std::runtime_error("Injected FastFileView decode failure.");
+#endif
     auto decoded = Decode(std::string_view(bytes).substr(first, count));
     auto decodedPositions = Positions(std::string_view(bytes).substr(first, count), decoded);
+
     const bool previousLoading = loading;
     loading = true;
     struct Reset {
@@ -268,19 +298,226 @@ void FastFileView::Seek(unsigned long long offset, bool bottom) {
         bool previous;
         ~Reset() { value = previous; }
     } reset{loading, previousLoading};
-    const auto encodingDirty = document.encodingDirty;
-    document.Load({decoded, encoding}, SC_DOCUMENTOPTION_TEXT_LARGE | SC_DOCUMENTOPTION_STYLES_NONE);
-    document.encodingDirty = encodingDirty;
-    SendMessageW(document.hwnd, SCI_SETUNDOCOLLECTION, FALSE, 0);
-    SendMessageW(document.hwnd, SCI_SETREADONLY, readOnly, 0);
-    SendMessageW(document.hwnd, SCI_SETMARGINWIDTHN, 0, 0);
-    SendMessageW(document.hwnd, SCI_SETVSCROLLBAR, FALSE, 0);
-    SendMessageW(document.hwnd, SCI_SETWRAPMODE, SC_WRAP_NONE, 0);
+
+    const auto oldStyle = document.style;
+    const auto oldLanguage = document.language;
+    const auto oldEdgeMode = document.edgeMode;
+    const auto oldEncoding = document.encoding;
+    const auto oldEncodingDirty = document.encodingDirty;
+    ++document.style.revision;
+
+    auto restoreState = [&]() noexcept {
+        document.style = oldStyle;
+        document.language = oldLanguage;
+        document.edgeMode = oldEdgeMode;
+        document.encoding = oldEncoding;
+        document.encodingDirty = oldEncodingDirty;
+    };
+
+    struct DocumentReference {
+        const EditorDocument& editor;
+        LRESULT value = 0;
+        ~DocumentReference() {
+            if (value) editor.Send(SCI_RELEASEDOCUMENT, 0, value);
+        }
+    };
+
+    const auto oldDocument = document.Send(SCI_GETDOCPOINTER);
+    const auto tabWidth = document.Send(SCI_GETTABWIDTH);
+    const auto indent = document.Send(SCI_GETINDENT);
+    const auto useTabs = document.Send(SCI_GETUSETABS);
+    const auto eolMode = document.Send(SCI_GETEOLMODE);
+    const auto oldPosition = document.Send(SCI_GETCURRENTPOS), oldAnchor = document.Send(SCI_GETANCHOR);
+    const auto oldFirstLine = document.Send(SCI_GETFIRSTVISIBLELINE), oldXOffset = document.Send(SCI_GETXOFFSET);
+    document.Send(SCI_ADDREFDOCUMENT, 0, oldDocument);
+    DocumentReference retained{document, oldDocument};
+
+    auto rollbackMounted = [&]() noexcept {
+        restoreState();
+        document.Send(SCI_SETDOCPOINTER, 0, oldDocument);
+        try {
+            ConfigureDocumentStyle(document);
+        } catch (...) {
+        }
+        document.Send(SCI_SETSEL, oldAnchor, oldPosition);
+        document.Send(SCI_SETFIRSTVISIBLELINE, oldFirstLine);
+        document.Send(SCI_SETXOFFSET, oldXOffset);
+    };
+
+    auto configureOnce = [&]() {
+        if (!lexerConfigured) {
+            document.encoding = encoding;
+            document.ConfigureLexer();
+            document.Send(SCI_SETMARGINWIDTHN, 0, 0);
+            document.Send(SCI_SETVSCROLLBAR, FALSE);
+            document.Send(SCI_SETWRAPMODE, SC_WRAP_NONE);
+            lexerConfigured = true;
+        }
+    };
+
+#ifdef MULTIPAD4_TESTING
+    if (SeekTestHooks::strategy == SeekStrategy::Baseline) {
+        struct WindowOwner {
+            HWND value = nullptr;
+            ~WindowOwner() {
+                if (value) ::DestroyWindow(value);
+            }
+        } staging{CreateWindowExW(0, L"Scintilla", nullptr, WS_CHILD, 0, 0, 1, 1, document.hwnd, nullptr,
+                                  GetModuleHandleW(nullptr), nullptr)};
+        if (!staging.value) {
+            restoreState();
+            throw std::runtime_error("Cannot create a staging editor; the current document was retained.");
+        }
+        ++EditorDocument::LoadTestHooks::stagingWindowCreations;
+        auto stage = [&](UINT message, WPARAM w = 0, LPARAM l = 0) {
+            return ::SendMessageW(staging.value, message, w, l);
+        };
+        const int docOptions = SC_DOCUMENTOPTION_TEXT_LARGE | SC_DOCUMENTOPTION_STYLES_NONE;
+        auto stagedDocument = stage(SCI_CREATEDOCUMENT, decoded.size(), docOptions);
+        if (!stagedDocument) {
+            restoreState();
+            throw std::runtime_error("Cannot allocate the document; the current document was retained.");
+        }
+        ++EditorDocument::LoadTestHooks::documentAllocations;
+        stage(SCI_SETDOCPOINTER, 0, stagedDocument);
+        stage(SCI_RELEASEDOCUMENT, 0, stagedDocument);
+        stage(SCI_SETCODEPAGE, SC_CP_UTF8);
+        stage(SCI_SETUNDOCOLLECTION, FALSE);
+        stage(SCI_SETSTATUS, SC_STATUS_OK);
+        stage(SCI_SETMODEVENTMASK, SC_MOD_NONE);
+        if (std::exchange(SeekTestHooks::failSeekLoad, false)) {
+            restoreState();
+            throw std::runtime_error("Injected FastFileView load failure.");
+        }
+        if (!decoded.empty()) stage(SCI_APPENDTEXT, decoded.size(), reinterpret_cast<LPARAM>(decoded.data()));
+        const auto status = stage(SCI_GETSTATUS);
+        if ((status != SC_STATUS_OK && status < SC_STATUS_WARN_START) ||
+            stage(SCI_GETLENGTH) != static_cast<LRESULT>(decoded.size())) {
+            restoreState();
+            throw std::runtime_error("The complete document could not be loaded; the current document was retained.");
+        }
+        stage(SCI_SETMODEVENTMASK, SC_MODEVENTMASKALL);
+        stage(SCI_SETSAVEPOINT);
+        document.Send(SCI_SETDOCPOINTER, 0, stagedDocument);
+        try {
+            document.encoding = encoding;
+            document.ConfigureLexer();
+        } catch (...) {
+            rollbackMounted();
+            throw;
+        }
+        document.Send(SCI_SETUNDOCOLLECTION, FALSE);
+        document.Send(SCI_SETREADONLY, readOnly ? 1 : 0);
+        document.Send(SCI_SETMARGINWIDTHN, 0, 0);
+        document.Send(SCI_SETVSCROLLBAR, FALSE);
+        document.Send(SCI_SETWRAPMODE, SC_WRAP_NONE);
+    } else if (SeekTestHooks::strategy == SeekStrategy::ILoader) {
+        struct LoaderOwner {
+            Scintilla::ILoader* value = nullptr;
+            ~LoaderOwner() {
+                if (value) value->Release();
+            }
+            Scintilla::ILoader* ReleaseOwnership() noexcept { return std::exchange(value, nullptr); }
+        };
+        constexpr int docOptions = SC_DOCUMENTOPTION_TEXT_LARGE | SC_DOCUMENTOPTION_STYLES_NONE;
+        auto* rawLoader =
+            reinterpret_cast<Scintilla::ILoader*>(document.Send(SCI_CREATELOADER, decoded.size(), docOptions));
+        ++EditorDocument::LoadTestHooks::loaderCreations;
+        if (rawLoader) ++EditorDocument::LoadTestHooks::documentAllocations;
+        if (!rawLoader) {
+            restoreState();
+            throw std::runtime_error("Cannot allocate the document; the current document was retained.");
+        }
+        LoaderOwner loader{rawLoader};
+        if (std::exchange(SeekTestHooks::failSeekLoad, false)) {
+            restoreState();
+            throw std::runtime_error("Injected FastFileView load failure.");
+        }
+        const int status = loader.value->AddData(decoded.data(), static_cast<Sci_Position>(decoded.size()));
+        if (status != SC_STATUS_OK) {
+            restoreState();
+            throw std::runtime_error("The complete document could not be loaded; the current document was retained.");
+        }
+        void* converted = loader.value->ConvertToDocument();
+        if (!converted) {
+            restoreState();
+            throw std::runtime_error("The complete document could not be loaded; the current document was retained.");
+        }
+        loader.ReleaseOwnership();
+        const auto candidateDocument = reinterpret_cast<LRESULT>(converted);
+        DocumentReference candidateGuard{document, candidateDocument};
+        document.Send(SCI_SETDOCPOINTER, 0, candidateDocument);
+        try {
+            if (document.Send(SCI_GETLENGTH) != static_cast<LRESULT>(decoded.size()))
+                throw std::runtime_error("The complete document could not be loaded; the current document was retained.");
+            configureOnce();
+        } catch (...) {
+            rollbackMounted();
+            throw;
+        }
+        document.Send(SCI_SETTABWIDTH, tabWidth);
+        document.Send(SCI_SETINDENT, indent);
+        document.Send(SCI_SETUSETABS, useTabs);
+        document.Send(SCI_SETEOLMODE, eolMode);
+        document.Send(SCI_SETUNDOCOLLECTION, FALSE);
+        document.Send(SCI_SETREADONLY, readOnly ? 1 : 0);
+        document.Send(SCI_SETSAVEPOINT);
+    } else
+#endif
+    {
+        const size_t nextIndex = 1 - activeBuffer;
+        if (!docBuffers[nextIndex]) {
+            constexpr int docOptions = SC_DOCUMENTOPTION_TEXT_LARGE | SC_DOCUMENTOPTION_STYLES_NONE;
+            const auto reserve = (std::max)(decoded.size(), WindowBytes);
+            auto created = document.Send(SCI_CREATEDOCUMENT, reserve, docOptions);
+            if (!created) {
+                restoreState();
+                throw std::runtime_error("Cannot allocate the document; the current document was retained.");
+            }
+            docBuffers[nextIndex] = reinterpret_cast<Scintilla::IDocumentEditable*>(created);
+#ifdef MULTIPAD4_TESTING
+            ++EditorDocument::LoadTestHooks::documentAllocations;
+#endif
+        }
+        try {
+#ifdef MULTIPAD4_TESTING
+            if (std::exchange(SeekTestHooks::failSeekLoad, false))
+                throw std::runtime_error("Injected FastFileView load failure.");
+#endif
+            if (!large::ResetHeadlessDocument(docBuffers[nextIndex], decoded, readOnly))
+                throw std::runtime_error("The complete document could not be loaded; the current document was retained.");
+        } catch (...) {
+            restoreState();
+            throw;
+        }
+        document.Send(SCI_SETDOCPOINTER, 0, reinterpret_cast<LPARAM>(docBuffers[nextIndex]));
+        try {
+            if (document.Send(SCI_GETLENGTH) != static_cast<LRESULT>(decoded.size()))
+                throw std::runtime_error("The complete document could not be loaded; the current document was retained.");
+            configureOnce();
+        } catch (...) {
+            rollbackMounted();
+            throw;
+        }
+        document.Send(SCI_SETTABWIDTH, tabWidth);
+        document.Send(SCI_SETINDENT, indent);
+        document.Send(SCI_SETUSETABS, useTabs);
+        document.Send(SCI_SETEOLMODE, eolMode);
+        activeBuffer = nextIndex;
+    }
+
+    document.encodingDirty = oldEncodingDirty;
+    extendedSelection.reset();
     viewText = std::move(decoded);
     positions = std::move(decodedPositions);
     begin = start + first;
     end = begin + count;
     ++document.excerptRevision;
+    document.style.occurrenceNeedle.clear();
+    document.style.occurrenceCursor = 0;
+    document.style.occurrences = 0;
+    document.style.occurrencePending = false;
+    document.style.occurrenceRevision = document.style.revision;
     if (bottom) document.Send(SCI_GOTOPOS, document.Send(SCI_GETLENGTH));
     UpdateBar();
     PaintMarks();
@@ -360,6 +597,7 @@ void FastFileView::LoadForEditing() {
                             return encoding;
                         });
     model.reset();
+    ReleaseBuffers();
     positions.clear();
     document.encodingDirty = modified;
     SendMessageW(document.hwnd, SCI_SETREADONLY, readOnly, 0);

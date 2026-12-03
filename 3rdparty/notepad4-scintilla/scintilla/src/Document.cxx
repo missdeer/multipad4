@@ -1472,13 +1472,44 @@ void Document::ChangeInsertion(const char *s, Sci::Position length) {
 int SCI_METHOD Document::AddData(const char *data, Sci_Position length) {
 	try {
 		const Sci::Position position = LengthNoExcept();
+		const bool firstChunk = (position == 0) && (LinesTotal() == 1);
 		InsertString(position, data, length);
+		if (firstChunk && length > 0 && LinesTotal() > 1) {
+			const size_t reservedBytes = cb.AllocatedBytes();
+			if (reservedBytes > static_cast<size_t>(length) * 2) {
+				const auto estimate =
+					static_cast<size_t>((static_cast<long double>(reservedBytes) / static_cast<long double>(length)) *
+						static_cast<long double>(LinesTotal() - 1)) + 1;
+				AllocateLines(static_cast<Sci::Line>(std::min<size_t>(estimate, 16 * 1024 * 1024)));
+			}
+		}
 	} catch (const std::bad_alloc &) {
 		return static_cast<int>(Status::BadAlloc);
 	} catch (...) {
 		return static_cast<int>(Status::Failure);
 	}
 	return static_cast<int>(Status::Ok);
+}
+
+bool Document::ResetContents(std::string_view text, bool readOnly_) {
+	if (enteredModification != 0) {
+		return false;
+	}
+	SetReadOnly(false);
+	SetUndoCollection(false);
+	const Sci::Position len = LengthNoExcept();
+	if (len > 0) {
+		decorations->DeleteRange(0, len);
+	}
+	cb.ClearPreservingCapacity();
+	endStyled = 0;
+	if (!text.empty()) {
+		cb.Allocate(static_cast<Sci::Position>(text.size()));
+		InsertString(0, text.data(), static_cast<Sci::Position>(text.size()));
+	}
+	SetSavePoint();
+	SetReadOnly(readOnly_);
+	return LengthNoExcept() == static_cast<Sci::Position>(text.size());
 }
 
 void * SCI_METHOD Document::ConvertToDocument() noexcept {

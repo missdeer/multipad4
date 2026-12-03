@@ -120,6 +120,7 @@ public:
     void SetGrowSize(size_t size) noexcept { smallBuffer.SetGrowSize(size); }
     void ReAllocate(size_t size) { if(root) ReserveLinear(size); else smallBuffer.ReAllocate(size); }
     void DeleteAll() noexcept { root.reset(); smallBuffer.DeleteAll(); linear.reset(); linearCapacity=0; linearValid=false; editDepth=0; }
+    void ClearPreservingCapacity() noexcept { if (root) DeleteAll(); else smallBuffer.ClearPreservingCapacity(); }
     struct Span { const char *data; size_t length; };
     Span SpanAt(size_t position) const noexcept {
         if(!root) {

@@ -233,6 +233,14 @@ public:
 		body.Insert(1, 0);	// This is the end of the first partition and will be the start of the second
 	}
 
+	void ClearPreservingCapacity() {
+		body.ClearPreservingCapacity();
+		stepPartition = 0;
+		stepLength = 0;
+		body.Insert(0, 0);
+		body.Insert(1, 0);
+	}
+
 #ifdef CHECK_CORRECTNESS
 	void Check() const {
 		if (Length() < 0) {

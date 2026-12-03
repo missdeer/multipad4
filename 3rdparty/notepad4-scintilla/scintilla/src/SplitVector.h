@@ -366,6 +366,13 @@ public:
 		DeleteRange(0, lengthBody);
 	}
 
+	/// Reset logical length to zero while keeping allocated storage.
+	void ClearPreservingCapacity() noexcept {
+		lengthBody = 0;
+		part1Length = 0;
+		gapLength = static_cast<ptrdiff_t>(body.size());
+	}
+
 	/// Retrieve a range of elements into an array
 	void GetRange(T *buffer, ptrdiff_t position, ptrdiff_t retrieveLength) const noexcept {
 		// Split into up to 2 ranges, before and after the split then use memcpy on each.

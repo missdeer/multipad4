@@ -122,6 +122,10 @@ public:
 		return substance.Length();
 	}
 	void Allocate(Sci::Position newSize);
+	[[nodiscard]] size_t AllocatedBytes() const noexcept {
+		return substance.Chunked() ? 0 : substance.Small().size();
+	}
+	void ClearPreservingCapacity();
 	bool EnsureStyleBuffer(bool hasStyles_);
 	void SetUTF8Substance(bool utf8Substance_) noexcept {
 		utf8Substance = utf8Substance_;
