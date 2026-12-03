@@ -368,9 +368,10 @@ public:
 
 	/// Reset logical length to zero while keeping allocated storage.
 	void ClearPreservingCapacity() noexcept {
+		constexpr size_t sentinel = (sizeof(T) == sizeof(char)) ? sizeof(int) : 0;
 		lengthBody = 0;
 		part1Length = 0;
-		gapLength = static_cast<ptrdiff_t>(body.size());
+		gapLength = (body.size() > sentinel) ? static_cast<ptrdiff_t>(body.size() - sentinel) : 0;
 	}
 
 	/// Retrieve a range of elements into an array

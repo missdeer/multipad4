@@ -518,7 +518,7 @@ void FastFileView::Seek(unsigned long long offset, bool bottom) {
     document.style.occurrences = 0;
     document.style.occurrencePending = false;
     document.style.occurrenceRevision = document.style.revision;
-    if (bottom) document.Send(SCI_GOTOPOS, document.Send(SCI_GETLENGTH));
+    document.Send(SCI_GOTOPOS, bottom ? document.Send(SCI_GETLENGTH) : 0);
     UpdateBar();
     PaintMarks();
     PostMessageW(GetAncestor(document.hwnd, GA_ROOT), WM_DOCUMENT_CHANGED, 0, 0);

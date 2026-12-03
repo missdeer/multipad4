@@ -565,6 +565,33 @@ inline void RunLargeFileTests(MainFrame& frame) {
                     require(EditorDocument::LoadTestHooks::documentAllocations <= 1);
                     require(EditorDocument::LoadTestHooks::loaderCreations == 0);
                 }
+                // Regression: non-bottom Seek from a scrolled-down excerpt must reset viewport/caret to 0.
+                require(fvDoc->Send(SCI_GETFIRSTVISIBLELINE) > 0);
+                require(fvDoc->Send(SCI_GETCURRENTPOS) > 0);
+                view.Seek(0, false);
+                require(fvDoc->Send(SCI_GETFIRSTVISIBLELINE) == 0);
+                require(fvDoc->Send(SCI_GETCURRENTPOS) == 0);
+
+                // Regression: ClearPreservingCapacity must preserve SplitVector's 4-byte character sentinel.
+                if (strategy == FastFileView::SeekStrategy::DualDocument) {
+                    auto savedDoc = fvDoc->Send(SCI_GETDOCPOINTER);
+                    fvDoc->Send(SCI_ADDREFDOCUMENT, 0, savedDoc);
+                    auto smallDoc = fvDoc->Send(SCI_CREATEDOCUMENT, 16,
+                                                SC_DOCUMENTOPTION_TEXT_LARGE | SC_DOCUMENTOPTION_STYLES_NONE);
+                    require(smallDoc != 0);
+                    auto* docPtr = reinterpret_cast<Scintilla::IDocumentEditable*>(smallDoc);
+                    require(large::ResetHeadlessDocument(docPtr, std::string(16, 'a'), true));
+                    require(large::ResetHeadlessDocument(docPtr, {}, true));
+                    require(large::ResetHeadlessDocument(docPtr, std::string(20, 'x'), true));
+                    fvDoc->Send(SCI_SETDOCPOINTER, 0, smallDoc);
+                    const auto* rawPtr = reinterpret_cast<const char*>(fvDoc->Send(SCI_GETCHARACTERPOINTER));
+                    require(rawPtr != nullptr && std::string_view(rawPtr, 20) == std::string(20, 'x'));
+                    require(fvDoc->Send(SCI_GETLENGTH) == 20);
+                    fvDoc->Send(SCI_SETDOCPOINTER, 0, savedDoc);
+                    fvDoc->Send(SCI_RELEASEDOCUMENT, 0, smallDoc);
+                    fvDoc->Send(SCI_RELEASEDOCUMENT, 0, savedDoc);
+                }
+
                 view.ShowSelection(0, markPos);
                 require(fvDoc->Range(0, static_cast<size_t>(fvDoc->Send(SCI_GETSELECTIONEND))) == "中😀 ");
                 require(fvDoc->Send(SCI_INDICATORVALUEAT, 12, 0) != 0);
