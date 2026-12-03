@@ -7,6 +7,7 @@
 #include "DeferredQueueTests.h"
 #include "PluginIndexTests.h"
 #include "SearchRetirementTests.h"
+#include "FileSearchWakeupTests.h"
 #include "TabStripTests.h"
 #include "FrameRefreshTests.h"
 #include "EditTransformTests.h"
@@ -56,6 +57,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
     bool ordinaryBenchmark = count == 3 && wcscmp(args[1], L"--ordinary-search-benchmark") == 0;
     bool tabStripTest = (count == 3 && wcscmp(args[1], L"--tab-strip-test") == 0) || (count == 2 && wcscmp(args[1], L"--tab-strip-layout-test") == 0);
     bool searchRetirementTest = count == 2 && wcscmp(args[1], L"--search-retirement-test") == 0;
+    bool fileSearchWakeupTest = count == 2 && wcscmp(args[1], L"--file-search-wakeup-test") == 0;
+    bool fileSearchBenchmark = count == 3 && wcscmp(args[1], L"--file-search-benchmark") == 0;
     bool statusTest = count == 2 && wcscmp(args[1], L"--status-statistics-test") == 0;
     bool statusBenchmark = count == 3 && wcscmp(args[1], L"--status-statistics-benchmark") == 0;
     bool commentTest = count == 2 && wcscmp(args[1], L"--comment-test") == 0;
@@ -117,6 +120,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
         transformTest ||
         transformBenchmark ||
         searchRetirementTest ||
+        fileSearchWakeupTest ||
+        fileSearchBenchmark ||
         refreshTest ||
         refreshBenchmark ||
         indentTest ||
@@ -140,7 +145,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
     if (render) qaArtifactDirectory = std::filesystem::absolute(args[2]);
     ApplicationStartup startup;
     startup.isolated=fileWindowsTest || largeTest || smoke || report || render || pluginTest;
-    startup.pluginsEnabled = !fileWindowsTest && !(themeEnumerationTest || autosaveCaptureTest || sessionCaptureTest || saveWhitespaceTest || richTextTest || richTextBenchmark || modelineTest || modelineBenchmark || tabStripTest || transformTest || transformBenchmark || searchRetirementTest || refreshTest || refreshBenchmark || indentTest || indentBenchmark || statusTest || statusBenchmark || ordinaryTest || ordinaryBenchmark || largeTest || report || lexerBaseline || configurationMode);
+    startup.pluginsEnabled = !fileWindowsTest && !(themeEnumerationTest || autosaveCaptureTest || sessionCaptureTest || saveWhitespaceTest || richTextTest || richTextBenchmark || modelineTest || modelineBenchmark || tabStripTest || transformTest || transformBenchmark || searchRetirementTest || fileSearchWakeupTest || fileSearchBenchmark || refreshTest || refreshBenchmark || indentTest || indentBenchmark || statusTest || statusBenchmark || ordinaryTest || ordinaryBenchmark || largeTest || report || lexerBaseline || configurationMode);
     if (statusPresentation || statusPresentationBenchmark) startup.pluginsEnabled = false;
     if (smoke || render) {
         startup.onlyPlugin = noPluginsTest ? L"__no_plugins__.dll" : L"__bundled__";
@@ -177,6 +182,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
 #endif
             if (tabStripTest) { RunTabStripTests(frame, count == 3 ? args[2] : nullptr); }
             else if (searchRetirementTest) { RunSearchRetirementTests(frame); }
+            else if (fileSearchWakeupTest) { RunFileSearchWakeupTests(frame); }
+            else if (fileSearchBenchmark) { RunFileSearchWakeupBenchmark(frame, args[2]); }
             else if (modelineTest || modelineBenchmark) { RunModelinePreferenceTests(frame, modelineBenchmark); }
             else if (transformTest || transformBenchmark) { RunEditTransformTests(frame, transformBenchmark); }
             else if (saveWhitespaceTest) { RunSaveWhitespaceTests(frame, wcscmp(args[1], L"--save-whitespace-benchmark") == 0); }

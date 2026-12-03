@@ -199,11 +199,13 @@ template <class T> class SearchTask {
         std::exception_ptr error;
         PTP_WORK work = nullptr;
         bool reserved = false;
+        std::function<void()> onDone;
         ~State() {
             action = {};
             result.reset();
             error = {};
             onCancel = {};
+            onDone = {};
             if (work) CloseThreadpoolWork(work);
             if (reserved) --permit->callbacks;
         }
@@ -228,12 +230,20 @@ template <class T> class SearchTask {
             state.error = std::current_exception();
         }
         state.action = {};
+        std::function<void()> onDone;
         {
             std::lock_guard guard(state.mutex);
             state.onCancel = {};
+            onDone = std::move(state.onDone);
         }
         state.io.Close();
         state.ready.store(true, std::memory_order_release);
+        if (onDone) {
+            try {
+                onDone();
+            } catch (...) {
+            }
+        }
     }
 
   public:
@@ -250,12 +260,13 @@ template <class T> class SearchTask {
         return *this;
     }
     SearchTask(std::shared_ptr<SearchPermit> permit, std::function<T(const std::atomic<bool>&)> action,
-               std::function<void()> onCancel = {}) {
+               std::function<void()> onCancel = {}, std::function<void()> onDone = {}) {
         if (!permit || !permit->HasCapacity()) return;
         auto value = std::make_shared<State>();
         value->permit = std::move(permit);
         value->action = std::move(action);
         value->onCancel = std::move(onCancel);
+        value->onDone = std::move(onDone);
         if (!value->permit->TryCallback()) return;
         value->reserved = true;
         const auto registry = value->permit->registry;

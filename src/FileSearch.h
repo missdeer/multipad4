@@ -40,6 +40,8 @@ struct DirectorySearchOptions {
     std::wstring filter = L"*.*";
     bool recursive = true, hidden = false;
     unsigned workers = 0;
+    size_t maxQueuedResults = 64;
+    size_t maxQueuedBytes = 16 * 1024 * 1024;
 };
 // Incremental depth-first traversal: memory follows directory depth, not file count.
 class SearchWalker {
@@ -118,10 +120,13 @@ class FileSearch {
 
   public:
     FileSearch(const DirectorySearchOptions& options, large::SearchOptions search,
-               std::vector<std::filesystem::path> openDocuments = {});
+               std::vector<std::filesystem::path> openDocuments = {}, std::function<void()> onNotify = {});
     ~FileSearch();
     void Stop();
     bool Poll(FileSearchResult& result);
+    bool HasQueuedResults() const;
+    size_t QueuedCount() const;
+    size_t QueuedBytes() const;
     bool Done();
     size_t Errors() const;
     std::shared_ptr<work::SearchPermit> WorkerPermit() const;
