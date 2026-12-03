@@ -48,7 +48,7 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD6
 endif()
 include(CheckCXXCompilerFlag)
 string(MAKE_C_IDENTIFIER "MULTIPAD4_HAS_ARCH_${MULTIPAD4_SIMD}" simd_flag_check)
-if(MSVC)
+if(MSVC AND NOT (CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND MULTIPAD4_SIMD STREQUAL "SSE4.2"))
   set(simd_options "/arch:${MULTIPAD4_SIMD}")
 elseif(MULTIPAD4_SIMD STREQUAL "SSE4.2")
   set(simd_options -msse4.2 -mpopcnt)
@@ -67,6 +67,8 @@ endif()
 foreach(option IN LISTS simd_options)
   add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:${option}>")
 endforeach()
+# MSVC does not define __SSSE3__/__SSE4_1__/__SSE4_2__ under /arch:SSE4.2 or /arch:AVX*.
+add_compile_definitions("$<$<COMPILE_LANGUAGE:CXX>:MULTIPAD4_SIMD_SSE4_2=1>")
 message(STATUS "MultiPad4 SIMD target: ${MULTIPAD4_SIMD}")
 
 add_subdirectory(cmake/scintilla)
