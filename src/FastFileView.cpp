@@ -1,6 +1,7 @@
 #include "FastFileView.h"
 #include "EditorDocument.h"
 #include "ILoader.h"
+#include "SimdText.h"
 #include "StyleManager.h"
 #include "resource.h"
 #include "EditClipboard.h"
@@ -327,6 +328,9 @@ void FastFileView::Seek(unsigned long long offset, bool bottom) {
     const auto indent = document.Send(SCI_GETINDENT);
     const auto useTabs = document.Send(SCI_GETUSETABS);
     const auto eolMode = document.Send(SCI_GETEOLMODE);
+    const auto targetEolMode =
+        !lexerConfigured ? static_cast<LRESULT>(simd::AnalyzeLineEndings(decoded, static_cast<int>(eolMode)).iEOLMode)
+                         : eolMode;
     const auto oldPosition = document.Send(SCI_GETCURRENTPOS), oldAnchor = document.Send(SCI_GETANCHOR);
     const auto oldFirstLine = document.Send(SCI_GETFIRSTVISIBLELINE), oldXOffset = document.Send(SCI_GETXOFFSET);
     document.Send(SCI_ADDREFDOCUMENT, 0, oldDocument);
@@ -458,7 +462,7 @@ void FastFileView::Seek(unsigned long long offset, bool bottom) {
         document.Send(SCI_SETTABWIDTH, tabWidth);
         document.Send(SCI_SETINDENT, indent);
         document.Send(SCI_SETUSETABS, useTabs);
-        document.Send(SCI_SETEOLMODE, eolMode);
+        document.Send(SCI_SETEOLMODE, targetEolMode);
         document.Send(SCI_SETUNDOCOLLECTION, FALSE);
         document.Send(SCI_SETREADONLY, readOnly ? 1 : 0);
         document.Send(SCI_SETSAVEPOINT);
@@ -502,7 +506,7 @@ void FastFileView::Seek(unsigned long long offset, bool bottom) {
         document.Send(SCI_SETTABWIDTH, tabWidth);
         document.Send(SCI_SETINDENT, indent);
         document.Send(SCI_SETUSETABS, useTabs);
-        document.Send(SCI_SETEOLMODE, eolMode);
+        document.Send(SCI_SETEOLMODE, targetEolMode);
         activeBuffer = nextIndex;
     }
 

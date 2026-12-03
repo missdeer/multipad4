@@ -481,7 +481,7 @@ inline void RunLargeFileTests(MainFrame& frame) {
             const auto seekFile = directory / L"seek-utf16.txt";
             {
                 std::string unitText;
-                for (int i = 0; i < 4096; ++i) unitText += "中😀 line " + std::to_string(i) + " mark\r\n";
+                for (int i = 0; i < 4096; ++i) unitText += "中😀 line " + std::to_string(i) + " mark\n";
                 std::string big;
                 while (big.size() < 512 * 1024) big += unitText;
                 files::WriteAtomic(seekFile, {big, files::Encoding::Utf16LE});
@@ -499,6 +499,7 @@ inline void RunLargeFileTests(MainFrame& frame) {
                 child->UpdateLayout();
                 require(EditorDocument::LoadTestHooks::stagingWindowCreations == 0);
                 require(EditorDocument::LoadTestHooks::configureLexerCalls == 1);
+                require(fvDoc->Send(SCI_GETEOLMODE) == SC_EOL_LF);
 
                 auto& view = *fvDoc->fastView;
                 auto snap = view.Model().Capture();
@@ -566,11 +567,15 @@ inline void RunLargeFileTests(MainFrame& frame) {
                     require(EditorDocument::LoadTestHooks::loaderCreations == 0);
                 }
                 // Regression: non-bottom Seek from a scrolled-down excerpt must reset viewport/caret to 0.
+                require(fvDoc->Send(SCI_GETEOLMODE) == SC_EOL_LF);
+                fvDoc->Send(SCI_SETEOLMODE, SC_EOL_CR);
                 require(fvDoc->Send(SCI_GETFIRSTVISIBLELINE) > 0);
                 require(fvDoc->Send(SCI_GETCURRENTPOS) > 0);
                 view.Seek(0, false);
                 require(fvDoc->Send(SCI_GETFIRSTVISIBLELINE) == 0);
                 require(fvDoc->Send(SCI_GETCURRENTPOS) == 0);
+                require(fvDoc->Send(SCI_GETEOLMODE) == SC_EOL_CR);
+                fvDoc->Send(SCI_SETEOLMODE, SC_EOL_LF);
 
                 // Regression: ClearPreservingCapacity must preserve SplitVector's 4-byte character sentinel.
                 if (strategy == FastFileView::SeekStrategy::DualDocument) {
