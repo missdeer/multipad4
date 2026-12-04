@@ -362,6 +362,160 @@ int main(int argc, char** argv) {
             }
         }
 
+        // Regression: extended streaming parity vs SearchSnapshot across cross-chunk Unicode, word boundaries, CRLF, zero-length, and bounded regex.
+        {
+            const auto parityDir = root / L"parity";
+            std::filesystem::create_directories(parityDir);
+            std::string body(130 * 1024, 'x');
+            // Place multi-byte UTF-8, word boundaries, CRLF, and pattern hits directly on 64 KiB boundaries.
+            body.replace(65533, 6, "😀\r\n");
+            body.replace(65536 + 3, 18, "NEEDLE needlework ");
+            body.replace(65536 - 6, 12, "alpha needle");
+            std::string full = "alpha Café needle\r\n" + body + "\r\nitem_0042\rNEEDLE";
+            const auto utf8Path = parityDir / L"cross_chunk.txt";
+            const auto emptyPath = parityDir / L"empty.txt";
+            const auto utf16Path = parityDir / L"utf16.txt";
+            const auto legacyPath = parityDir / L"win1252.txt";
+            files::WriteAtomic(utf8Path, {full, files::Encoding::Utf8Bom});
+            files::WriteAtomic(emptyPath, {""});
+            files::WriteAtomic(utf16Path, {"中文 NEEDLE café😀\r\nneedle\ritem_1234", files::Encoding::Utf16LE});
+            files::WriteAtomic(legacyPath, {"café NEEDLE needlework\n", files::FromCodePage(1252)});
+
+            const large::SearchOptions parityPatterns[] = {
+                {L"needle", false, false, false, false, false},
+                {L"needle", false, false, true, false, false},
+                {L"need", false, false, false, true, false},
+                {L"café", false, false, false, false, false},
+                {L"😀", false, true, false, false, false},
+                {L"needle|café", true, false, false, false, false},
+                {L"\\bitem_[0-9]{4}\\b", true, true, false, false, false},
+                {L"^NEEDLE$", true, true, false, false, false},
+                {L"a?", true, true, false, false, false},
+                {L"\\b", true, true, false, false, false},
+                {L".", true, true, false, false, true},
+                {L".", true, true, false, false, false},
+                {L"needle.*item_0042", true, false, false, false, true},
+                {L"(?=NEEDLE)", true, true, false, false, false},
+                {L"(?<=alpha )needle", true, false, false, false, false},
+            };
+            files::DirectorySearchOptions parityOpts{parityDir, L"*.txt"};
+            parityOpts.workers = 2;
+            std::atomic<bool> inactive{false};
+            for (const auto& pat : parityPatterns) {
+                auto actualMap = Collect(parityOpts, pat);
+                for (const auto& filePath : {utf8Path, emptyPath, utf16Path, legacyPath}) {
+                    const auto decoded = std::make_shared<const std::string>(files::Read(filePath).utf8);
+                    const auto snap = large::Document::FromUtf8(decoded)->Capture();
+                    const auto expected = files::SearchSnapshot(snap, pat, inactive);
+                    const auto expectedHits = Hits(expected);
+                    if (expectedHits.empty()) {
+                        Check(!actualMap.contains(filePath));
+                    } else {
+                        Check(actualMap.contains(filePath));
+                        const auto actualHits = Hits(actualMap.at(filePath));
+                        Check(actualHits.size() == expectedHits.size());
+                        for (size_t i = 0; i < expectedHits.size(); ++i) {
+                            Check(actualHits[i].start == expectedHits[i].start &&
+                                  actualHits[i].end == expectedHits[i].end &&
+                                  actualHits[i].line == expectedHits[i].line &&
+                                  actualHits[i].lineStart == expectedHits[i].lineStart);
+                        }
+                    }
+                }
+            }
+
+            // NUL byte and invalid UTF-8 suffix after provisional hits must publish nothing in extended streaming modes.
+            const auto badDir = root / L"parity_bad";
+            std::filesystem::create_directories(badDir);
+            files::DirectorySearchOptions badOpts{badDir, L"*.txt"};
+            files::WriteAtomic(badDir / L"nul.txt",
+                               {"needle\n" + std::string(128 * 1024, 'x') + std::string(1, '\0')});
+            for (const auto& pat : {large::SearchOptions{L"needle", false, false, true},
+                                    large::SearchOptions{L"needle|other", true, false, false}}) {
+                Check(Collect(badOpts, pat).empty());
+            }
+            std::filesystem::remove(badDir / L"nul.txt");
+            {
+                std::ofstream out(badDir / L"badutf8.txt", std::ios::binary | std::ios::trunc);
+                out << "\xEF\xBB\xBF" << "needle\n" << std::string(128 * 1024, 'x') << "\xFF";
+            }
+            for (const auto& pat : {large::SearchOptions{L"needle", false, false, true},
+                                    large::SearchOptions{L"needle|other", true, false, false}}) {
+                files::FileSearch badSearch(badOpts, pat);
+                while (!badSearch.Done()) {
+                    files::FileSearchResult item;
+                    Check(!badSearch.Poll(item));
+                    std::this_thread::yield();
+                }
+                Check(badSearch.Errors() == 1);
+            }
+        }
+
+        // Regression: open-document hardlink alias priority even when the disk file is locked, plus mid-search change detection.
+        {
+            const auto guardDir = root / L"guard";
+            std::filesystem::create_directories(guardDir);
+            const auto primary = guardDir / L"primary.txt";
+            const auto alias = guardDir / L"alias.txt";
+            files::WriteAtomic(primary, {"NEEDLE on disk\n"});
+            Check(CreateHardLinkW(alias.c_str(), primary.c_str(), nullptr));
+            {
+                struct Locked {
+                    HANDLE file = INVALID_HANDLE_VALUE;
+                    ~Locked() {
+                        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+                    }
+                } locked;
+                locked.file = CreateFileW(alias.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+                Check(locked.file != INVALID_HANDLE_VALUE);
+                files::DirectorySearchOptions aliasOpts{guardDir, L"alias.txt"};
+                auto openRes = Collect(aliasOpts, {L"absent", false, false, true}, {primary});
+                Check(openRes.size() == 1 && openRes.at(alias).openDocument);
+            }
+
+            // Mid-search in-place modification and same-size/same-time atomic replacement must both be rejected.
+            for (bool sameSizeAndTime : {false, true}) {
+                files::WriteAtomic(primary, {"NEEDLE in file\n"});
+                struct HookState {
+                    std::filesystem::path target;
+                    bool sameMeta;
+                    bool mutated = false;
+                } hookState{primary, sameSizeAndTime};
+                {
+                    std::lock_guard guard(files::testing::verifyHookMutex);
+                    files::testing::verifyHookContext = &hookState;
+                    files::testing::verifyHook = [](void* ctx, const std::filesystem::path& p) {
+                        auto* state = static_cast<HookState*>(ctx);
+                        if (state->mutated || p != state->target) return;
+                        state->mutated = true;
+                        if (state->sameMeta) {
+                            const auto times = files::GetTimes(p);
+                            const auto temp = p.wstring() + L".swap";
+                            files::WriteAtomic(temp, {"OTHER  in file\n"});
+                            files::SetTimes(temp, times);
+                            Check(MoveFileExW(temp.c_str(), p.c_str(),
+                                              MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH));
+                        } else {
+                            files::WriteAtomic(p, {"NEEDLE modified mid-search\n"});
+                        }
+                    };
+                }
+                files::DirectorySearchOptions midOpts{guardDir, L"primary.txt"};
+                files::FileSearch midSearch(midOpts, {L"needle", false, false, true});
+                while (!midSearch.Done()) {
+                    files::FileSearchResult item;
+                    Check(!midSearch.Poll(item));
+                    std::this_thread::yield();
+                }
+                {
+                    std::lock_guard guard(files::testing::verifyHookMutex);
+                    files::testing::verifyHook = nullptr;
+                    files::testing::verifyHookContext = nullptr;
+                }
+                Check(hookState.mutated && midSearch.Errors() == 1);
+            }
+        }
+
         std::filesystem::remove_all(root); std::cout << "File search tests passed.\n"; return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n'; std::filesystem::remove_all(root); return 1;
