@@ -59,6 +59,50 @@ int main(int argc, char**) {
             bool rejected = false; try { search.Next(4, document->Size()); } catch (const std::runtime_error&) { rejected = true; }
             Require(rejected);
         }
+        // Reject invalid UTF-8 sequences (overlong, surrogate, out-of-range) in Reader::At/Word.
+        for (const std::string_view invalid : {
+                 std::string_view("\xC0\xAF"), std::string_view("\xE0\x80\xAF"),
+                 std::string_view("\xED\xA0\x80"), std::string_view("\xF4\x90\x80\x80"),
+                 std::string_view("\xF0\x9F")}) {
+            auto document = Native("ok ", files::Encoding::Utf8);
+            document->Replace(document->Size(), 0, std::string(invalid));
+            std::atomic<bool> cancel{false};
+            large::Reader reader(document->Capture(), files::Encoding::Utf8, &cancel);
+            bool rejected = false;
+            try { (void)reader.At(3); } catch (const std::runtime_error&) { rejected = true; }
+            Require(rejected);
+        }
+        // Unicode word classification and DBCS/GB18030 trail bytes that look like ASCII word bytes.
+        {
+            auto utf8Doc = Native("alpha_1 中word 😀 ", files::Encoding::Utf8);
+            std::atomic<bool> cancel{false};
+            large::Reader utf8Reader(utf8Doc->Capture(), files::Encoding::Utf8, &cancel);
+            Require(utf8Reader.Word(0) && utf8Reader.Word(5) && utf8Reader.Word(6) && !utf8Reader.Word(7));
+            Require(utf8Reader.Word(8) && utf8Reader.Word(11) && !utf8Reader.Word(16));
+            Require(utf8Reader.WordBefore(7) && !utf8Reader.WordBefore(8));
+        }
+        if (IsValidCodePage(932)) {
+            // Shift-JIS 0x83 0x5F ('_') ends with ASCII '_' byte 0x5F, which must NOT classify as ASCII '_' via WordBefore.
+            // Shift-JIS 0x81 0x40 (ideographic space) is non-word even though 0x40 is '@'.
+            auto document = large::Document::FromUtf8(std::make_shared<const std::string>(""));
+            document->Replace(0, 0, std::string("\x81\x40word", 6));
+            large::Search search(document->Capture(), files::FromCodePage(932), {L"word", false, true, true});
+            auto hit = search.Next(0, document->Size());
+            Require(hit && hit->start == 2 && hit->end == 6);
+            auto trailDoc = large::Document::FromUtf8(std::make_shared<const std::string>(""));
+            trailDoc->Replace(0, 0, std::string("\x81\x5Fword", 6)); // 0x81 0x5F is Shift-JIS symbol '＼' (not word '_')
+            std::atomic<bool> cancel{false};
+            large::Reader sjisReader(trailDoc->Capture(), files::FromCodePage(932), &cancel);
+            Require(!sjisReader.Word(0) && !sjisReader.WordBefore(2));
+        }
+        if (IsValidCodePage(54936)) {
+            // GB18030 4-byte character ending with '0' (0x30) must be decoded as one codepoint, not ASCII digit '0'.
+            auto gbDoc = large::Document::FromUtf8(std::make_shared<const std::string>(""));
+            gbDoc->Replace(0, 0, std::string("\x90\x30\x81\x30word", 8));
+            std::atomic<bool> cancel{false};
+            large::Reader gbReader(gbDoc->Capture(), files::FromCodePage(54936), &cancel);
+            Require(!gbReader.WordBefore(4) && gbReader.Word(4));
+        }
         if (argc > 1) {
             std::vector<files::Encoding> benchmarkEncodings{files::Encoding::Utf8, files::Encoding::Utf16LEPlain};
             if (IsValidCodePage(932)) benchmarkEncodings.push_back(files::FromCodePage(932));

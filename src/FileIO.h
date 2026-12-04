@@ -1,12 +1,15 @@
 #pragma once
-#include <filesystem>
+#include <array>
 #include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
-#include <functional>
-#include <optional>
-#include <memory>
-#include <stdexcept>
 namespace files {
 #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
 #include "../tests/hooks/FileIO.h.01.inc"
@@ -100,6 +103,32 @@ Text ReadWithEncoding(const std::filesystem::path& path, Encoding encoding);
 Text ReadForReload(const std::filesystem::path& path, Encoding current, const ReadOptions& options = {});
 Encoding FromCodePage(unsigned codePage);
 unsigned CodePage(Encoding encoding);
+inline constexpr unsigned CodePageGb18030 = 54936;
+inline constexpr bool IsStatefulCodePage(unsigned page) noexcept {
+    return page == 65000 || page == 50220 || page == 50221 || page == 50222 || page == 50225 || page == 50227 ||
+           page == 50229 || page == 52936;
+}
+struct DbcsLeadTable {
+    static constexpr unsigned InvalidCodePage = (std::numeric_limits<unsigned>::max)();
+    unsigned codePage = InvalidCodePage;
+    unsigned maxCharSize = 1;
+    bool isGb18030 = false;
+    bool hasLeadBytes = false;
+    bool isAsciiCompatible = false;
+    std::array<uint8_t, 256> leadBytes{};
+
+    void Invalidate() noexcept;
+    void Bind(unsigned page);
+    bool BoundTo(unsigned page) const noexcept { return codePage == page; }
+    size_t CharWidth(std::string_view bytes, size_t pos) const noexcept {
+        const auto c = static_cast<unsigned char>(bytes[pos]);
+        if (isGb18030 && c >= 0x81 && c <= 0xFE && pos + 1 < bytes.size()) {
+            const auto next = static_cast<unsigned char>(bytes[pos + 1]);
+            return next >= 0x30 && next <= 0x39 ? 4 : 2;
+        }
+        return leadBytes[c] ? 2 : 1;
+    }
+};
 bool ParseEncodingName(const std::wstring& name, Encoding& encoding);
 std::string Encode(const Text& text);
 // Measures the encoded byte size of valid UTF-8 text without materializing the output.

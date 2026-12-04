@@ -24,7 +24,7 @@ class FastFileView {
         uint32_t native, utf8;
     };
     bool directPositions = false, indexedPositions = false;
-    bool leadBytes[256]{};
+    mutable files::DbcsLeadTable leadTable;
     std::vector<ViewPosition> positions;
     std::vector<ViewPosition> Positions(std::string_view raw, std::string_view text) const;
     size_t NativePosition(size_t utf8) const;

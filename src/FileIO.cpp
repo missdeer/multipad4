@@ -91,7 +91,62 @@ size_t ChunkEnd(std::string_view bytes, Encoding encoding, bool last);
 void Validate(std::string_view text) {
     if (!simd::IsValidUtf8(text)) throw InvalidByteSequence("Invalid UTF-8.");
 }
+const DbcsLeadTable& BoundLeadTable(unsigned page) {
+    thread_local DbcsLeadTable table;
+    table.Bind(page);
+    return table;
+}
 } // namespace
+void DbcsLeadTable::Invalidate() noexcept {
+    codePage = InvalidCodePage;
+    maxCharSize = 1;
+    isGb18030 = false;
+    hasLeadBytes = false;
+    isAsciiCompatible = false;
+    leadBytes.fill(0);
+}
+void DbcsLeadTable::Bind(unsigned page) {
+    if (codePage == page) return;
+    Invalidate();
+    if (page == CP_UTF8) {
+        codePage = page;
+        maxCharSize = 4;
+        isAsciiCompatible = true;
+        return;
+    }
+    CPINFO info{};
+    if (!GetCPInfo(page, &info)) Fail("Encoding is not installed.");
+    codePage = page;
+    maxCharSize = info.MaxCharSize;
+    isGb18030 = (page == CodePageGb18030);
+    if (maxCharSize > 1 && !isGb18030) {
+        for (size_t i = 0; i + 1 < MAX_LEADBYTES && info.LeadByte[i]; i += 2) {
+            const unsigned lo = info.LeadByte[i];
+            const unsigned hi = info.LeadByte[i + 1];
+            for (unsigned c = lo; c <= hi; ++c) {
+                leadBytes[c] = 1;
+                hasLeadBytes = true;
+            }
+        }
+    }
+    if (!IsStatefulCodePage(page) && page != 42 &&
+        std::none_of(leadBytes.begin(), leadBytes.begin() + 128, [](uint8_t v) { return v != 0; })) {
+        char ascii[128];
+        for (int i = 0; i < 128; ++i)
+            ascii[i] = static_cast<char>(i);
+        wchar_t wide[128]{};
+        if (MultiByteToWideChar(page, 0, ascii, 128, wide, 128) == 128) {
+            bool exact = true;
+            for (int i = 0; i < 128; ++i) {
+                if (wide[i] != static_cast<wchar_t>(i)) {
+                    exact = false;
+                    break;
+                }
+            }
+            isAsciiCompatible = exact;
+        }
+    }
+}
 std::string ToUtf8(const std::wstring& text) {
     std::string output;
     for (size_t start = 0; start < text.size();) {
@@ -235,8 +290,11 @@ Text Decode(std::string_view bytes, Encoding encoding, bool stripBom) {
         result.utf8.assign(bytes);
     } else if (!bytes.empty()) {
         auto page = CodePage(encoding);
-        CPINFOEXW info{};
-        if (!GetCPInfoExW(page, 0, &info)) Fail("Encoding is not installed.");
+        const auto& leadTable = BoundLeadTable(page);
+        if (leadTable.isAsciiCompatible && simd::IsAscii(bytes)) {
+            result.utf8.assign(bytes);
+            return result;
+        }
         for (size_t start = 0; start < bytes.size();) {
             size_t end = (std::min)(bytes.size(), start + ConversionChunk);
             if (end < bytes.size() && page == CP_UTF7) {
@@ -252,21 +310,17 @@ Text Decode(std::string_view bytes, Encoding encoding, bool stripBom) {
                             Fail("Oversized UTF-7 shift sequence.");
                     }
                 }
-            } else if (end < bytes.size() && info.MaxCharSize > 1) {
-                size_t position = start;
-                while (position < end) {
-                    const auto c = static_cast<BYTE>(bytes[position]);
-                    size_t count = 1;
-                    if (page == 54936 && c >= 0x81 && c <= 0xFE && position + 1 < bytes.size()) {
-                        auto next = static_cast<BYTE>(bytes[position + 1]);
-                        count = next >= 0x30 && next <= 0x39 ? 4 : 2;
-                    } else if (IsDBCSLeadByteEx(page, c))
-                        count = 2;
-                    if (position + count > end) {
-                        end = position;
-                        break;
+            } else if (end < bytes.size() && (leadTable.isGb18030 || leadTable.hasLeadBytes)) {
+                if (!(leadTable.isAsciiCompatible && simd::IsAscii(bytes.substr(start, end - start)))) {
+                    size_t position = start;
+                    while (position < end) {
+                        const size_t count = leadTable.CharWidth(bytes, position);
+                        if (position + count > end) {
+                            end = position;
+                            break;
+                        }
+                        position += count;
                     }
-                    position += count;
                 }
             }
             if (end <= start || end - start > INT_MAX) Fail("Invalid encoded byte sequence.");
@@ -333,8 +387,8 @@ void ValidateEncoding(std::string_view bytes, Encoding encoding) {
         }
     } else if (!bytes.empty()) {
         const auto page = CodePage(encoding);
-        CPINFOEXW info{};
-        if (!GetCPInfoExW(page, 0, &info)) Fail("Encoding is not installed.");
+        const auto& leadTable = BoundLeadTable(page);
+        if (leadTable.isAsciiCompatible && simd::IsAscii(bytes)) return;
         DWORD flags =
             page == CP_UTF7 || page == 42 || page == 50220 || page == 50221 || page == 50222 ? 0 : MB_ERR_INVALID_CHARS;
         auto length = MultiByteToWideChar(page, flags, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
@@ -718,20 +772,14 @@ size_t ChunkEnd(std::string_view bytes, Encoding encoding, bool last) {
         if (c >= 0xD800 && c <= 0xDBFF) end -= 2;
     } else {
         auto page = CodePage(encoding);
-        CPINFOEXW info{};
-        if (!GetCPInfoExW(page, 0, &info)) Fail("Encoding is not installed.");
+        const auto& leadTable = BoundLeadTable(page);
         if (page == CP_UTF7 || page == 50220 || page == 50221 || page == 50222)
             Fail("Streaming load does not support stateful encodings. Use a smaller UTF-8 copy.");
-        if (info.MaxCharSize > 1) {
+        if ((leadTable.isGb18030 || leadTable.hasLeadBytes) &&
+            !(leadTable.isAsciiCompatible && simd::IsAscii(bytes.substr(0, end)))) {
             size_t pos = 0;
             while (pos < end) {
-                auto c = static_cast<BYTE>(bytes[pos]);
-                size_t length = 1;
-                if (page == 54936 && c >= 0x81 && c <= 0xFE) {
-                    auto next = static_cast<BYTE>(bytes[pos + 1]);
-                    length = next >= 0x30 && next <= 0x39 ? 4 : 2;
-                } else if (IsDBCSLeadByteEx(page, c))
-                    length = 2;
+                const size_t length = leadTable.CharWidth(bytes, pos);
                 if (pos + length > end) {
                     end = pos;
                     break;
@@ -1001,10 +1049,6 @@ Text ReadForReload(const std::filesystem::path& path, Encoding current, const Re
     return detected;
 }
 namespace {
-bool IsStatefulCodePage(unsigned page) noexcept {
-    return page == CP_UTF7 || page == 50220 || page == 50221 || page == 50222 || page == 50225 || page == 50227 ||
-           page == 50229 || page == 52936;
-}
 size_t CountUtf16CodeUnits(std::string_view utf8) noexcept {
     size_t units = 0;
     const auto* ptr = reinterpret_cast<const unsigned char*>(utf8.data());

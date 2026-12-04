@@ -150,6 +150,39 @@ int wmain(int argc, wchar_t** argv) {
             const auto encoding = files::ReadChunks(path, [&](std::string_view chunk) { actual += chunk; }, {false, false, shiftJis});
             Require(encoding == shiftJis && actual == probeText, "DBCS character split at encoding probe boundary");
         }
+        {
+            files::DbcsLeadTable lut;
+            for (unsigned cp : {932u, 936u, 949u, 950u, 54936u, 20932u, 51949u, 1252u, 28591u}) {
+                if (!IsValidCodePage(cp)) continue;
+                lut.Bind(cp);
+                Require(lut.BoundTo(cp), "DbcsLeadTable did not bind codepage");
+                for (unsigned b = 0; b < 256; ++b) {
+                    const bool expected = IsDBCSLeadByteEx(cp, static_cast<BYTE>(b)) != FALSE;
+                    Require((lut.leadBytes[b] != 0) == expected, "DbcsLeadTable mismatch against IsDBCSLeadByteEx");
+                }
+            }
+            if (IsValidCodePage(932) && IsValidCodePage(1252)) {
+                lut.Bind(932);
+                Require(lut.hasLeadBytes && lut.leadBytes[0x81] == 1, "CP932 lead byte missing");
+                lut.Bind(1252);
+                Require(!lut.hasLeadBytes && lut.leadBytes[0x81] == 0, "DbcsLeadTable did not invalidate on codepage change");
+                lut.Invalidate();
+                Require(!lut.BoundTo(1252), "DbcsLeadTable Invalidate kept stale binding");
+            }
+            if (IsValidCodePage(54936)) {
+                const auto gb18030 = files::FromCodePage(54936);
+                lut.Bind(54936);
+                Require(lut.isGb18030 && lut.CharWidth("\x81\x30\x81\x30", 0) == 4, "GB18030 4-byte width failed");
+                Require(lut.CharWidth("\x81\x40", 0) == 2 && lut.CharWidth("\x81", 0) == 1, "GB18030 2-byte/truncated width failed");
+                const std::string gbText = std::string(16 * 1024 * 1024 - 1, 'a') + "😀中";
+                const auto gbBytes = files::Encode({gbText, gb18030});
+                Require(files::Decode(gbBytes, gb18030).utf8 == gbText, "GB18030 4-byte character split at conversion boundary");
+                files::WriteAtomic(path, {gbText, gb18030});
+                std::string streamedGb;
+                Require(files::ReadChunks(path, [&](std::string_view chunk) { streamedGb += chunk; }, {}, gb18030) == gb18030 &&
+                        streamedGb == gbText, "GB18030 ReadChunks failed across 16 MiB boundary");
+            }
+        }
         for (auto encoding : {files::Encoding::Utf8, files::Encoding::Utf8Bom, files::Encoding::Utf16LE, files::Encoding::Utf16BE, files::FromCodePage(1252)}) {
             const auto content = std::string(16 * 1024 * 1024 - 1, 'x') + "café\r\n" + "\xEF\xBB\xBF" + "tail";
             // The legacy page cannot represent the embedded U+FEFF.

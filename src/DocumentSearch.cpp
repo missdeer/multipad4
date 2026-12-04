@@ -215,16 +215,14 @@ std::vector<SearchMatch> EditorDocument::MappedMatches(const large::Document::Sn
                 if (c >= 0xD800 && c <= 0xDBFF) rawPreview.resize(rawPreview.size() - 2);
             }
         }
-        if (unit == 1 && !unicode8 && previewStart + rawPreview.size() < large::Document::Size(snapshot)) {
-            const auto page = files::CodePage(encoding);
+        const bool hasDbcs = unit == 1 && !unicode8;
+        const files::DbcsLeadTable* leadTable = hasDbcs ? &BoundDbcsLeadTable() : nullptr;
+        if (hasDbcs && previewStart + rawPreview.size() < large::Document::Size(snapshot) &&
+            (leadTable->isGb18030 || leadTable->hasLeadBytes) &&
+            !(leadTable->isAsciiCompatible && simd::IsAscii(rawPreview))) {
             size_t at = 0;
             while (at < rawPreview.size()) {
-                auto c = static_cast<unsigned char>(rawPreview[at]);
-                size_t width = IsDBCSLeadByteEx(page, c) ? 2 : 1;
-                if (page == 54936 && c >= 0x81 && c <= 0xFE && at + 1 < rawPreview.size()) {
-                    auto n = static_cast<unsigned char>(rawPreview[at + 1]);
-                    width = n >= 0x30 && n <= 0x39 ? 4 : 2;
-                }
+                const size_t width = leadTable->CharWidth(rawPreview, at);
                 if (at + width > rawPreview.size()) {
                     rawPreview.resize(at);
                     break;
@@ -249,13 +247,8 @@ std::vector<SearchMatch> EditorDocument::MappedMatches(const large::Document::Sn
                                        ? byte | (other << 8)
                                        : (byte << 8) | other;
                 if (value >= 0xD800 && value <= 0xDBFF) nativeWidth = 4;
-            } else if (unit == 1) {
-                const auto page = files::CodePage(encoding);
-                nativeWidth = IsDBCSLeadByteEx(page, byte) ? 2 : 1;
-                if (page == 54936 && byte >= 0x81 && byte <= 0xFE && native + 1 < rawPreview.size()) {
-                    const auto second = static_cast<unsigned char>(rawPreview[native + 1]);
-                    nativeWidth = second >= 0x30 && second <= 0x39 ? 4 : 2;
-                }
+            } else if (hasDbcs) {
+                nativeWidth = leadTable->CharWidth(rawPreview, native);
             }
             const auto lead = static_cast<unsigned char>(text[decoded]);
             const size_t decodedWidth = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;

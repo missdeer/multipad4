@@ -424,6 +424,7 @@ void EditorDocument::LoadStreamCandidate(
     ++excerptRevision;
     titleDirty = true;
     encoding = loadedEncoding;
+    dbcsLeadTable.Invalidate();
     Send(SCI_SETEOLMODE, endings.iEOLMode);
     Send(SCI_SETUNDOCOLLECTION, TRUE);
     Send(SCI_EMPTYUNDOBUFFER);
@@ -447,6 +448,7 @@ void EditorDocument::SetEncoding(files::Encoding value) {
     }
     if (encoding != value) {
         encoding = value;
+        dbcsLeadTable.Invalidate();
         encodingDirty = true;
     }
 }
