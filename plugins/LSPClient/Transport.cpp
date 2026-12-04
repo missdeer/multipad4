@@ -3,24 +3,35 @@
 
 namespace lsp {
 namespace {
+constexpr size_t MaxOutgoingMessages = 4096;
 constexpr size_t MaxIncomingMessages = 1024;
 constexpr size_t ReadBufferSize = 65536;
 } // namespace
 
 void Transport::Fail(const char* message) {
+    bool notify = false;
     {
         std::lock_guard lock(mutex);
-        if (failure.empty()) failure = message;
+        if (failure.empty()) {
+            failure = message;
+            notify = true;
+        }
         stopped = true;
+        if (wakeEvent) SetEvent(wakeEvent);
     }
     wake.notify_all();
+    if (notify && onWake) onWake();
 }
+
 Transport::Transport(const std::wstring& command, const std::filesystem::path& root,
-                     const std::filesystem::path& stderrFile) {
+                     const std::filesystem::path& stderrFile, std::function<void()> wakeCallback)
+    : onWake(std::move(wakeCallback)) {
     SECURITY_ATTRIBUTES security{sizeof(security), nullptr, TRUE};
     HANDLE childIn = nullptr, childOut = nullptr, nullError = INVALID_HANDLE_VALUE;
     PROCESS_INFORMATION pi{};
     try {
+        wakeEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!wakeEvent) throw std::runtime_error("Cannot create LSP wake event");
         if (!CreatePipe(&childIn, &input, &security, 0) || !CreatePipe(&output, &childOut, &security, 0) ||
             !SetHandleInformation(input, HANDLE_FLAG_INHERIT, 0) ||
             !SetHandleInformation(output, HANDLE_FLAG_INHERIT, 0))
@@ -74,14 +85,22 @@ Transport::Transport(const std::wstring& command, const std::filesystem::path& r
                 std::vector<char> bytes(ReadBufferSize);
                 DWORD count;
                 while (!stopped && ReadFile(output, bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr) &&
-                       count)
-                    decoder.Feed({bytes.data(), count}, [this](Json value, size_t size) {
+                       count) {
+                    bool batchNotify = false;
+                    decoder.Feed({bytes.data(), count}, [this, &batchNotify](Json value, size_t size) {
                         std::lock_guard lock(mutex);
                         if (incoming.size() >= MaxIncomingMessages || size > MaxMessage - received)
                             throw std::runtime_error("LSP receive queue overflow");
                         received += size;
+                        const bool wasEmpty = incoming.empty();
                         incoming.push_back(std::move(value));
+                        if (wasEmpty) {
+                            SetEvent(wakeEvent);
+                            batchNotify = true;
+                        }
                     });
+                    if (batchNotify && onWake) onWake();
+                }
                 if (!stopped) Fail("Language server disconnected");
             } catch (const std::exception& e) {
                 Fail(e.what());
@@ -89,14 +108,21 @@ Transport::Transport(const std::wstring& command, const std::filesystem::path& r
         });
         writer = std::thread([this] {
             for (;;) {
-                std::string message;
+                Json value;
                 {
                     std::unique_lock lock(mutex);
                     wake.wait(lock, [this] { return stopped || !outgoing.empty(); });
                     if (stopped) return;
-                    message = std::move(outgoing.front());
+                    value = std::move(outgoing.front().value);
+                    queued -= outgoing.front().estimatedBytes;
                     outgoing.pop_front();
-                    queued -= message.size();
+                }
+                std::string message;
+                try {
+                    message = Frame(value);
+                } catch (const std::exception& e) {
+                    Fail(e.what());
+                    return;
                 }
                 size_t done = 0;
                 while (done < message.size() && !stopped) {
@@ -115,46 +141,55 @@ Transport::Transport(const std::wstring& command, const std::filesystem::path& r
         {
             std::lock_guard lock(mutex);
             stopped = true;
+            if (wakeEvent) SetEvent(wakeEvent);
         }
         wake.notify_all();
         if (job) TerminateJobObject(job, 1);
         if (process) TerminateProcess(process, 1);
         if (pi.hThread) CloseHandle(pi.hThread);
         if (reader.joinable()) reader.join();
-        for (HANDLE h : {childIn, childOut, nullError, input, output, process, job})
+        if (writer.joinable()) writer.join();
+        for (HANDLE h : {childIn, childOut, nullError, input, output, process, job, wakeEvent})
             if (h && h != INVALID_HANDLE_VALUE) CloseHandle(h);
         throw;
     }
 }
+
 Transport::~Transport() {
     {
         std::lock_guard lock(mutex);
         stopped = true;
+        if (wakeEvent) SetEvent(wakeEvent);
     }
     wake.notify_all();
     // Closing all server pipe ends releases blocked I/O on every thread backend.
     if (job) TerminateJobObject(job, 0);
     if (reader.joinable()) reader.join();
     if (writer.joinable()) writer.join();
-    for (HANDLE h : {input, output, process, job})
+    for (HANDLE h : {input, output, process, job, wakeEvent})
         if (h) CloseHandle(h);
 }
-void Transport::Send(const Json& value) {
-    auto message = Frame(value);
+
+void Transport::Send(Json value) {
+    const size_t estimatedBytes = EstimateJsonBytes(value);
     {
         std::lock_guard lock(mutex);
         if (stopped) throw std::runtime_error(failure.empty() ? "LSP transport stopped" : failure);
-        if (message.size() > MaxMessage - queued) throw std::runtime_error("LSP send queue overflow");
-        queued += message.size();
-        outgoing.push_back(std::move(message));
+        if (outgoing.size() >= MaxOutgoingMessages || estimatedBytes > MaxMessage - queued)
+            throw std::runtime_error("LSP send queue overflow");
+        queued += estimatedBytes;
+        outgoing.push_back({std::move(value), estimatedBytes});
     }
     wake.notify_one();
 }
+
 std::deque<Json> Transport::Poll() {
     std::lock_guard lock(mutex);
     received = 0;
+    if (failure.empty() && wakeEvent) ResetEvent(wakeEvent);
     return std::exchange(incoming, {});
 }
+
 std::string Transport::Error() {
     std::lock_guard lock(mutex);
     if (failure.empty()) return {};

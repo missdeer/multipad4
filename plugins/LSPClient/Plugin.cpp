@@ -6,11 +6,13 @@
 #include "Transport.h"
 #include <shlwapi.h>
 #include <algorithm>
+#include <atomic>
 #include <fstream>
 #include <map>
 #include <memory>
-#include <set>
 #include <optional>
+#include <set>
+#include <unordered_map>
 
 namespace {
 using namespace lsp;
@@ -18,7 +20,24 @@ namespace fs = std::filesystem;
 NppData host{};
 HINSTANCE instance;
 HWND timerWindow;
-bool enabled = false, ticking = false;
+bool enabled = false, processing = false, reprocessIncoming = false;
+std::atomic<bool> transportWakePending{false};
+constexpr UINT FormatAfterInput = WM_APP + 1;
+constexpr UINT TransportWakeMessage = WM_APP + 2;
+enum TimerId : UINT_PTR {
+    TimerSync = 1,
+    TimerScheduled = 2,
+    TimerRetry = 3,
+    TimerHousekeeping = 4,
+};
+constexpr ULONGLONG SyncDebounceMs = 180;
+constexpr ULONGLONG CharActionDelayMs = 200;
+constexpr ULONGLONG CompletionRetryDelayMs = 500;
+constexpr ULONGLONG InitTimeoutMs = 15000;
+constexpr ULONGLONG PendingTimeoutMs = 10000;
+constexpr size_t MaxPendingChanges = 512;
+constexpr size_t MaxPendingChangeBytes = 2 * 1024 * 1024;
+constexpr size_t MaxRootCacheEntries = 256;
 enum Option {
     Documentation,
     AutoSignature,
@@ -36,7 +55,7 @@ enum Option {
 bool options[OptionCount]{true, true, true, true, true, false, false, false, true, true, true};
 bool suspended = false;
 int highlightIndicator = -1;
-std::map<UINT_PTR, std::vector<Json>> resultTabs;
+std::map<UINT_PTR, std::pair<std::vector<Json>, PositionEncoding>> resultTabs;
 std::set<HWND> highlightedEditors;
 std::vector<UINT_PTR> suspendedBuffers;
 int indicator = -1, nextRequest = 1;
@@ -62,7 +81,34 @@ std::string Text(HWND h) {
     text.resize(length);
     return text;
 }
-size_t EditorOffset(HWND h, const Json& position, bool clamp = false) {
+struct LspPos {
+    LRESULT line = 0;
+    LRESULT character = 0;
+};
+LspPos EditorPosition(HWND h, LRESULT byte, PositionEncoding encoding) {
+    const LRESULT docLen = Sci(h, SCI_GETLENGTH);
+    byte = std::clamp<LRESULT>(byte, 0, docLen);
+    const LRESULT line = Sci(h, SCI_LINEFROMPOSITION, byte);
+    const LRESULT lineStart = Sci(h, SCI_POSITIONFROMLINE, line);
+    LRESULT column = 0;
+    switch (encoding) {
+    case PositionEncoding::Utf8:
+        column = byte - lineStart;
+        break;
+    case PositionEncoding::Utf16:
+        column = Sci(h, SCI_COUNTCODEUNITS, lineStart, byte);
+        break;
+    case PositionEncoding::Utf32:
+        column = Sci(h, SCI_COUNTCHARACTERS, lineStart, byte);
+        break;
+    }
+    return {line, column};
+}
+Json EditorPositionJson(HWND h, LRESULT byte, PositionEncoding encoding) {
+    const auto pos = EditorPosition(h, byte, encoding);
+    return {{"line", pos.line}, {"character", pos.character}};
+}
+size_t EditorOffset(HWND h, const Json& position, PositionEncoding encoding, bool clamp = false) {
     if (!position.at("line").is_number_integer() || !position.at("character").is_number_integer())
         throw std::runtime_error("Non-integer LSP position");
     const auto line = position.at("line").get<int64_t>(), column = position.at("character").get<int64_t>();
@@ -73,6 +119,21 @@ size_t EditorOffset(HWND h, const Json& position, bool clamp = false) {
     }
     const auto start = Sci(h, SCI_POSITIONFROMLINE, line);
     const auto end = Sci(h, SCI_GETLINEENDPOSITION, line);
+    if (encoding == PositionEncoding::Utf8) {
+        if (clamp && column > end - start) return static_cast<size_t>(end);
+        const auto byte = start + static_cast<LRESULT>(column);
+        if (byte < start || byte > end) throw std::runtime_error("LSP column out of range");
+        if (byte < end && (Sci(h, SCI_GETCHARAT, byte) & 0xc0) == 0x80)
+            throw std::runtime_error("LSP column out of range");
+        return static_cast<size_t>(byte);
+    }
+    if (encoding == PositionEncoding::Utf32) {
+        if (clamp && column > Sci(h, SCI_COUNTCHARACTERS, start, end)) return static_cast<size_t>(end);
+        const auto byte = Sci(h, SCI_POSITIONRELATIVE, start, static_cast<LPARAM>(column));
+        if (byte < start || byte > end || Sci(h, SCI_COUNTCHARACTERS, start, byte) != column)
+            throw std::runtime_error("LSP column out of range");
+        return static_cast<size_t>(byte);
+    }
     if (clamp && column > Sci(h, SCI_COUNTCODEUNITS, start, end)) return static_cast<size_t>(end);
     const auto byte = Sci(h, SCI_POSITIONRELATIVECODEUNITS, start, column);
     if (byte < start || byte > end || Sci(h, SCI_COUNTCODEUNITS, start, byte) != column)
@@ -127,10 +188,15 @@ struct Session {
     fs::path stderrFile;
     Json capabilities, settings;
     fs::path root;
+    PositionEncoding encoding = PositionEncoding::Utf16;
     bool ready = false, failed = false;
     ULONGLONG started = GetTickCount64();
     int initialize = 0;
     std::deque<Json> deferred;
+    int SyncKind() const {
+        const auto sync = capabilities.value("textDocumentSync", Json(0));
+        return sync.is_number() ? sync.get<int>() : sync.value("change", 0);
+    }
     bool Supports(const char* name) const {
         auto it = capabilities.find(name);
         return ready && !failed && it != capabilities.end() && (it->is_object() || *it == true);
@@ -144,19 +210,61 @@ struct Session {
         transport->Send({{"jsonrpc", "2.0"}, {"method", method}, {"params", std::move(params)}});
     }
 };
+struct PendingRange {
+    bool isDelete = false;
+    LRESULT position = 0;
+    LRESULT length = 0;
+    LspPos start{};
+    LspPos end{};
+};
+struct TextChange {
+    LspPos start{};
+    LspPos end{};
+    std::string text;
+};
 struct Document {
     UINT_PTR id = 0;
     HWND editor = nullptr;
     Session* session = nullptr;
-    std::string uri, language, text;
+    fs::path path;
+    std::string uri, language;
     int version = 0;
     uint64_t revision = 0;
-    bool opened = false, dirty = true, disabled = false;
+    bool opened = false, dirty = true, disabled = false, pendingFullSync = false;
     ULONGLONG changed = 0;
+    LspPos syncedEnd{};
+    std::optional<PendingRange> pendingEdit;
+    std::vector<TextChange> pendingChanges;
+    size_t pendingChangeBytes = 0;
     std::vector<Json> diagnostics;
     std::vector<std::pair<LRESULT, LRESULT>> selections;
     std::pair<LRESULT, LRESULT> expanded;
 };
+struct ServerConfigEntry {
+    std::string languageId;
+    std::vector<std::string> extensions;
+    std::vector<std::string> rootMarkers;
+    std::wstring command;
+    Json initializationOptions;
+    Json settings;
+};
+struct ConfigCache {
+    fs::path path;
+    ULONGLONG lastWriteTime = 0;
+    ULONGLONG fileSize = 0;
+    bool loaded = false;
+    uint64_t version = 0;
+    std::vector<ServerConfigEntry> entries;
+} configCache;
+struct RootCacheKey {
+    std::wstring directory;
+    size_t serverIndex = 0;
+    bool operator<(const RootCacheKey& other) const {
+        return std::tie(serverIndex, directory) < std::tie(other.serverIndex, other.directory);
+    }
+};
+std::map<RootCacheKey, fs::path> rootCache;
+uint64_t rootCacheVersion = 0;
 std::map<std::wstring, std::unique_ptr<Session>> sessions;
 std::map<UINT_PTR, Document> documents;
 struct Pending {
@@ -184,6 +292,16 @@ std::vector<Json> signatures;
 size_t signatureIndex = 0;
 UINT_PTR signatureBuffer = 0;
 LRESULT signatureAnchor = 0;
+PositionEncoding signatureEncoding = PositionEncoding::Utf16;
+
+void PostTransportWake() {
+    if (timerWindow && !transportWakePending.exchange(true, std::memory_order_acq_rel))
+        PostMessageW(timerWindow, TransportWakeMessage, 0, 0);
+}
+void ScheduleSyncTimer();
+void ScheduleScheduledTimer();
+void ScheduleRetryTimer();
+void ScheduleHousekeepingTimer();
 
 void ClearCompletion(bool cancel = true) {
     auto previous = std::move(completion);
@@ -211,6 +329,7 @@ void Stop() {
     enabled = false;
     completionRetry.reset();
     scheduledMethod.clear();
+    transportWakePending.store(false, std::memory_order_release);
     ++epoch;
     ClearCompletion();
     for (auto& [id, d] : documents) {
@@ -233,75 +352,124 @@ void Stop() {
     sessions.clear();
     signatures.clear();
     signatureBuffer = 0;
-    if (timerWindow) KillTimer(timerWindow, 1);
+    if (timerWindow) {
+        for (UINT_PTR id : {TimerSync, TimerScheduled, TimerRetry, TimerHousekeeping})
+            KillTimer(timerWindow, id);
+    }
 }
 void Error(const std::exception& e, bool display = false) {
     lastError = e.what();
     Log(lastError);
     if (display) MessageBoxW(host._nppHandle, files::FromUtf8(lastError).c_str(), L"LSP Client", MB_OK | MB_ICONERROR);
 }
-Json ReadConfig() {
-    std::ifstream input(Config());
-    if (!input) throw std::runtime_error("Use LSP Client > More Options > Configure Servers first");
+const std::vector<ServerConfigEntry>& ReadConfig(bool forceReload = false) {
+    const auto path = Config();
+    WIN32_FILE_ATTRIBUTE_DATA attrs{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &attrs)) {
+        configCache.loaded = false;
+        throw std::runtime_error("Use LSP Client > More Options > Configure Servers first");
+    }
+    const ULONGLONG writeTime =
+        (static_cast<ULONGLONG>(attrs.ftLastWriteTime.dwHighDateTime) << 32) | attrs.ftLastWriteTime.dwLowDateTime;
+    const ULONGLONG fileSize = (static_cast<ULONGLONG>(attrs.nFileSizeHigh) << 32) | attrs.nFileSizeLow;
+    if (!forceReload && configCache.loaded && configCache.path == path && configCache.lastWriteTime == writeTime &&
+        configCache.fileSize == fileSize) {
+        return configCache.entries;
+    }
+    std::ifstream input(path);
+    if (!input) {
+        configCache.loaded = false;
+        throw std::runtime_error("Use LSP Client > More Options > Configure Servers first");
+    }
     auto config = Json::parse(input);
-    if (!config.is_object() || !config.contains("servers") || !config["servers"].is_array())
+    if (!config.is_object() || !config.contains("servers") || !config["servers"].is_array()) {
+        configCache.loaded = false;
         throw std::runtime_error("Expected a servers array in LSPClient.json");
-    return config;
+    }
+    std::vector<ServerConfigEntry> parsed;
+    for (const auto& entry : config.at("servers")) {
+        if (!entry.value("enabled", true)) continue;
+        ServerConfigEntry server;
+        server.extensions = entry.at("extensions").get<std::vector<std::string>>();
+        server.languageId = entry.at("languageId").get<std::string>();
+        server.rootMarkers = entry.value("rootMarkers", std::vector<std::string>{".git"});
+        auto args = entry.at("command").get<std::vector<std::string>>();
+        if (args.empty() || args.front().empty()) throw std::runtime_error("Empty language-server command");
+        for (const auto& arg : args) {
+            if (!server.command.empty()) server.command += L' ';
+            server.command += Quote(files::FromUtf8(arg));
+        }
+        server.initializationOptions = entry.value("initializationOptions", Json(nullptr));
+        server.settings = entry.value("settings", Json::object());
+        parsed.push_back(std::move(server));
+    }
+    configCache.path = path;
+    configCache.lastWriteTime = writeTime;
+    configCache.fileSize = fileSize;
+    configCache.loaded = true;
+    ++configCache.version;
+    configCache.entries = std::move(parsed);
+    rootCache.clear();
+    rootCacheVersion = configCache.version;
+    return configCache.entries;
+}
+fs::path ResolveRoot(const fs::path& startDirectory, size_t serverIndex, const std::vector<std::string>& markers) {
+    if (rootCacheVersion != configCache.version) {
+        rootCache.clear();
+        rootCacheVersion = configCache.version;
+    }
+    const RootCacheKey cacheKey{startDirectory.wstring(), serverIndex};
+    if (const auto found = rootCache.find(cacheKey); found != rootCache.end()) return found->second;
+    fs::path root = startDirectory;
+    for (auto directory = root; !directory.empty();) {
+        if (std::any_of(markers.begin(), markers.end(),
+                        [&](const auto& marker) { return fs::exists(directory / files::FromUtf8(marker)); })) {
+            root = std::move(directory);
+            break;
+        }
+        auto parent = directory.parent_path();
+        if (parent == directory) break;
+        directory = parent;
+    }
+    if (rootCache.size() >= MaxRootCacheEntries) rootCache.clear();
+    rootCache.emplace(cacheKey, root);
+    return root;
 }
 void Attach(UINT_PTR id = Active()) {
     const auto path = Path(id);
     auto h = Editor(id);
     if (!enabled || !h || path.empty() || Sci(h, SCI_GETCODEPAGE) != SC_CP_UTF8 || Sci(h, SCI_GETLENGTH) > MaxDocument)
         return;
-    if (documents.contains(id) && documents.at(id).uri == Uri(path)) return;
-    if (documents.contains(id)) {
-        auto& old = documents.at(id);
+    if (const auto existingDoc = documents.find(id); existingDoc != documents.end()) {
+        if (existingDoc->second.path == path) return;
+        auto& old = existingDoc->second;
         if (old.opened && !old.session->failed)
             old.session->Send("textDocument/didClose", {{"textDocument", {{"uri", old.uri}}}});
         Host(MPM_SETEXTERNALCOMPLETION, id, FALSE);
         ClearDiagnostics(old);
-        documents.erase(id);
+        documents.erase(existingDoc);
     }
-    const auto config = ReadConfig();
-    for (const auto& entry : config.at("servers")) {
-        if (!entry.value("enabled", true)) continue;
-        const auto extensions = entry.at("extensions").get<std::vector<std::string>>();
-        const auto extension = files::ToUtf8(path.extension().wstring());
-        if (std::none_of(extensions.begin(), extensions.end(),
+    const auto& entries = ReadConfig();
+    const auto extension = files::ToUtf8(path.extension().wstring());
+    for (size_t serverIndex = 0; serverIndex < entries.size(); ++serverIndex) {
+        const auto& entry = entries[serverIndex];
+        if (std::none_of(entry.extensions.begin(), entry.extensions.end(),
                          [&](const auto& ext) { return _stricmp(ext.c_str(), extension.c_str()) == 0; }))
             continue;
-        const auto language = entry.at("languageId").get<std::string>();
-        auto root = path.parent_path();
-        const auto markers = entry.value("rootMarkers", std::vector<std::string>{".git"});
-        for (auto directory = root; !directory.empty();) {
-            if (std::any_of(markers.begin(), markers.end(),
-                            [&](const auto& marker) { return fs::exists(directory / files::FromUtf8(marker)); })) {
-                root = directory;
-                break;
-            }
-            auto parent = directory.parent_path();
-            if (parent == directory) break;
-            directory = parent;
-        }
-        auto args = entry.at("command").get<std::vector<std::string>>();
-        if (args.empty() || args.front().empty()) throw std::runtime_error("Empty language-server command");
-        std::wstring command;
-        for (const auto& arg : args) {
-            if (!command.empty()) command += L' ';
-            command += Quote(files::FromUtf8(arg));
-        }
-        auto key = root.wstring() + L"\n" + command;
+        const auto root = ResolveRoot(path.parent_path(), serverIndex, entry.rootMarkers);
+        auto key = root.wstring() + L"\n" + entry.command;
         auto existing = sessions.find(key);
         Session* session = existing == sessions.end() ? nullptr : existing->second.get();
         if (!session) {
             auto created = std::make_unique<Session>();
             created->root = root;
-            created->settings = entry.value("settings", Json::object());
+            created->settings = entry.settings;
             created->initialize = nextRequest++;
             created->stderrFile =
                 Config().parent_path() / (L"LSPClient-server-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
                                           std::to_wstring(created->initialize) + L".log");
-            created->transport = std::make_unique<Transport>(command, root, created->stderrFile);
+            created->transport =
+                std::make_unique<Transport>(entry.command, root, created->stderrFile, PostTransportWake);
             Log("Started server; stderr: " + files::ToUtf8(created->stderrFile.wstring()));
             created->transport->Send(
                 {{"jsonrpc", "2.0"},
@@ -312,9 +480,9 @@ void Attach(UINT_PTR id = Active()) {
                    {"rootUri", Uri(root)},
                    {"workspaceFolders",
                     Json::array({{{"uri", Uri(root)}, {"name", files::ToUtf8(root.filename().wstring())}}})},
-                   {"initializationOptions", entry.value("initializationOptions", Json(nullptr))},
+                   {"initializationOptions", entry.initializationOptions},
                    {"capabilities",
-                    {{"general", {{"positionEncodings", Json::array({"utf-16"})}}},
+                    {{"general", {{"positionEncodings", Json::array({"utf-8", "utf-16", "utf-32"})}}},
                      {"workspace", {{"configuration", true}, {"workspaceFolders", true}, {"applyEdit", false}}},
                      {"textDocument",
                       {{"completion",
@@ -328,14 +496,17 @@ void Attach(UINT_PTR id = Active()) {
                        {"publishDiagnostics", {{"versionSupport", true}}}}}}}}}});
             session = created.get();
             sessions.emplace(key, std::move(created));
+            ScheduleHousekeepingTimer();
         }
         Document doc;
         doc.id = id;
         doc.editor = h;
+        doc.path = path;
         doc.uri = Uri(path);
-        doc.language = language;
+        doc.language = entry.languageId;
         doc.session = session;
         documents.emplace(id, std::move(doc));
+        if (session->ready && !session->failed) ScheduleSyncTimer();
         return;
     }
 }
@@ -348,35 +519,63 @@ void Sync(Document& d) {
         d.disabled = true;
         d.opened = false;
         d.dirty = false;
+        d.pendingFullSync = false;
+        d.pendingEdit.reset();
+        d.pendingChanges.clear();
+        d.pendingChangeBytes = 0;
         Host(MPM_SETEXTERNALCOMPLETION, d.id, FALSE);
         ClearDiagnostics(d);
         lastError = "Document left LSP limits; restart LSP after reducing its size.";
         return;
     }
-    auto text = Text(h);
     if (!d.opened) {
-        s.Send(
-            "textDocument/didOpen",
-            {{"textDocument", {{"uri", d.uri}, {"languageId", d.language}, {"version", ++d.version}, {"text", text}}}});
+        auto text = Text(h);
+        d.syncedEnd = EditorPosition(h, static_cast<LRESULT>(text.size()), s.encoding);
+        s.Send("textDocument/didOpen",
+               {{"textDocument",
+                 {{"uri", d.uri}, {"languageId", d.language}, {"version", ++d.version}, {"text", std::move(text)}}}});
         d.opened = true;
+        d.pendingFullSync = false;
+        d.pendingEdit.reset();
+        d.pendingChanges.clear();
+        d.pendingChangeBytes = 0;
         if (s.CanComplete()) Host(MPM_SETEXTERNALCOMPLETION, d.id, TRUE);
-    } else if (text != d.text) {
-        const auto sync = s.capabilities.value("textDocumentSync", Json(0));
-        const auto kind = sync.is_number() ? sync.get<int>() : sync.value("change", 0);
-        if (kind) {
-            Json change{{"text", text}};
-            if (kind == 2) {
-                if (options[Incremental])
-                    change = Change(d.text, text);
-                else
-                    change["range"] = {{"start", {{"line", 0}, {"character", 0}}},
-                                       {"end", Position(d.text, d.text.size())}};
+    } else {
+        const int kind = s.SyncKind();
+        if (kind == 0) {
+            d.pendingFullSync = false;
+            d.pendingEdit.reset();
+            d.pendingChanges.clear();
+            d.pendingChangeBytes = 0;
+        } else if (d.pendingFullSync || !options[Incremental] || kind == 1) {
+            auto text = Text(h);
+            const auto newEnd = EditorPosition(h, static_cast<LRESULT>(text.size()), s.encoding);
+            Json change{{"text", std::move(text)}};
+            if (kind == 2)
+                change["range"] = {{"start", {{"line", 0}, {"character", 0}}},
+                                   {"end", {{"line", d.syncedEnd.line}, {"character", d.syncedEnd.character}}}};
+            s.Send("textDocument/didChange", {{"textDocument", {{"uri", d.uri}, {"version", ++d.version}}},
+                                              {"contentChanges", Json::array({std::move(change)})}});
+            d.syncedEnd = newEnd;
+            d.pendingFullSync = false;
+            d.pendingEdit.reset();
+            d.pendingChanges.clear();
+            d.pendingChangeBytes = 0;
+        } else if (!d.pendingChanges.empty()) {
+            Json changes = Json::array();
+            for (auto& item : d.pendingChanges) {
+                changes.push_back({{"range",
+                                    {{"start", {{"line", item.start.line}, {"character", item.start.character}}},
+                                     {"end", {{"line", item.end.line}, {"character", item.end.character}}}}},
+                                   {"text", std::move(item.text)}});
             }
             s.Send("textDocument/didChange", {{"textDocument", {{"uri", d.uri}, {"version", ++d.version}}},
-                                              {"contentChanges", Json::array({change})}});
+                                              {"contentChanges", std::move(changes)}});
+            d.syncedEnd = EditorPosition(h, Sci(h, SCI_GETLENGTH), s.encoding);
+            d.pendingChanges.clear();
+            d.pendingChangeBytes = 0;
         }
     }
-    d.text = std::move(text);
     d.dirty = false;
 }
 Json FormatOptions(HWND h) {
@@ -396,14 +595,19 @@ void Request(const std::string& method, LRESULT position = -1, ULONGLONG retrySt
     if (pending.size() >= 128) return;
     if (position < 0) position = Sci(h, SCI_GETCURRENTPOS);
     const int request = nextRequest++;
-    if (method == "textDocument/completion" && !retryStarted) completionRetry.reset();
+    if (method == "textDocument/completion" && !retryStarted) {
+        completionRetry.reset();
+        ScheduleRetryTimer();
+    }
     pending.emplace(request, Pending{method, d.id, d.revision, epoch, hoverEpoch, Sci(h, SCI_GETCURRENTPOS), position,
                                      retryStarted ? retryStarted : GetTickCount64(), d.session});
-    Json params{{"textDocument", {{"uri", d.uri}}}, {"position", Position(d.text, position)}};
+    ScheduleHousekeepingTimer();
+    const auto enc = d.session->encoding;
+    Json params{{"textDocument", {{"uri", d.uri}}}, {"position", EditorPositionJson(h, position, enc)}};
     if (method == "textDocument/completion") params["context"] = {{"triggerKind", retryStarted ? 3 : 1}};
     if (method == "workspace/symbol") params = {{"query", argument}};
     if (method == "textDocument/selectionRange") {
-        params["positions"] = Json::array({Position(d.text, Sci(h, SCI_GETSELECTIONSTART))});
+        params["positions"] = Json::array({EditorPositionJson(h, Sci(h, SCI_GETSELECTIONSTART), enc)});
         params.erase("position");
     }
     if (method == "textDocument/formatting" || method == "textDocument/onTypeFormatting") {
@@ -464,8 +668,8 @@ void Signature() {
         const auto& parameter = parameters[active].at("label");
         size_t start = 0, end = 0;
         if (parameter.is_array() && parameter.size() == 2) {
-            start = Offset(label, {{"line", 0}, {"character", parameter[0]}});
-            end = Offset(label, {{"line", 0}, {"character", parameter[1]}});
+            start = Offset(label, {{"line", 0}, {"character", parameter[0]}}, signatureEncoding);
+            end = Offset(label, {{"line", 0}, {"character", parameter[1]}}, signatureEncoding);
         } else if (parameter.is_string()) {
             auto value = parameter.get<std::string>();
             start = label.find(value);
@@ -546,9 +750,9 @@ struct Edit {
     size_t start, end;
     std::string text;
 };
-Edit ReadEdit(HWND h, const Json& edit) {
+Edit ReadEdit(HWND h, const Json& edit, PositionEncoding encoding) {
     const auto& range = edit.contains("range") ? edit.at("range") : edit.at("replace");
-    Edit parsed{EditorOffset(h, range.at("start")), EditorOffset(h, range.at("end")),
+    Edit parsed{EditorOffset(h, range.at("start"), encoding), EditorOffset(h, range.at("end"), encoding),
                 edit.at("newText").get<std::string>()};
     if (parsed.end < parsed.start || parsed.text.find('\0') != std::string::npos)
         throw std::runtime_error("Invalid text edit");
@@ -598,11 +802,11 @@ size_t FormattedOffset(std::string_view before, std::string_view after, size_t p
         --mapped;
     return mapped;
 }
-void FormatResult(HWND h, const Json& result) {
+void FormatResult(HWND h, const Json& result, PositionEncoding encoding) {
     if (!result.is_array() || result.empty() || Sci(h, SCI_GETREADONLY)) return;
     std::vector<Edit> edits;
     for (const auto& edit : result)
-        edits.push_back(ReadEdit(h, edit));
+        edits.push_back(ReadEdit(h, edit, encoding));
     std::vector<std::pair<size_t, size_t>> selections;
     const auto count = Sci(h, SCI_GETSELECTIONS);
     selections.reserve(count);
@@ -633,9 +837,9 @@ void StatusText(const std::string& message) {
     const auto wide = files::FromUtf8(message);
     Host(NPPM_SETSTATUSBAR, 0, reinterpret_cast<LPARAM>(wide.c_str()));
 }
-void MarkRange(HWND h, const Json& range) {
+void MarkRange(HWND h, const Json& range, PositionEncoding encoding) {
     if (highlightIndicator < 0) return;
-    auto start = EditorOffset(h, range.at("start")), end = EditorOffset(h, range.at("end"));
+    auto start = EditorOffset(h, range.at("start"), encoding), end = EditorOffset(h, range.at("end"), encoding);
     Sci(h, SCI_INDICSETSTYLE, highlightIndicator, INDIC_ROUNDBOX);
     Sci(h, SCI_INDICSETFORE, highlightIndicator, RGB(65, 150, 225));
     Sci(h, SCI_SETINDICATORCURRENT, highlightIndicator);
@@ -650,20 +854,20 @@ void ClearHighlights(HWND h) {
         Sci(h, SCI_INDICATORCLEARRANGE, 0, Sci(h, SCI_GETLENGTH));
     }
 }
-void Jump(const Json& location) {
+void Jump(const Json& location, PositionEncoding encoding) {
     auto path = FromUri(location.value("uri", location.value("targetUri", std::string())));
     auto range = location.contains("range") ? location.at("range") : location.at("targetSelectionRange");
     if (!Host(NPPM_DOOPEN, 0, reinterpret_cast<LPARAM>(path.c_str()))) return;
     if (auto h = Editor(Active())) {
-        Sci(h, SCI_GOTOPOS, EditorOffset(h, range.at("start")));
+        Sci(h, SCI_GOTOPOS, EditorOffset(h, range.at("start"), encoding));
         Sci(h, SCI_SCROLLCARET);
         if (options[GotoHighlight]) {
             ClearHighlights(h);
-            MarkRange(h, range);
+            MarkRange(h, range, encoding);
         }
     }
 }
-void ShowLocations(const Json& result, const wchar_t* title) {
+void ShowLocations(const Json& result, const wchar_t* title, PositionEncoding encoding) {
     std::string lines;
     std::vector<Json> locations;
     for (const auto& entry : result) {
@@ -690,7 +894,7 @@ void ShowLocations(const Json& result, const wchar_t* title) {
     Sci(h, SCI_EMPTYUNDOBUFFER);
     Sci(h, SCI_SETSAVEPOINT);
     Sci(h, SCI_SETREADONLY, TRUE);
-    resultTabs.emplace(id, std::move(locations));
+    resultTabs.emplace(id, std::pair{std::move(locations), encoding});
 }
 void InsertCompletion(const SCNotification& notification) {
     const auto id = completion.buffer;
@@ -710,9 +914,10 @@ void InsertCompletion(const SCNotification& notification) {
         return;
     }
     auto value = item->second;
+    const auto enc = found->second.session->encoding;
     std::vector<Edit> edits;
     if (value.contains("textEdit"))
-        edits.push_back(ReadEdit(h, value.at("textEdit")));
+        edits.push_back(ReadEdit(h, value.at("textEdit"), enc));
     else
         edits.push_back({static_cast<size_t>(completion.start), static_cast<size_t>(Sci(h, SCI_GETCURRENTPOS)),
                          value.value("insertText", value.at("label").get<std::string>())});
@@ -724,7 +929,7 @@ void InsertCompletion(const SCNotification& notification) {
     const auto mainStart = edits[0].start;
     auto caret = edits[0].start + edits[0].text.size() - addParens;
     for (const auto& edit : value.value("additionalTextEdits", Json::array())) {
-        edits.push_back(ReadEdit(h, edit));
+        edits.push_back(ReadEdit(h, edit, enc));
         const auto& added = edits.back();
         if (added.end <= mainStart) caret = caret + added.text.size() - (added.end - added.start);
     }
@@ -753,7 +958,8 @@ void Diagnostics(Session& session, const Json& params) {
             if (++count > 2000) break;
             try {
                 const auto& range = diagnostic.at("range");
-                auto start = EditorOffset(h, range.at("start"), true), end = EditorOffset(h, range.at("end"), true);
+                auto start = EditorOffset(h, range.at("start"), session.encoding, true);
+                auto end = EditorOffset(h, range.at("end"), session.encoding, true);
                 if (end < start) continue;
                 Sci(h, SCI_INDICATORFILLRANGE, start, end - start);
                 d.diagnostics.push_back(diagnostic);
@@ -806,17 +1012,28 @@ void Receive(Session& session, const Json& message) {
     if (id == session.initialize) {
         if (message.contains("error")) throw std::runtime_error(message["error"].dump());
         session.capabilities = message.at("result").at("capabilities");
-        if (session.capabilities.value("positionEncoding", "utf-16") != "utf-16")
+        const auto encodingStr = session.capabilities.value("positionEncoding", "utf-16");
+        if (encodingStr == "utf-8")
+            session.encoding = PositionEncoding::Utf8;
+        else if (encodingStr == "utf-16")
+            session.encoding = PositionEncoding::Utf16;
+        else if (encodingStr == "utf-32")
+            session.encoding = PositionEncoding::Utf32;
+        else
             throw std::runtime_error("Server selected unsupported position encoding");
         session.Send("initialized", Json::object());
         session.Send("workspace/didChangeConfiguration", {{"settings", session.settings}});
         session.ready = true;
+        for (auto& [docId, doc] : documents)
+            if (doc.session == &session && doc.dirty && !doc.opened) Sync(doc);
+        ScheduleHousekeepingTimer();
         return;
     }
     auto it = pending.find(id);
     if (it == pending.end() || it->second.session != &session) return;
     auto request = it->second;
     pending.erase(it);
+    ScheduleHousekeepingTimer();
     if (message.contains("error")) {
         lastError = message["error"].dump();
         return;
@@ -836,8 +1053,9 @@ void Receive(Session& session, const Json& message) {
         completionRetry.reset();
         if (result.is_object() && result.value("isIncomplete", false)) {
             completionRetry = request;
-            completionRetryAt = GetTickCount64() + 500;
+            completionRetryAt = GetTickCount64() + CompletionRetryDelayMs;
         }
+        ScheduleRetryTimer();
     } else if (request.method == "textDocument/hover")
         Tip(h, request.position, Content(result.at("contents")));
     else if (request.method == "textDocument/signatureHelp") {
@@ -852,18 +1070,19 @@ void Receive(Session& session, const Json& message) {
                 result.contains("activeParameter") ? result["activeParameter"] : Json(0u);
         signatureBuffer = request.buffer;
         signatureAnchor = request.caret;
+        signatureEncoding = session.encoding;
         Signature();
     } else if (request.method == "textDocument/documentHighlight") {
         ClearHighlights(h);
         for (const auto& item : result)
-            MarkRange(h, item.at("range"));
+            MarkRange(h, item.at("range"), session.encoding);
     } else if (request.method == "textDocument/selectionRange") {
         auto start = Sci(h, SCI_GETSELECTIONSTART), end = Sci(h, SCI_GETSELECTIONEND);
         if (result.empty()) return;
         for (const Json* node = &result.at(0); node;) {
             const auto& range = node->at("range");
-            auto left = static_cast<LRESULT>(EditorOffset(h, range.at("start")));
-            auto right = static_cast<LRESULT>(EditorOffset(h, range.at("end")));
+            auto left = static_cast<LRESULT>(EditorOffset(h, range.at("start"), session.encoding));
+            auto right = static_cast<LRESULT>(EditorOffset(h, range.at("end"), session.encoding));
             if (left <= start && end <= right && (left < start || end < right)) {
                 if (doc->second.expanded != std::pair{start, end}) doc->second.selections.clear();
                 doc->second.expanded = {left, right};
@@ -875,83 +1094,188 @@ void Receive(Session& session, const Json& message) {
             node = parent == node->end() ? nullptr : &*parent;
         }
     } else if (request.method == "textDocument/formatting" || request.method == "textDocument/onTypeFormatting") {
-        FormatResult(h, result);
+        FormatResult(h, result, session.encoding);
     } else if (request.method == "workspace/symbol" || request.method == "textDocument/references" ||
                (result.is_array() && result.size() > 1)) {
-        ShowLocations(result, request.method == "workspace/symbol" ? L"LSP Symbols" : L"LSP References");
+        ShowLocations(result, request.method == "workspace/symbol" ? L"LSP Symbols" : L"LSP References",
+                      session.encoding);
     } else if (!result.empty()) {
-        Jump(result.is_array() ? result.front() : result);
+        Jump(result.is_array() ? result.front() : result, session.encoding);
     }
 }
-void Tick() {
-    if (!enabled || ticking) return;
-    ticking = true;
+void ScheduleSyncTimer() {
+    if (!timerWindow || !enabled) return;
+    const auto now = GetTickCount64();
+    ULONGLONG minDelay = UINT_MAX;
+    bool any = false;
+    for (const auto& [id, d] : documents) {
+        if (!d.dirty || d.disabled || !d.session->ready || d.session->failed) continue;
+        const auto due = d.changed + SyncDebounceMs;
+        const auto delay = due > now ? due - now : 1;
+        minDelay = (std::min)(minDelay, delay);
+        any = true;
+    }
+    if (any)
+        SetTimer(timerWindow, TimerSync, static_cast<UINT>((std::min<ULONGLONG>)(minDelay, 60000)), nullptr);
+    else
+        KillTimer(timerWindow, TimerSync);
+}
+void ScheduleScheduledTimer() {
+    if (!timerWindow) return;
+    if (!enabled || scheduledMethod.empty()) {
+        KillTimer(timerWindow, TimerScheduled);
+        return;
+    }
+    const auto now = GetTickCount64();
+    const auto delay = scheduledAt > now ? scheduledAt - now : 1;
+    SetTimer(timerWindow, TimerScheduled, static_cast<UINT>((std::min<ULONGLONG>)(delay, 60000)), nullptr);
+}
+void ScheduleRetryTimer() {
+    if (!timerWindow) return;
+    if (!enabled || !completionRetry) {
+        KillTimer(timerWindow, TimerRetry);
+        return;
+    }
+    const auto now = GetTickCount64();
+    const auto delay = completionRetryAt > now ? completionRetryAt - now : 1;
+    SetTimer(timerWindow, TimerRetry, static_cast<UINT>((std::min<ULONGLONG>)(delay, 60000)), nullptr);
+}
+void ScheduleHousekeepingTimer() {
+    if (!timerWindow) return;
+    if (!enabled) {
+        KillTimer(timerWindow, TimerHousekeeping);
+        return;
+    }
+    const auto now = GetTickCount64();
+    ULONGLONG minDelay = UINT_MAX;
+    bool needed = false;
+    for (const auto& [key, s] : sessions) {
+        if (s->failed || s->ready) continue;
+        const auto due = s->started + InitTimeoutMs;
+        minDelay = (std::min)(minDelay, due > now ? due - now : 1);
+        needed = true;
+    }
+    for (const auto& [id, p] : pending) {
+        const auto due = p.started + PendingTimeoutMs;
+        minDelay = (std::min)(minDelay, due > now ? due - now : 1);
+        needed = true;
+    }
+    if (needed)
+        SetTimer(timerWindow, TimerHousekeeping, static_cast<UINT>(std::clamp<ULONGLONG>(minDelay, 50, 5000)), nullptr);
+    else
+        KillTimer(timerWindow, TimerHousekeeping);
+}
+void ProcessIncoming() {
+    if (!enabled || processing) return;
+    processing = true;
     try {
-        for (auto& [key, s] : sessions) {
-            if (s->failed) continue;
-            try {
-                auto failure = s->transport->Error();
-                if (!failure.empty()) throw std::runtime_error(failure);
-                if (!s->ready && GetTickCount64() - s->started > 15000)
-                    throw std::runtime_error("Language server initialization timed out");
-                auto incoming = s->transport->Poll();
-                if (!s->deferred.empty()) {
-                    s->deferred.insert(s->deferred.end(), std::make_move_iterator(incoming.begin()),
-                                       std::make_move_iterator(incoming.end()));
-                    incoming.clear();
-                    incoming.swap(s->deferred);
-                }
-                for (const auto& message : incoming) {
-                    try {
-                        Receive(*s, message);
-                    } catch (const std::exception& e) {
-                        if (!s->ready) throw;
-                        const auto method = message.find("method");
-                        const auto name =
-                            method != message.end() && method->is_string() ? method->get<std::string>() : "response";
-                        Error(std::runtime_error("Ignored LSP message " + name + ": " + e.what()));
+        do {
+            reprocessIncoming = false;
+            transportWakePending.store(false, std::memory_order_release);
+            for (auto& [key, s] : sessions) {
+                if (s->failed) continue;
+                try {
+                    auto failure = s->transport->Error();
+                    if (!failure.empty()) throw std::runtime_error(failure);
+                    if (!s->ready && GetTickCount64() - s->started > InitTimeoutMs)
+                        throw std::runtime_error("Language server initialization timed out");
+                    auto incoming = s->transport->Poll();
+                    if (!s->deferred.empty()) {
+                        s->deferred.insert(s->deferred.end(), std::make_move_iterator(incoming.begin()),
+                                           std::make_move_iterator(incoming.end()));
+                        incoming.clear();
+                        incoming.swap(s->deferred);
                     }
-                }
-            } catch (const std::exception& e) {
-                Error(std::runtime_error(std::string(e.what()) +
-                                         "; server log: " + files::ToUtf8(s->stderrFile.wstring())));
-                s->failed = true;
-                s->transport.reset();
-                for (auto& [id, d] : documents)
-                    if (d.session == s.get()) {
-                        d.opened = false;
-                        Host(MPM_SETEXTERNALCOMPLETION, id, FALSE);
-                        ClearDiagnostics(d);
+                    for (const auto& message : incoming) {
+                        try {
+                            Receive(*s, message);
+                        } catch (const std::exception& e) {
+                            if (!s->ready) throw;
+                            const auto method = message.find("method");
+                            const auto name = method != message.end() && method->is_string()
+                                                  ? method->get<std::string>()
+                                                  : "response";
+                            Error(std::runtime_error("Ignored LSP message " + name + ": " + e.what()));
+                        }
                     }
+                } catch (const std::exception& e) {
+                    Error(std::runtime_error(std::string(e.what()) +
+                                             "; server log: " + files::ToUtf8(s->stderrFile.wstring())));
+                    s->failed = true;
+                    s->transport.reset();
+                    for (auto& [id, d] : documents)
+                        if (d.session == s.get()) {
+                            d.opened = false;
+                            Host(MPM_SETEXTERNALCOMPLETION, id, FALSE);
+                            ClearDiagnostics(d);
+                        }
+                }
             }
-        }
-        for (auto& [id, d] : documents)
-            if (d.dirty && GetTickCount64() - d.changed >= 180) Sync(d);
-        if (!scheduledMethod.empty() && GetTickCount64() >= scheduledAt) {
-            auto method = std::exchange(scheduledMethod, {});
-            if (GetFocus() == Editor(Active())) Request(method);
-        }
-        if (completionRetry && GetTickCount64() >= completionRetryAt) {
-            const auto retry = *completionRetry;
-            completionRetry.reset();
-            const auto doc = documents.find(retry.buffer);
-            auto h = Editor(retry.buffer);
-            if (doc != documents.end() && Active() == retry.buffer && h && GetFocus() == h && retry.epoch == epoch &&
-                retry.revision == doc->second.revision && retry.caret == Sci(h, SCI_GETCURRENTPOS) &&
-                GetTickCount64() - retry.started < 10000)
-                Request("textDocument/completion", -1, retry.started);
-        }
-        std::erase_if(pending, [](const auto& item) { return GetTickCount64() - item.second.started > 10000; });
+            std::erase_if(pending,
+                          [](const auto& item) { return GetTickCount64() - item.second.started > PendingTimeoutMs; });
+            ScheduleHousekeepingTimer();
+        } while (enabled && (reprocessIncoming || transportWakePending.load(std::memory_order_acquire)));
     } catch (const std::exception& e) {
         Error(e);
     }
-    ticking = false;
+    processing = false;
 }
-constexpr UINT FormatAfterInput = WM_APP + 1;
+void FlushDirtyDocuments() {
+    if (!enabled) return;
+    const auto now = GetTickCount64();
+    for (auto& [id, d] : documents)
+        if (d.dirty && !d.disabled && d.session->ready && !d.session->failed && now - d.changed >= SyncDebounceMs)
+            Sync(d);
+    ScheduleSyncTimer();
+}
 UINT_PTR inputSequence = 0;
 LRESULT CALLBACK WindowProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == TransportWakeMessage) {
+        if (processing)
+            reprocessIncoming = true;
+        else
+            ProcessIncoming();
+        return 0;
+    }
     if (m == WM_TIMER) {
-        Tick();
+        try {
+            switch (w) {
+            case TimerSync:
+                KillTimer(h, TimerSync);
+                FlushDirtyDocuments();
+                break;
+            case TimerScheduled:
+                KillTimer(h, TimerScheduled);
+                if (enabled && !scheduledMethod.empty() && GetTickCount64() >= scheduledAt) {
+                    auto method = std::exchange(scheduledMethod, {});
+                    if (GetFocus() == Editor(Active())) Request(method);
+                } else {
+                    ScheduleScheduledTimer();
+                }
+                break;
+            case TimerRetry:
+                KillTimer(h, TimerRetry);
+                if (enabled && completionRetry && GetTickCount64() >= completionRetryAt) {
+                    const auto retry = *completionRetry;
+                    completionRetry.reset();
+                    const auto doc = documents.find(retry.buffer);
+                    auto ed = Editor(retry.buffer);
+                    if (doc != documents.end() && Active() == retry.buffer && ed && GetFocus() == ed &&
+                        retry.epoch == epoch && retry.revision == doc->second.revision &&
+                        retry.caret == Sci(ed, SCI_GETCURRENTPOS) &&
+                        GetTickCount64() - retry.started < PendingTimeoutMs)
+                        Request("textDocument/completion", -1, retry.started);
+                } else {
+                    ScheduleRetryTimer();
+                }
+                break;
+            case TimerHousekeeping:
+                ProcessIncoming();
+                break;
+            }
+        } catch (const std::exception& e) {
+            Error(e);
+        }
         return 0;
     }
     if (m == FormatAfterInput) {
@@ -974,13 +1298,12 @@ void StartServers(bool displayErrors) {
     SetSuspended(false);
     try {
         Stop();
-        ReadConfig();
+        ReadConfig(true);
         enabled = true;
         lastError.clear();
         for (auto id : buffers)
             Attach(id);
         Attach();
-        SetTimer(timerWindow, 1, 40, nullptr);
     } catch (const std::exception& e) {
         Stop();
         Error(e, displayErrors);
@@ -1088,11 +1411,16 @@ void RestartCurrent() {
     }
     std::erase_if(sessions, [&](const auto& entry) { return entry.second.get() == session; });
     try {
+        ReadConfig(true);
         for (auto id : buffers)
             Attach(id);
     } catch (const std::exception& e) {
         Error(e, true);
     }
+    ScheduleSyncTimer();
+    ScheduleScheduledTimer();
+    ScheduleRetryTimer();
+    ScheduleHousekeepingTimer();
 }
 void Suspend();
 template <Option option> void Toggle();
@@ -1226,9 +1554,10 @@ void FormatBeforeSave(Document& d) {
                        {"id", id},
                        {"method", FormatMethod},
                        {"params", {{"textDocument", {{"uri", d.uri}}}, {"options", FormatOptions(d.editor)}}}});
-    // Save is synchronous. Defer unrelated UI responses until after the write.
-    auto deadline = GetTickCount64() + 1000;
-    do {
+    // Save is synchronous. Wait on the transport event while pumping paint/sent messages without re-entrant commands.
+    HANDLE wakeEvent = s.transport->EventHandle();
+    const auto deadline = GetTickCount64() + 1000;
+    for (;;) {
         Json response;
         for (auto& message : s.transport->Poll()) {
             if (!message.contains("method") && message.contains("id") && message["id"] == id)
@@ -1239,12 +1568,29 @@ void FormatBeforeSave(Document& d) {
                 s.deferred.push_back(std::move(message));
         }
         if (!response.is_null()) {
-            FormatResult(d.editor, response.at("result"));
+            if (response.contains("result")) FormatResult(d.editor, response.at("result"), s.encoding);
+            if (!s.deferred.empty()) PostTransportWake();
             return;
         }
         if (!s.transport->Error().empty()) break;
-        Sleep(5);
-    } while (GetTickCount64() < deadline);
+        const auto now = GetTickCount64();
+        if (now >= deadline) break;
+        const DWORD remaining = static_cast<DWORD>(deadline - now);
+        const DWORD waitResult =
+            wakeEvent ? MsgWaitForMultipleObjects(1, &wakeEvent, FALSE, remaining, QS_SENDMESSAGE | QS_PAINT)
+                      : WAIT_TIMEOUT;
+        if (waitResult == WAIT_OBJECT_0 + 1) {
+            MSG msg{};
+            PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE);
+            while (PeekMessageW(&msg, nullptr, WM_PAINT, WM_PAINT, PM_REMOVE)) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        } else if (waitResult == WAIT_TIMEOUT || waitResult == WAIT_FAILED) {
+            break;
+        }
+    }
+    if (!s.deferred.empty()) PostTransportWake();
     Log("Format on save timed out; saving current text");
 }
 } // namespace
@@ -1321,10 +1667,10 @@ extern "C" __declspec(dllexport) BOOL multipadPreTranslateMessage(MSG* m) {
             }
         }
         if (m->wParam == VK_RETURN && resultTabs.contains(Active())) {
-            const auto& rows = resultTabs.at(Active());
+            const auto& [rows, tabEncoding] = resultTabs.at(Active());
             auto line = Sci(m->hwnd, SCI_LINEFROMPOSITION, Sci(m->hwnd, SCI_GETCURRENTPOS));
             try {
-                if (line >= 0 && static_cast<size_t>(line) < rows.size()) Jump(rows[line]);
+                if (line >= 0 && static_cast<size_t>(line) < rows.size()) Jump(rows[line], tabEncoding);
             } catch (const std::exception& e) {
                 Error(e);
             }
@@ -1334,6 +1680,7 @@ extern "C" __declspec(dllexport) BOOL multipadPreTranslateMessage(MSG* m) {
     if (m->message == WM_KEYDOWN && m->wParam == VK_ESCAPE) {
         ++epoch;
         scheduledMethod.clear();
+        ScheduleScheduledTimer();
         ClearCompletion();
         signatureBuffer = 0;
     }
@@ -1346,9 +1693,9 @@ extern "C" __declspec(dllexport) BOOL multipadPreTranslateMessage(MSG* m) {
 extern "C" __declspec(dllexport) BOOL multipadHandleEditorNotification(const SCNotification* n) {
     if (!n) return FALSE;
     if (n->nmhdr.code == SCN_DOUBLECLICK && resultTabs.contains(Active()) && n->nmhdr.hwndFrom == Editor(Active())) {
-        const auto& rows = resultTabs.at(Active());
+        const auto& [rows, tabEncoding] = resultTabs.at(Active());
         try {
-            if (n->line >= 0 && static_cast<size_t>(n->line) < rows.size()) Jump(rows[n->line]);
+            if (n->line >= 0 && static_cast<size_t>(n->line) < rows.size()) Jump(rows[n->line], tabEncoding);
         } catch (const std::exception& e) {
             Error(e);
         }
@@ -1365,6 +1712,19 @@ extern "C" __declspec(dllexport) BOOL multipadHandleEditorNotification(const SCN
         auto& d = found->second;
         switch (n->nmhdr.code) {
         case SCN_MODIFIED:
+            if (n->modificationType & (SC_MOD_BEFOREINSERT | SC_MOD_BEFOREDELETE)) {
+                if (d.opened && !d.disabled && !d.session->failed && d.session->SyncKind() == 2 &&
+                    options[Incremental] && !d.pendingFullSync && n->length > 0) {
+                    if (n->modificationType & SC_MOD_BEFOREDELETE) {
+                        const auto start = EditorPosition(d.editor, n->position, d.session->encoding);
+                        const auto end = EditorPosition(d.editor, n->position + n->length, d.session->encoding);
+                        d.pendingEdit = PendingRange{true, n->position, n->length, start, end};
+                    } else {
+                        const auto start = EditorPosition(d.editor, n->position, d.session->encoding);
+                        d.pendingEdit = PendingRange{false, n->position, n->length, start, start};
+                    }
+                }
+            }
             if (n->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) {
                 d.selections.clear();
                 ClearHighlights(d.editor);
@@ -1373,6 +1733,54 @@ extern "C" __declspec(dllexport) BOOL multipadHandleEditorNotification(const SCN
                 d.changed = GetTickCount64();
                 if (completion.buffer == d.id) ClearCompletion();
                 ClearDiagnostics(d);
+                if (d.opened && !d.disabled && !d.session->failed) {
+                    const int kind = d.session->SyncKind();
+                    if (kind == 1 || !options[Incremental]) {
+                        d.pendingFullSync = true;
+                        d.pendingEdit.reset();
+                        d.pendingChanges.clear();
+                        d.pendingChangeBytes = 0;
+                    } else if (kind == 2 && !d.pendingFullSync && n->length > 0) {
+                        const auto before = std::exchange(d.pendingEdit, std::nullopt);
+                        if (n->modificationType & SC_MOD_INSERTTEXT) {
+                            if (!before || before->isDelete || before->position != n->position ||
+                                before->length != n->length) {
+                                d.pendingFullSync = true;
+                                d.pendingChanges.clear();
+                                d.pendingChangeBytes = 0;
+                            } else {
+                                std::string inserted;
+                                if (n->text) {
+                                    inserted.assign(n->text, static_cast<size_t>(n->length));
+                                } else {
+                                    inserted.resize(static_cast<size_t>(n->length) + 1);
+                                    Sci_TextRangeFull tr{{n->position, n->position + n->length}, inserted.data()};
+                                    Sci(d.editor, SCI_GETTEXTRANGEFULL, 0, reinterpret_cast<LPARAM>(&tr));
+                                    inserted.resize(static_cast<size_t>(n->length));
+                                }
+                                if (d.pendingChanges.size() >= MaxPendingChanges ||
+                                    inserted.size() > MaxPendingChangeBytes - d.pendingChangeBytes) {
+                                    d.pendingFullSync = true;
+                                    d.pendingChanges.clear();
+                                    d.pendingChangeBytes = 0;
+                                } else {
+                                    d.pendingChangeBytes += inserted.size();
+                                    d.pendingChanges.push_back({before->start, before->start, std::move(inserted)});
+                                }
+                            }
+                        } else {
+                            if (!before || !before->isDelete || before->position != n->position ||
+                                before->length != n->length || d.pendingChanges.size() >= MaxPendingChanges) {
+                                d.pendingFullSync = true;
+                                d.pendingChanges.clear();
+                                d.pendingChangeBytes = 0;
+                            } else {
+                                d.pendingChanges.push_back({before->start, before->end, {}});
+                            }
+                        }
+                    }
+                }
+                ScheduleSyncTimer();
             }
             break;
         case SCN_CHARADDED:
@@ -1400,13 +1808,15 @@ extern "C" __declspec(dllexport) BOOL multipadHandleEditorNotification(const SCN
                         scheduledMethod.clear();
                 } else
                     scheduledMethod.clear();
-                scheduledAt = GetTickCount64() + 200;
+                scheduledAt = GetTickCount64() + CharActionDelayMs;
+                ScheduleScheduledTimer();
             }
             break;
         case SCN_FOCUSOUT:
             ++inputSequence;
             ++epoch;
             scheduledMethod.clear();
+            ScheduleScheduledTimer();
             ClearCompletion();
             signatureBuffer = 0;
             break;
@@ -1488,6 +1898,7 @@ extern "C" __declspec(dllexport) void beNotified(SCNotification* n) {
             ++inputSequence;
             ++epoch;
             scheduledMethod.clear();
+            ScheduleScheduledTimer();
             ClearCompletion();
             signatureBuffer = 0;
             Attach();
@@ -1502,8 +1913,8 @@ extern "C" __declspec(dllexport) void beNotified(SCNotification* n) {
                 if (it->second.opened && sync.is_object() && sync.contains("save") && sync["save"] != false) {
                     Json params{{"textDocument", {{"uri", it->second.uri}}}};
                     if (sync["save"].is_object() && sync["save"].value("includeText", false))
-                        params["text"] = it->second.text;
-                    s.Send("textDocument/didSave", params);
+                        if (auto h = Editor(it->first)) params["text"] = Text(h);
+                    s.Send("textDocument/didSave", std::move(params));
                 }
             }
         }
@@ -1517,6 +1928,7 @@ extern "C" __declspec(dllexport) void beNotified(SCNotification* n) {
                     it->second.session->Send("textDocument/didClose", {{"textDocument", {{"uri", it->second.uri}}}});
                 documents.erase(it);
                 ++epoch;
+                ScheduleSyncTimer();
             }
         }
     } catch (const std::exception& e) {
