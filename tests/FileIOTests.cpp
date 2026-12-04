@@ -57,9 +57,55 @@ int wmain(int argc, wchar_t** argv) {
         {
             std::string invalidBom = "\xEF\xBB\xBF" + std::string(17 * 1024 * 1024, 'a'); invalidBom.back() = '\xFF';
             { std::ofstream out(path, std::ios::binary); out.write(invalidBom.data(), invalidBom.size()); }
-            size_t delivered = 0; bool rejected = false;
-            try { files::ReadChunks(path, [&](auto value) { delivered += value.size(); }); } catch (const std::runtime_error&) { rejected = true; }
-            Require(rejected && delivered == 0, "Automatic UTF8 BOM delivered bytes before full validation");
+            for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped}) {
+                files::ReadOptions options; options.backend = backend;
+                size_t delivered = 0; bool rejected = false;
+                try { files::ReadChunks(path, [&](auto value) { delivered += value.size(); }, options); } catch (const std::runtime_error&) { rejected = true; }
+                Require(rejected && delivered == 0, "Automatic UTF8 BOM delivered bytes before full validation");
+            }
+        }
+        {
+            std::string invalidAutoUtf8 = std::string(17 * 1024 * 1024, 'a'); invalidAutoUtf8.back() = '\xFF';
+            { std::ofstream out(path, std::ios::binary); out.write(invalidAutoUtf8.data(), invalidAutoUtf8.size()); }
+            for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped}) {
+                files::ReadOptions options{true, true, files::Encoding::Utf8, backend};
+                size_t delivered = 0; bool rejected = false;
+                try { files::ReadChunks(path, [&](auto value) { delivered += value.size(); }, options); } catch (const std::runtime_error&) { rejected = true; }
+                Require(rejected && delivered == 0, "Public ReadChunks delivered bytes before trailing auto-UTF8 failure");
+            }
+        }
+        {
+            const std::string bomPayload = "\xEF\xBB\xBF" + std::string(2 * 1024 * 1024, 'b') + "中文😀";
+            { std::ofstream out(path, std::ios::binary); out.write(bomPayload.data(), bomPayload.size()); }
+            for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped}) {
+                files::ReadOptions options; options.backend = backend;
+                files::ReadStats stats; std::string actual;
+                const auto enc = files::ReadChunks(path, [&](std::string_view bytes) { actual += bytes; }, options, {}, &stats);
+                Require(enc == files::Encoding::Utf8Bom && actual == bomPayload.substr(3), "UTF-8 BOM streaming changed payload");
+                Require(stats.validationBytes == bomPayload.size() - 3 && stats.decodedBytes == 0, "UTF-8 BOM validation repeated");
+            }
+            const std::string smallSample = "small auto utf8 中文😀";
+            { std::ofstream out(path, std::ios::binary); out.write(smallSample.data(), smallSample.size()); }
+            for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped}) {
+                files::ReadOptions options; options.backend = backend;
+                files::ReadStats stats; std::string actual;
+                const auto enc = files::ReadChunks(path, [&](std::string_view bytes) { actual += bytes; }, options, {}, &stats);
+                Require(enc == files::Encoding::Utf8 && actual == smallSample, "Small sample ReadChunks mismatch");
+                Require(stats.sourceBytes == smallSample.size(), "Small sample ReadChunks re-read file");
+            }
+            if (IsValidCodePage(CP_UTF7)) {
+                const auto utf7 = files::FromCodePage(CP_UTF7);
+                const std::string utf7Body = "# encoding: utf-7\n" + std::string(2 * 1024 * 1024, 'z') + "αβγ";
+                files::WriteAtomic(path, {utf7Body, utf7});
+                std::string actual;
+                const auto enc = files::ReadChunks(path, [&](std::string_view bytes) { actual += bytes; });
+                Require(enc == utf7 && actual == utf7Body, "Stateful UTF-7 <=16 MiB modeline stream failed");
+                const std::string utf7Large = "# encoding: utf-7\n" + std::string(17 * 1024 * 1024, 'z');
+                files::WriteAtomic(path, {utf7Large, utf7});
+                bool rejected = false;
+                try { files::ReadChunks(path, [&](std::string_view) {}); } catch (const std::runtime_error&) { rejected = true; }
+                Require(rejected, "Streaming load unexpectedly accepted stateful UTF-7 >16 MiB");
+            }
         }
         // Exercise UTF-8 characters across both worker partitions and I/O blocks.
         auto parallelText = std::string(16 * 1024 * 1024 + 37, 'a');
@@ -305,6 +351,21 @@ int wmain(int argc, wchar_t** argv) {
         SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
         Require(rejected && files::Read(path).utf8 == sample, "Failed save did not preserve original");
         Require(std::distance(std::filesystem::directory_iterator(dir), std::filesystem::directory_iterator{}) == 1, "Temporary save file leaked");
+        {
+            const auto sharedPath = dir / L"shared-fallback-session.txt";
+            const std::string sharedData = "0123456789ABCDEFGHIJabcdefghij";
+            { std::ofstream out(sharedPath, std::ios::binary); out.write(sharedData.data(), sharedData.size()); }
+            files::MappedFile bufferedOwner(sharedPath, nullptr, true, false, files::ReadBackend::Buffered);
+            // Delete the file while open so NewReadSession cannot ReOpenFile and retains the shared handle.
+            Require(DeleteFileW(sharedPath.c_str()) != FALSE, "Cannot mark shared fallback fixture deleted");
+            Require(bufferedOwner.Read(0, 10) == "0123456789", "Buffered owner read wrong prefix");
+            auto session = bufferedOwner.NewReadSession();
+            Require(session->Read(0, 10) == "0123456789",
+                    "Shared fallback NewReadSession skipped seek after owner advanced file pointer");
+            Require(bufferedOwner.Read(20, 10) == "abcdefghij", "Buffered owner read wrong tail");
+            Require(session->Read(10, 10) == "ABCDEFGHIJ", "Shared fallback session read wrong middle slice");
+            Require(bufferedOwner.Read(10, 10) == "ABCDEFGHIJ", "Buffered owner cached/re-read wrong slice");
+        }
         std::filesystem::remove_all(dir); std::cout << "All file I/O checks passed\n"; return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n'; std::error_code ec; std::filesystem::remove_all(dir, ec); return 1;

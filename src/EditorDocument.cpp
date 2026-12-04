@@ -209,13 +209,21 @@ void EditorDocument::LoadFile(const std::filesystem::path& source, const files::
     const auto size = std::filesystem::file_size(source);
     if (size > static_cast<unsigned long long>(PTRDIFF_MAX))
         throw std::runtime_error("File exceeds available address space.");
-    LoadStream(static_cast<size_t>(size), SC_DOCUMENTOPTION_TEXT_LARGE | SC_DOCUMENTOPTION_STYLES_NONE,
-               [&](const files::ChunkConsumer& consume) {
-                   return files::ReadChunks(source, consume, options, forced, &loadMetrics.fileRead);
-               });
+    LoadStreamCandidate(static_cast<size_t>(size), SC_DOCUMENTOPTION_TEXT_LARGE | SC_DOCUMENTOPTION_STYLES_NONE,
+                        [&](const files::ChunkConsumer& consume, const std::function<void()>& resetCandidate) {
+                            return files::ReadChunks(source, consume, options, forced, &loadMetrics.fileRead,
+                                                     resetCandidate);
+                        });
 }
 void EditorDocument::LoadStream(size_t reserve, int additionalDocumentOptions,
                                 const std::function<files::Encoding(const files::ChunkConsumer&)>& produce) {
+    LoadStreamCandidate(
+        reserve, additionalDocumentOptions,
+        [&](const files::ChunkConsumer& consume, const std::function<void()>&) { return produce(consume); });
+}
+void EditorDocument::LoadStreamCandidate(
+    size_t reserve, int additionalDocumentOptions,
+    const std::function<files::Encoding(const files::ChunkConsumer&, const std::function<void()>&)>& produce) {
     if (editorThread && GetCurrentThreadId() != editorThread)
         throw std::runtime_error("Document must be loaded on its owning thread.");
     const auto oldStyle = style;
@@ -268,48 +276,73 @@ void EditorDocument::LoadStream(size_t reserve, int additionalDocumentOptions,
     int chunkNumber = 0;
 #endif
     files::Encoding loadedEncoding = files::Encoding::Utf8;
+    auto resetCandidate = [&]() {
+        if (loader.value) {
+            loader.value->Release();
+            loader.value = nullptr;
+        }
+        endings = {};
+        loaded = 0;
+        previousCR = false;
+        nextMetrics.lineScan = 0;
+        nextMetrics.insertion = 0;
+#ifdef MULTIPAD4_TESTING
+        chunkNumber = 0;
+#endif
+        auto allocStart = LoadClock::now();
+        auto* nextLoader = reinterpret_cast<Scintilla::ILoader*>(Send(SCI_CREATELOADER, reserve, options));
+        nextMetrics.allocation += LoadElapsed(allocStart);
+#ifdef MULTIPAD4_TESTING
+        ++LoadTestHooks::loaderCreations;
+        if (nextLoader) ++LoadTestHooks::documentAllocations;
+#endif
+        if (!nextLoader) throw std::runtime_error("Cannot allocate the document; the current document was retained.");
+        loader.value = nextLoader;
+    };
     tick = LoadClock::now();
     try {
-        loadedEncoding = produce([&](std::string_view chunk) {
-            auto scanStart = LoadClock::now();
-            auto part = simd::AnalyzeLineEndings(chunk);
-            for (int i = 0; i < 3; ++i)
-                endings.linesCount[i] += part.linesCount[i];
-            if (previousCR && !chunk.empty() && chunk.front() == '\n') {
-                --endings.linesCount[SC_EOL_CR];
-                --endings.linesCount[SC_EOL_LF];
-                ++endings.linesCount[SC_EOL_CRLF];
-            }
-            if (!chunk.empty()) previousCR = chunk.back() == '\r';
-            nextMetrics.lineScan += LoadElapsed(scanStart);
+        loadedEncoding = produce(
+            [&](std::string_view chunk) {
+                auto scanStart = LoadClock::now();
+                auto part = simd::AnalyzeLineEndings(chunk);
+                for (int i = 0; i < 3; ++i)
+                    endings.linesCount[i] += part.linesCount[i];
+                if (previousCR && !chunk.empty() && chunk.front() == '\n') {
+                    --endings.linesCount[SC_EOL_CR];
+                    --endings.linesCount[SC_EOL_LF];
+                    ++endings.linesCount[SC_EOL_CRLF];
+                }
+                if (!chunk.empty()) previousCR = chunk.back() == '\r';
+                nextMetrics.lineScan += LoadElapsed(scanStart);
 
-            auto insertStart = LoadClock::now();
-            constexpr size_t MaxSciChunk = static_cast<size_t>((std::numeric_limits<Sci_Position>::max)());
-            auto addPiece = [&](const char* data, size_t size) {
-                int status = loader.value->AddData(data, static_cast<Sci_Position>(size));
+                auto insertStart = LoadClock::now();
+                constexpr size_t MaxSciChunk = static_cast<size_t>((std::numeric_limits<Sci_Position>::max)());
+                auto addPiece = [&](const char* data, size_t size) {
+                    int status = loader.value->AddData(data, static_cast<Sci_Position>(size));
 #ifdef MULTIPAD4_TESTING
-                ++chunkNumber;
-                if (LoadTestHooks::failAddDataOnChunk > 0 && chunkNumber == LoadTestHooks::failAddDataOnChunk) {
-                    LoadTestHooks::failAddDataOnChunk = 0;
-                    status = LoadTestHooks::failAddDataStatus;
-                }
+                    ++chunkNumber;
+                    if (LoadTestHooks::failAddDataOnChunk > 0 && chunkNumber == LoadTestHooks::failAddDataOnChunk) {
+                        LoadTestHooks::failAddDataOnChunk = 0;
+                        status = LoadTestHooks::failAddDataStatus;
+                    }
 #endif
-                if (status != SC_STATUS_OK)
-                    throw std::runtime_error(
-                        "The complete document could not be loaded; the current document was retained.");
-            };
-            if (chunk.empty())
-                addPiece("", 0);
-            else {
-                for (size_t offset = 0; offset < chunk.size();) {
-                    const auto partSize = (std::min)(chunk.size() - offset, MaxSciChunk);
-                    addPiece(chunk.data() + offset, partSize);
-                    offset += partSize;
+                    if (status != SC_STATUS_OK)
+                        throw std::runtime_error(
+                            "The complete document could not be loaded; the current document was retained.");
+                };
+                if (chunk.empty())
+                    addPiece("", 0);
+                else {
+                    for (size_t offset = 0; offset < chunk.size();) {
+                        const auto partSize = (std::min)(chunk.size() - offset, MaxSciChunk);
+                        addPiece(chunk.data() + offset, partSize);
+                        offset += partSize;
+                    }
                 }
-            }
-            nextMetrics.insertion += LoadElapsed(insertStart);
-            loaded += chunk.size();
-        });
+                nextMetrics.insertion += LoadElapsed(insertStart);
+                loaded += chunk.size();
+            },
+            resetCandidate);
     } catch (...) {
         style = oldStyle;
         loadMetrics = oldMetrics;

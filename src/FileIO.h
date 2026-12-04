@@ -84,8 +84,12 @@ struct ReadStats {
     unsigned long pageFaults = 0;
 };
 // Synchronous, bounded windows; callback views expire on return.
+// When rollbackCandidate is provided by a caller with a transactional boundary,
+// auto-detected UTF-8 streams in a single pass and invokes rollbackCandidate
+// before retrying with the fallback encoding if trailing validation fails.
 Encoding ReadChunks(const std::filesystem::path& path, const ChunkConsumer& consume, const ReadOptions& options = {},
-                    std::optional<Encoding> forced = {}, ReadStats* stats = nullptr);
+                    std::optional<Encoding> forced = {}, ReadStats* stats = nullptr,
+                    const std::function<void()>& rollbackCandidate = {});
 Encoding ReadChunks(MappedFile& file, const ChunkConsumer& consume, const ReadOptions& options = {},
                     std::optional<Encoding> forced = {}, ReadStats* stats = nullptr);
 void WriteAtomicChunks(const std::filesystem::path& path, const std::function<void(const ChunkConsumer&)>& produce,

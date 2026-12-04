@@ -475,6 +475,153 @@ inline void RunLargeFileTests(MainFrame& frame) {
             doc->Send(SCI_SETREADONLY, FALSE);
             doc->Send(SCI_SETSAVEPOINT);
             doc->encodingDirty = false;
+
+            // P1-05 transactional single-pass LoadFile regressions:
+            // 1. Single-pass auto UTF-8 and auto UTF-8 BOM (>16 MiB) on both Buffered and Mapped backends.
+            for (bool withBom : {false, true}) {
+                const auto singlePassFile = directory / (withBom ? L"single-pass-bom.txt" : L"single-pass-utf8.txt");
+                const std::string body = std::string(17 * 1024 * 1024 + 123, 'a') + "\n中文😀\n";
+                files::WriteAtomic(singlePassFile, {body, withBom ? files::Encoding::Utf8Bom : files::Encoding::Utf8});
+                const auto fileBytes = std::filesystem::file_size(singlePassFile);
+                for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped}) {
+                    files::ReadOptions opts;
+                    opts.backend = backend;
+                    EditorDocument::LoadTestHooks::ResetCounters();
+                    doc->LoadFile(singlePassFile, opts);
+                    require(EditorDocument::LoadTestHooks::loaderCreations == 1);
+                    require(doc->encoding == (withBom ? files::Encoding::Utf8Bom : files::Encoding::Utf8));
+                    require(doc->loadMetrics.fileRead.sourceBytes <= fileBytes + 1024);
+                    require(doc->loadMetrics.fileRead.validationBytes == body.size());
+                    require(doc->loadMetrics.fileRead.decodedBytes == 0);
+                    require(static_cast<size_t>(doc->Send(SCI_GETLENGTH)) == body.size());
+                    require(doc->Range(body.size() - 10, 10) == body.substr(body.size() - 10));
+                }
+            }
+            // Prepare known dirty/undo baseline on doc before testing transactional rollback/fallback.
+            doc->Load({"alpha\n"});
+            doc->Send(SCI_SETSEL, 6, 6);
+            doc->Send(SCI_REPLACESEL, 0, reinterpret_cast<LPARAM>("beta\n"));
+            doc->Send(SCI_REPLACESEL, 0, reinterpret_cast<LPARAM>("gamma\n"));
+            doc->Send(SCI_SETSEL, 2, 5);
+            doc->Send(SCI_SETTABWIDTH, 2);
+            doc->Send(SCI_SETINDENT, 2);
+            doc->Send(SCI_SETUSETABS, TRUE);
+            const auto spOldDoc = doc->Send(SCI_GETDOCPOINTER);
+            const auto spOldRev = doc->style.revision;
+            const auto spOldLang = doc->language;
+            const auto spOldScheme = doc->style.resolvedScheme;
+            const auto spOldMetrics = doc->loadMetrics;
+            auto assertSinglePassPreserved = [&] {
+                require(doc->Send(SCI_GETDOCPOINTER) == spOldDoc);
+                require(doc->Text() == "alpha\nbeta\ngamma\n");
+                require(doc->Modified() && doc->Send(SCI_CANUNDO) != 0);
+                require(doc->Send(SCI_GETANCHOR) == 2 && doc->Send(SCI_GETCURRENTPOS) == 5);
+                require(doc->style.revision == spOldRev);
+                require(doc->language == spOldLang && doc->style.resolvedScheme == spOldScheme);
+                require(doc->loadMetrics.document == spOldMetrics.document &&
+                        doc->loadMetrics.revision == spOldMetrics.revision);
+            };
+            // 2. Trailing corrupt auto UTF-8 BOM (>16 MiB) must discard candidate ILoader and keep old doc intact.
+            {
+                const auto badBom = directory / L"trailing-bad-bom.txt";
+                std::string data = "\xEF\xBB\xBF" + std::string(17 * 1024 * 1024, 'x');
+                data.back() = '\xFF';
+                { std::ofstream out(badBom, std::ios::binary); out.write(data.data(), data.size()); }
+                for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped}) {
+                    files::ReadOptions opts;
+                    opts.backend = backend;
+                    opts.fallback = files::FromCodePage(1252);
+                    bool threw = false;
+                    try { doc->LoadFile(badBom, opts); } catch (const std::exception&) { threw = true; }
+                    require(threw);
+                    assertSinglePassPreserved();
+                }
+            }
+            // 3. Modeline encoding: utf-8 with trailing invalid byte must reject (no fallback) and keep old doc intact.
+            {
+                const auto badModeline = directory / L"trailing-bad-modeline.txt";
+                std::string data = "# encoding: utf-8\n" + std::string(17 * 1024 * 1024, 'x');
+                data.back() = '\xE9';
+                { std::ofstream out(badModeline, std::ios::binary); out.write(data.data(), data.size()); }
+                files::ReadOptions opts;
+                opts.fallback = files::FromCodePage(1252);
+                bool threw = false;
+                try { doc->LoadFile(badModeline, opts); } catch (const std::exception&) { threw = true; }
+                require(threw);
+                assertSinglePassPreserved();
+            }
+            // 4. Trailing invalid auto-UTF-8 with fallback=Utf8 (or invalid DBCS fallback) must reject & preserve old doc.
+            {
+                const auto badFallback = directory / L"trailing-bad-utf8-fallback.txt";
+                std::string data = std::string(17 * 1024 * 1024, 'x');
+                data.back() = '\xFF';
+                { std::ofstream out(badFallback, std::ios::binary); out.write(data.data(), data.size()); }
+                files::ReadOptions opts;
+                opts.fallback = files::Encoding::Utf8;
+                bool threw = false;
+                try { doc->LoadFile(badFallback, opts); } catch (const std::exception&) { threw = true; }
+                require(threw);
+                assertSinglePassPreserved();
+                if (IsValidCodePage(932)) {
+                    const auto badDbcs = directory / L"trailing-bad-cp932.txt";
+                    std::string sjis = std::string(17 * 1024 * 1024, 'a') + std::string("x\x00\x82", 3);
+                    { std::ofstream out(badDbcs, std::ios::binary); out.write(sjis.data(), sjis.size()); }
+                    files::ReadOptions sjisOpts;
+                    sjisOpts.fallback = files::FromCodePage(932);
+                    bool sjisThrew = false;
+                    try { doc->LoadFile(badDbcs, sjisOpts); } catch (const std::exception&) { sjisThrew = true; }
+                    require(sjisThrew);
+                    assertSinglePassPreserved();
+                }
+            }
+            // 5. Trailing invalid auto-UTF-8 with valid cp1252 fallback discards candidate #1 and mounts candidate #2.
+            {
+                const auto fallbackFile = directory / L"trailing-cp1252-fallback.txt";
+                std::string data = std::string(17 * 1024 * 1024, 'a') + "caf\xE9\n";
+                { std::ofstream out(fallbackFile, std::ios::binary); out.write(data.data(), data.size()); }
+                for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped}) {
+                    doc->Load({"alpha\n"});
+                    files::ReadOptions opts;
+                    opts.backend = backend;
+                    opts.fallback = files::FromCodePage(1252);
+                    EditorDocument::LoadTestHooks::ResetCounters();
+                    doc->LoadFile(fallbackFile, opts);
+                    require(EditorDocument::LoadTestHooks::loaderCreations == 2);
+                    require(doc->encoding == files::FromCodePage(1252));
+                    require(doc->Send(SCI_CANUNDO) == 0 && !doc->Modified());
+                    const auto len = static_cast<size_t>(doc->Send(SCI_GETLENGTH));
+                    require(len == 17 * 1024 * 1024 + 6);
+                    require(doc->Range(len - 6, 6) == "café\n");
+                }
+            }
+            // 6. Tail modeline (>16 MiB) and stateful UTF-7 (<=16 MiB success, >16 MiB reject preserving old doc).
+            {
+                const auto tailModeline = directory / L"tail-modeline-1252.txt";
+                std::string data = std::string(17 * 1024 * 1024, 'm') + "\n# Local Variables:\n# coding: windows-1252\n# End:\ncaf\xE9";
+                { std::ofstream out(tailModeline, std::ios::binary); out.write(data.data(), data.size()); }
+                doc->LoadFile(tailModeline);
+                require(doc->encoding == files::FromCodePage(1252));
+                require(doc->loadMetrics.fileRead.sourceBytes <= data.size() + 2048);
+                const auto len = static_cast<size_t>(doc->Send(SCI_GETLENGTH));
+                require(doc->Range(len - 5, 5) == "café");
+                if (IsValidCodePage(CP_UTF7)) {
+                    const auto utf7 = files::FromCodePage(CP_UTF7);
+                    const auto okUtf7 = directory / L"ok-utf7.txt";
+                    const std::string body = "# encoding: utf-7\n" + std::string(2 * 1024 * 1024, 'z') + "αβγ";
+                    files::WriteAtomic(okUtf7, {body, utf7});
+                    doc->LoadFile(okUtf7);
+                    require(doc->encoding == utf7 && doc->Text() == body);
+                    doc->Send(SCI_APPENDTEXT, 1, reinterpret_cast<LPARAM>("!"));
+                    const auto prevLen = doc->Send(SCI_GETLENGTH);
+                    const auto bigUtf7 = directory / L"big-utf7.txt";
+                    files::WriteAtomic(bigUtf7, {"# encoding: utf-7\n" + std::string(17 * 1024 * 1024, 'z'), utf7});
+                    bool threw = false;
+                    try { doc->LoadFile(bigUtf7); } catch (const std::exception&) { threw = true; }
+                    require(threw && doc->Send(SCI_GETLENGTH) == prevLen && doc->encoding == utf7);
+                }
+            }
+            doc->Send(SCI_SETSAVEPOINT);
+            doc->encodingDirty = false;
             require(frame.Close(frame.tabs.GetActivePage(), false));
 
             // FastFileView Seek reuse, zero temp HWND, zero redundant ConfigureLexer(), and failure injection.

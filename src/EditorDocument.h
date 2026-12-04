@@ -113,6 +113,9 @@ struct EditorDocument {
     // candidate and preserves the prior document text, undo history, selection, style, and metrics.
     void LoadStream(size_t reserve, int options,
                     const std::function<files::Encoding(const files::ChunkConsumer&)>& produce);
+    void LoadStreamCandidate(
+        size_t reserve, int options,
+        const std::function<files::Encoding(const files::ChunkConsumer&, const std::function<void()>&)>& produce);
 #ifdef MULTIPAD4_TESTING
 #include "../tests/hooks/EditorDocument.h.01.inc"
 #endif
