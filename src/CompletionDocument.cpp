@@ -3,6 +3,7 @@
 #include "StyleManager.h"
 #include "CompletionEngine.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
+#include <algorithm>
 #include <functional>
 #include <cstring>
 #include <chrono>
@@ -122,6 +123,32 @@ void AddDocumentCompletionWords(EditorDocument& d, const std::string& root, bool
         ft.chrg = {(std::max)(LRESULT(0), iCurrentPos - radius), (std::min)(iDocLen, iCurrentPos + radius)};
     }
 
+    const bool allowLongLine = (scanBytes == SIZE_MAX);
+    const bool hasLexer = d.Send(SCI_GETLEXER) != SCLEX_NULL;
+    LRESULT endStyled = hasLexer ? d.Send(SCI_GETENDSTYLED) : iDocLen;
+    bool hasIgnoredStyles = false;
+    for (const uint32_t mask : ignoredStyleMask) {
+        if (mask != 0) {
+            hasIgnoredStyles = true;
+            break;
+        }
+    }
+    auto hasLongLine = [&](LRESULT first, LRESULT last) {
+        if (first >= last) return false;
+        const LRESULT firstLine = d.Send(SCI_LINEFROMPOSITION, first);
+        const LRESULT lastLine = d.Send(SCI_LINEFROMPOSITION, last - 1);
+        return d.Send(SCI_LINELENGTH, firstLine) > 64 * 1024 || d.Send(SCI_LINELENGTH, lastLine) > 64 * 1024;
+    };
+    auto ensureStyled = [&](LRESULT target) -> bool {
+        if (!hasLexer) return true;
+        target = (std::min)(target, iDocLen);
+        if (target <= endStyled) return true;
+        if (!allowLongLine && (target - endStyled > 64 * 1024 || hasLongLine(endStyled, target))) return false;
+        d.Send(SCI_COLOURISE, endStyled, target);
+        endStyled = d.Send(SCI_GETENDSTYLED);
+        return endStyled >= target;
+    };
+
     const auto timer = std::chrono::steady_clock::now();
     auto remaining = [&]() {
         auto elapsed =
@@ -132,9 +159,12 @@ void AddDocumentCompletionWords(EditorDocument& d, const std::string& root, bool
 
     while (iPosFind >= 0 && iPosFind < iDocLen && remaining()) {
         LRESULT wordEnd = iPosFind + iRootLen;
-        const int style = static_cast<int>(d.Send(SCI_GETSTYLEINDEXAT, wordEnd - 1));
+        const bool styled = ensureStyled(ft.chrgText.cpMax);
+        const int style =
+            styled ? static_cast<int>(d.Send(SCI_GETSTYLEINDEXAT, (std::max)(LRESULT(0), wordEnd - 1))) : 0;
         wordEnd = ft.chrgText.cpMax;
-        if (iPosFind != iCurrentPos && !GetCompletionCache(*pLexCurrent).Test(ignoredStyleMask, style)) {
+        if ((styled || !hasIgnoredStyles) && iPosFind != iCurrentPos &&
+            !GetCompletionCache(*pLexCurrent).Test(ignoredStyleMask, style)) {
             // find all word after '::', '->', '.' and '-'
             bool bSubWord = false;
             while (wordEnd < iDocLen) {
@@ -157,7 +187,8 @@ void AddDocumentCompletionWords(EditorDocument& d, const std::string& root, bool
                     if (IsWord(d, chNext)) {
                         wordEnd += 2;
                     }
-                } else if (ch == '.' || (ch == '-' && style == d.Send(SCI_GETSTYLEINDEXAT, wordEnd))) {
+                } else if (ch == '.' ||
+                           (ch == '-' && ensureStyled(wordEnd + 1) && style == d.Send(SCI_GETSTYLEINDEXAT, wordEnd))) {
                     if (IsWord(d, chNext)) {
                         ++wordEnd;
                     }

@@ -825,6 +825,7 @@ void QueueCompletion(EditorDocument& d) {
 void Complete(EditorDocument& d, bool autoInsert = false) {
     if (d.externalCompletion) return;
     if (d.Send(SCI_GETREADONLY) || d.Send(SCI_AUTOCACTIVE)) return;
+    EnsureDocumentStyleConfigured(d);
     const auto requestRevision = d.style.revision, requestEpoch = d.completionEpoch;
     const auto requestConfiguration = d.style.configuration;
     const auto requestTheme = d.style.theme;
@@ -1860,10 +1861,12 @@ bool ExecuteStyleCommand(HWND owner, EditorDocument& d, UINT id) {
         return true;
     }
     if (id >= IDM_EDIT_GOTO_BLOCK_START && id <= IDM_EDIT_GOTO_NEXT_SIBLING_BLOCK) {
+        EnsureDocumentStyleConfigured(d, true);
         GotoBlock(d, id);
         return true;
     }
     if (id >= IDM_VIEW_FOLD_LEVEL1 && id <= IDM_VIEW_FOLD_LEVEL10) {
+        EnsureDocumentStyleConfigured(d, true);
         ToggleFoldLevels(d, static_cast<int>(id - IDM_VIEW_FOLD_LEVEL1), false);
         return true;
     }
