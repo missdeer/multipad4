@@ -1,31 +1,39 @@
 #pragma once
 #include "Protocol.h"
-#include <thread>
-#include <mutex>
+#include <atomic>
 #include <condition_variable>
 #include <deque>
-#include <atomic>
 #include <filesystem>
+#include <functional>
+#include <mutex>
+#include <thread>
 
 namespace lsp {
 class Transport {
-    HANDLE process = nullptr, job = nullptr, input = nullptr, output = nullptr;
+    struct OutgoingMessage {
+        Json value;
+        size_t estimatedBytes = 0;
+    };
+
+    HANDLE process = nullptr, job = nullptr, input = nullptr, output = nullptr, wakeEvent = nullptr;
     std::thread reader, writer;
     std::mutex mutex;
     std::condition_variable wake;
-    std::deque<std::string> outgoing;
+    std::deque<OutgoingMessage> outgoing;
     std::deque<Json> incoming;
     size_t queued = 0, received = 0;
     std::atomic<bool> stopped{false};
     std::string failure;
+    std::function<void()> onWake;
     void Fail(const char* message);
 
   public:
     Transport(const std::wstring& command, const std::filesystem::path& root,
-              const std::filesystem::path& stderrFile = {});
+              const std::filesystem::path& stderrFile = {}, std::function<void()> wakeCallback = {});
     ~Transport();
-    void Send(const Json& value);
+    void Send(Json value);
     std::deque<Json> Poll();
     std::string Error();
+    HANDLE EventHandle() const noexcept { return wakeEvent; }
 };
 } // namespace lsp

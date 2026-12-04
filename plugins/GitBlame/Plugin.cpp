@@ -10,25 +10,45 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <unordered_map>
 
 namespace {
 HINSTANCE instance;
 NppData host{};
-HWND timerWindow, editor, popup, body;
+HWND timerWindow, editor, subclassedEditor, popup, body;
 HBRUSH background;
 COLORREF back, fore;
 bool enabled = true, pending = false, pendingDetails = false, pendingOpen = false, showDetails = false, pinned = false;
 std::atomic<unsigned> generation{0};
 std::atomic<bool> busy{false};
+HANDLE cancelEvent = nullptr;
 std::thread worker;
-ULONGLONG due = 0, hoverStart = 0;
+ULONGLONG due = 0;
 UINT_PTR bufferId = 0;
 std::filesystem::path path;
 blame::Data data;
 std::map<HWND, int> styles;
 std::map<std::string, blame::Details> messages;
+std::unordered_map<std::string, std::string> formattedAnnotations;
 std::string annotation, currentHash, popupHash, failure;
 LRESULT annotatedLine = -1;
+
+constexpr UINT WM_BLAME_RESULT = WM_APP + 1;
+constexpr UINT WM_BLAME_LAUNCH = WM_APP + 2;
+constexpr UINT_PTR TIMER_DEBOUNCE = 1;
+constexpr UINT_PTR TIMER_HOVER_FALLBACK = 2;
+constexpr UINT_PTR EDITOR_SUBCLASS_ID = 1;
+constexpr UINT_PTR BODY_SUBCLASS_ID = 2;
+
+struct CleanDiskState {
+    UINT_PTR bufferId = 0;
+    std::filesystem::path path;
+    files::Encoding encoding = files::Encoding::Utf8;
+    ULONGLONG writeTime = 0;
+    ULONGLONG fileSize = 0;
+    bool valid = false;
+} cleanDisk;
+
 struct Result {
     unsigned generation;
     blame::Data data;
@@ -53,14 +73,30 @@ std::wstring Text(UINT id) {
 int Scale(int value) {
     return MulDiv(value, editor ? GetDpiForWindow(editor) : 96, 96);
 }
+bool QueryFileStamp(const std::filesystem::path& filePath, ULONGLONG& writeTime, ULONGLONG& fileSize) {
+    WIN32_FILE_ATTRIBUTE_DATA attrs{};
+    if (!GetFileAttributesExW(filePath.c_str(), GetFileExInfoStandard, &attrs)) return false;
+    writeTime =
+        (static_cast<ULONGLONG>(attrs.ftLastWriteTime.dwHighDateTime) << 32) | attrs.ftLastWriteTime.dwLowDateTime;
+    fileSize = (static_cast<ULONGLONG>(attrs.nFileSizeHigh) << 32) | attrs.nFileSizeLow;
+    return true;
+}
+void RecordCleanDiskState(UINT_PTR id) {
+    cleanDisk.valid = false;
+    if (!id || path.empty() || !IsWindow(editor) || Sci(SCI_GETMODIFY)) return;
+    ULONGLONG wt = 0, sz = 0;
+    if (!QueryFileStamp(path, wt, sz)) return;
+    cleanDisk.bufferId = id;
+    cleanDisk.path = path;
+    cleanDisk.encoding = static_cast<files::Encoding>(Host(MPM_GETBUFFERFILEENCODING, id));
+    cleanDisk.writeTime = wt;
+    cleanDisk.fileSize = sz;
+    cleanDisk.valid = true;
+}
 void Hide() {
+    if (timerWindow) KillTimer(timerWindow, TIMER_HOVER_FALLBACK);
     if (popup) ShowWindow(popup, SW_HIDE);
     showDetails = pinned = false;
-    hoverStart = 0;
-}
-LRESULT CALLBACK HostProc(HWND window, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
-    if (m == WM_ACTIVATEAPP && !w) Hide();
-    return DefSubclassProc(window, m, w, l);
 }
 void Clear() {
     Hide();
@@ -105,15 +141,22 @@ RECT NoteRect() {
 void Render() {
     if (!enabled || !IsWindow(editor)) return;
     const auto line = Sci(SCI_LINEFROMPOSITION, Sci(SCI_GETCURRENTPOS));
+    if (line == annotatedLine && !annotation.empty()) return;
     std::string hash;
     if (line >= 0 && static_cast<size_t>(line) < data.lines.size()) hash = data.lines[line];
     std::string label;
     if (!hash.empty()) {
-        const auto& c = data.commits.at(hash);
-        label = "        " + files::ToUtf8(hash.find_first_not_of('0') == hash.npos
-                                               ? Text(IDS_UNCOMMITTED)
-                                               : files::FromUtf8(c.author) + L": " + Date(c.time) + L": " +
-                                                     files::FromUtf8(c.summary));
+        if (const auto cached = formattedAnnotations.find(hash); cached != formattedAnnotations.end()) {
+            label = cached->second;
+        } else {
+            const auto& c = data.commits.at(hash);
+            label = "        " + files::ToUtf8(hash.find_first_not_of('0') == hash.npos
+                                                   ? Text(IDS_UNCOMMITTED)
+                                                   : files::FromUtf8(c.author) + L": " + Date(c.time) + L": " +
+                                                         files::FromUtf8(c.summary));
+            if (formattedAnnotations.size() >= 4096) formattedAnnotations.clear();
+            formattedAnnotations.emplace(hash, label);
+        }
     }
     if (line != annotatedLine || label != annotation) {
         Clear();
@@ -136,25 +179,135 @@ void Render() {
         }
     }
 }
-void Schedule() {
+void Launch();
+void Details();
+void HideIfPointerOutside() {
+    if (pinned || !popup || !IsWindowVisible(popup)) return;
+    POINT point{};
+    GetCursorPos(&point);
+    RECT card{};
+    GetWindowRect(popup, &card);
+    const RECT note = NoteRect();
+    if (!PtInRect(&card, point) && !PtInRect(&note, point)) Hide();
+}
+LRESULT CALLBACK HostProc(HWND window, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+    if ((m == WM_ACTIVATEAPP && !w) || m == WM_MOVE || m == WM_SIZE || m == WM_WINDOWPOSCHANGED) {
+        Hide();
+    } else if (m == WM_TIMECHANGE || m == WM_SETTINGCHANGE) {
+        formattedAnnotations.clear();
+        Clear();
+        Render();
+    }
+    return DefSubclassProc(window, m, w, l);
+}
+LRESULT CALLBACK EditorProc(HWND window, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
+    switch (m) {
+    case WM_SIZE:
+    case WM_MOVE:
+    case WM_WINDOWPOSCHANGED:
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+        Hide();
+        break;
+    case WM_KILLFOCUS:
+        if (!pinned && reinterpret_cast<HWND>(w) != popup && reinterpret_cast<HWND>(w) != body) Hide();
+        break;
+    case WM_MOUSELEAVE:
+        if (timerWindow) KillTimer(timerWindow, TIMER_HOVER_FALLBACK);
+        HideIfPointerOutside();
+        break;
+    case WM_MOUSEMOVE:
+        if (popup && IsWindowVisible(popup) && !pinned) {
+            HideIfPointerOutside();
+        } else if (enabled && !annotation.empty() && !showDetails && timerWindow) {
+            const auto dwellTime = Sci(SCI_GETMOUSEDWELLTIME);
+            if (dwellTime <= 0 || dwellTime >= 10000000) {
+                POINT point{};
+                GetCursorPos(&point);
+                const RECT note = NoteRect();
+                if (PtInRect(&note, point))
+                    SetTimer(timerWindow, TIMER_HOVER_FALLBACK, 450, nullptr);
+                else
+                    KillTimer(timerWindow, TIMER_HOVER_FALLBACK);
+            }
+        }
+        break;
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(window, EditorProc, id);
+        if (subclassedEditor == window) subclassedEditor = nullptr;
+        if (editor == window) editor = nullptr;
+        break;
+    }
+    return DefSubclassProc(window, m, w, l);
+}
+LRESULT CALLBACK BodyProc(HWND window, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
+    if (m == WM_MOUSEMOVE) {
+        TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, window, 0};
+        TrackMouseEvent(&tme);
+    } else if (m == WM_MOUSELEAVE) {
+        HideIfPointerOutside();
+    } else if (m == WM_NCDESTROY) {
+        RemoveWindowSubclass(window, BodyProc, id);
+    }
+    return DefSubclassProc(window, m, w, l);
+}
+void DetachEditorSubclass() {
+    if (subclassedEditor && IsWindow(subclassedEditor))
+        RemoveWindowSubclass(subclassedEditor, EditorProc, EDITOR_SUBCLASS_ID);
+    subclassedEditor = nullptr;
+}
+void AttachEditorSubclass(HWND target) {
+    if (subclassedEditor == target) return;
+    DetachEditorSubclass();
+    if (target && IsWindow(target) && SetWindowSubclass(target, EditorProc, EDITOR_SUBCLASS_ID, 0))
+        subclassedEditor = target;
+}
+void ArmLaunchTimer(ULONGLONG delayMs) {
+    if (!timerWindow) return;
+    if (!enabled || (!pending && !pendingDetails && !pendingOpen)) {
+        KillTimer(timerWindow, TIMER_DEBOUNCE);
+        return;
+    }
+    if (delayMs == 0) {
+        KillTimer(timerWindow, TIMER_DEBOUNCE);
+        Launch();
+    } else {
+        SetTimer(timerWindow, TIMER_DEBOUNCE, static_cast<UINT>((std::min<ULONGLONG>)(delayMs, 60000)), nullptr);
+    }
+}
+void CancelWork() {
     ++generation;
-    pending = enabled && !path.empty() && IsWindow(editor);
-    pendingDetails = pendingOpen = false;
-    due = GetTickCount64() + 600;
+    if (cancelEvent) SetEvent(cancelEvent);
+    pending = pendingDetails = pendingOpen = false;
+    due = 0;
+    if (timerWindow) KillTimer(timerWindow, TIMER_DEBOUNCE);
     data = {};
     messages.clear();
     failure.clear();
     Clear();
 }
-void Attach() {
+void Schedule() {
+    CancelWork();
+    if (enabled && !path.empty() && IsWindow(editor)) {
+        pending = true;
+        due = GetTickCount64() + 600;
+        ArmLaunchTimer(600);
+    }
+}
+void Attach(bool recordDiskState = false) {
     Clear();
     bufferId = Host(NPPM_GETCURRENTBUFFERID);
     editor = reinterpret_cast<HWND>(Host(MPM_GETEDITORWINDOW));
+    AttachEditorSubclass(editor);
     auto length = std::max<LRESULT>(0, Host(MPM_GETBUFFERFILEPATH, bufferId));
     std::wstring name(length + 1, L'\0');
     if (length) Host(MPM_GETBUFFERFILEPATH, bufferId, reinterpret_cast<LPARAM>(name.data()));
     name.resize(length);
     path = name;
+    if (recordDiskState)
+        RecordCleanDiskState(bufferId);
+    else if (cleanDisk.bufferId != bufferId || cleanDisk.path != path)
+        cleanDisk.valid = false;
     Schedule();
 }
 void CopyHash() {
@@ -176,9 +329,16 @@ void OpenCommit() {
     pendingOpen = true;
     due = 0;
     pinned = true;
+    Launch();
 }
 LRESULT CALLBACK PopupProc(HWND window, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (m == WM_MOUSEMOVE) {
+        TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, window, 0};
+        TrackMouseEvent(&tme);
+    } else if (m == WM_MOUSELEAVE) {
+        HideIfPointerOutside();
+    }
     if (m == WM_NOTIFY) {
         const auto* n = reinterpret_cast<const SCNotification*>(l);
         if (n->nmhdr.hwndFrom == body && n->nmhdr.code == SCN_HOTSPOTCLICK) OpenCommit();
@@ -214,6 +374,7 @@ void Show() {
                                 0, 0, host._nppHandle, nullptr, instance, nullptr);
         body = CreateWindowExW(0, L"Scintilla", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 0, 0, popup, nullptr,
                                GetModuleHandleW(nullptr), nullptr);
+        SetWindowSubclass(body, BodyProc, BODY_SUBCLASS_ID, 0);
         Card(SCI_SETLEXER, SCLEX_CONTAINER);
         Card(SCI_SETCODEPAGE, SC_CP_UTF8);
         for (int i = 0; i < 5; ++i)
@@ -270,7 +431,8 @@ void Show() {
     Card(SCI_SETSAVEPOINT);
     Card(SCI_GOTOPOS, 0);
     const auto note = NoteRect();
-    MONITORINFO monitor{sizeof(monitor)};
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
     GetMonitorInfoW(MonitorFromRect(&note, MONITOR_DEFAULTTONEAREST), &monitor);
     const int width = std::min<int>(Scale(586), monitor.rcWork.right - monitor.rcWork.left);
     const int maxHeight = std::min<int>(Scale(504), monitor.rcWork.bottom - monitor.rcWork.top);
@@ -310,17 +472,25 @@ void Details() {
     else {
         pendingDetails = true;
         due = 0;
+        Launch();
     }
 }
 void Launch() {
-    if (busy || (!pending && !pendingDetails && !pendingOpen) || GetTickCount64() < due) return;
+    if (busy || (!pending && !pendingDetails && !pendingOpen)) return;
+    const auto now = GetTickCount64();
+    if (now < due) {
+        ArmLaunchTimer(due - now);
+        return;
+    }
     if (worker.joinable()) worker.join();
+    if (cancelEvent) ResetEvent(cancelEvent);
     const unsigned expected = generation;
     const auto file = path;
     const bool open = pendingOpen;
     const auto hash = open ? popupHash : pendingDetails ? currentHash : std::string{};
     const auto encoding = static_cast<files::Encoding>(Host(MPM_GETBUFFERFILEENCODING, bufferId));
     std::string contents;
+    bool useDiskFile = false;
     if (hash.empty()) {
         const auto length = Sci(SCI_GETLENGTH);
         // shortcut: full snapshots are capped at 16 MiB; use incremental blame for larger documents.
@@ -329,27 +499,37 @@ void Launch() {
             pending = false;
             return;
         }
-        contents.resize(length + 1);
-        Sci(SCI_GETTEXT, contents.size(), reinterpret_cast<LPARAM>(contents.data()));
-        contents.resize(length);
+        ULONGLONG wt = 0, sz = 0;
+        if (!Sci(SCI_GETMODIFY) && cleanDisk.valid && cleanDisk.bufferId == bufferId && cleanDisk.path == file &&
+            cleanDisk.encoding == encoding && QueryFileStamp(file, wt, sz) && wt == cleanDisk.writeTime &&
+            sz == cleanDisk.fileSize) {
+            useDiskFile = true;
+        } else {
+            contents.resize(length + 1);
+            Sci(SCI_GETTEXT, contents.size(), reinterpret_cast<LPARAM>(contents.data()));
+            contents.resize(length);
+        }
     }
     pending = pendingDetails = pendingOpen = false;
     busy = true;
-    worker = std::thread([file, hash, contents = std::move(contents), expected, encoding, open]() mutable {
+    worker = std::thread([file, hash, contents = std::move(contents), expected, encoding, open, useDiskFile]() mutable {
         Result output{};
         output.generation = expected;
         output.hash = hash;
         output.open = open;
         try {
-            if (hash.empty())
-                output.data = blame::Load(file, {std::move(contents), encoding}, generation, expected);
-            else if (open)
+            if (hash.empty()) {
+                if (useDiskFile)
+                    output.data = blame::LoadFromDisk(file, encoding, generation, expected, cancelEvent);
+                else
+                    output.data = blame::Load(file, {std::move(contents), encoding}, generation, expected, cancelEvent);
+            } else if (open)
                 output.patch = blame::Git(file.parent_path(),
                                           {L"show", L"--no-ext-diff", L"--no-textconv", L"--no-color",
                                            L"--no-show-signature", L"--encoding=UTF-8", files::FromUtf8(hash), L"--"},
-                                          generation, expected);
+                                          generation, expected, {}, cancelEvent);
             else
-                output.details = blame::LoadDetails(file.parent_path(), hash, generation, expected);
+                output.details = blame::LoadDetails(file.parent_path(), hash, generation, expected, cancelEvent);
         } catch (const std::exception& e) {
             output.error = e.what();
         }
@@ -358,9 +538,10 @@ void Launch() {
             result = std::move(output);
         }
         busy = false;
+        if (timerWindow) PostMessageW(timerWindow, WM_BLAME_RESULT, 0, 0);
     });
 }
-void Tick() {
+void ConsumeResult() {
     std::optional<Result> output;
     {
         std::lock_guard lock(resultMutex);
@@ -392,63 +573,77 @@ void Tick() {
                         MB_OK | MB_ICONINFORMATION);
     }
     Launch();
-    if (annotation.empty()) {
-        Hide();
-        return;
-    }
-    POINT point{};
-    GetCursorPos(&point);
-    const RECT note = NoteRect();
-    RECT card{};
-    if (popup) GetWindowRect(popup, &card);
-    if ((GetForegroundWindow() == host._nppHandle || GetForegroundWindow() == popup) && PtInRect(&note, point)) {
-        if (!hoverStart) hoverStart = GetTickCount64();
-        if (!showDetails && GetTickCount64() - hoverStart >= 450) {
-            Details();
-            pinned = false;
-        }
-    } else if (!(popup && IsWindowVisible(popup) && PtInRect(&card, point))) {
-        hoverStart = 0;
-        if (!pinned && popup && IsWindowVisible(popup)) Hide();
-    }
 }
 LRESULT CALLBACK TimerProc(HWND window, UINT m, WPARAM w, LPARAM l) {
-    if (m == WM_TIMER) {
-        try {
-            Tick();
-        } catch (const std::exception& e) {
-            failure = e.what();
+    try {
+        if (m == WM_BLAME_RESULT) {
+            ConsumeResult();
+            return 0;
         }
-        return 0;
+        if (m == WM_BLAME_LAUNCH) {
+            Launch();
+            return 0;
+        }
+        if (m == WM_TIMER) {
+            if (w == TIMER_DEBOUNCE) {
+                KillTimer(window, TIMER_DEBOUNCE);
+                Launch();
+            } else if (w == TIMER_HOVER_FALLBACK) {
+                KillTimer(window, TIMER_HOVER_FALLBACK);
+                if (enabled && !annotation.empty() && !showDetails &&
+                    (GetForegroundWindow() == host._nppHandle || GetForegroundWindow() == popup)) {
+                    POINT point{};
+                    GetCursorPos(&point);
+                    const RECT note = NoteRect();
+                    if (PtInRect(&note, point)) {
+                        Details();
+                        pinned = false;
+                    }
+                }
+            }
+            return 0;
+        }
+    } catch (const std::exception& e) {
+        failure = e.what();
     }
     return DefWindowProcW(window, m, w, l);
 }
 void Toggle();
 void Refresh() {
-    Attach();
+    blame::InvalidateGitCache();
+    Attach(true);
     due = 0;
+    ArmLaunchTimer(0);
 }
 FuncItem commands[]{{{}, Toggle, 0, true}, {{}, Details}, {{}, Refresh}};
 void Toggle() {
     enabled = !enabled;
     Host(NPPM_SETMENUITEMCHECK, commands[0]._cmdID, enabled);
     if (enabled) {
-        SetTimer(timerWindow, 1, 100, nullptr);
         Attach();
     } else {
-        Schedule();
-        KillTimer(timerWindow, 1);
+        CancelWork();
     }
 }
 void Stop() {
     enabled = false;
     ++generation;
-    KillTimer(timerWindow, 1);
+    if (cancelEvent) SetEvent(cancelEvent);
+    if (timerWindow) {
+        KillTimer(timerWindow, TIMER_DEBOUNCE);
+        KillTimer(timerWindow, TIMER_HOVER_FALLBACK);
+    }
+    DetachEditorSubclass();
     Clear();
+    formattedAnnotations.clear();
     RemoveWindowSubclass(host._nppHandle, HostProc, reinterpret_cast<UINT_PTR>(instance));
     if (worker.joinable()) worker.join();
+    if (cancelEvent) {
+        CloseHandle(cancelEvent);
+        cancelEvent = nullptr;
+    }
     if (popup) DestroyWindow(popup);
-    popup = nullptr;
+    popup = body = nullptr;
     if (timerWindow) DestroyWindow(timerWindow);
     timerWindow = nullptr;
     if (background) DeleteObject(background);
@@ -478,6 +673,7 @@ extern "C" __declspec(dllexport) FuncItem* getFuncsArray(int* count) {
 }
 extern "C" __declspec(dllexport) void setInfo(NppData value) {
     host = value;
+    cancelEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     SetWindowSubclass(host._nppHandle, HostProc, reinterpret_cast<UINT_PTR>(instance), 0);
     WNDCLASSW cls{};
     cls.hInstance = instance;
@@ -521,16 +717,34 @@ extern "C" __declspec(dllexport) BOOL multipadPreTranslateMessage(MSG* m) {
 extern "C" __declspec(dllexport) BOOL multipadHandleEditorNotification(const SCNotification* n) {
     if (!enabled || n->nmhdr.hwndFrom != editor) return FALSE;
     try {
-        if (n->nmhdr.code == SCN_MODIFIED && (n->modificationType & (SC_MOD_BEFOREINSERT | SC_MOD_BEFOREDELETE)))
+        if (n->nmhdr.code == SCN_MODIFIED && (n->modificationType & (SC_MOD_BEFOREINSERT | SC_MOD_BEFOREDELETE))) {
             Clear();
-        else if (n->nmhdr.code == SCN_MODIFIED && (n->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)))
+        } else if (n->nmhdr.code == SCN_MODIFIED &&
+                   (n->modificationType == 0 || (n->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)))) {
+            cleanDisk.valid = false;
             Schedule();
-        else if (n->nmhdr.code == SCN_UPDATEUI) {
-            if (popup && IsWindowVisible(popup) && (n->updated & (SC_UPDATE_V_SCROLL | SC_UPDATE_H_SCROLL))) Hide();
+        } else if (n->nmhdr.code == SCN_UPDATEUI) {
+            if (popup && IsWindowVisible(popup) &&
+                (n->updated & (SC_UPDATE_V_SCROLL | SC_UPDATE_H_SCROLL | SC_UPDATE_CONTENT)))
+                Hide();
             Render();
         } else if (n->nmhdr.code == SCN_ZOOM) {
-            annotation.clear();
+            Clear();
             Render();
+        } else if (n->nmhdr.code == SCN_DWELLSTART) {
+            if (!annotation.empty() && !showDetails && IsWindowVisible(editor)) {
+                POINT cursor{};
+                GetCursorPos(&cursor);
+                POINT dwell{n->x, n->y};
+                ClientToScreen(editor, &dwell);
+                const RECT note = NoteRect();
+                if (PtInRect(&note, cursor) || ((n->x > 0 || n->y > 0) && PtInRect(&note, dwell))) {
+                    Details();
+                    pinned = false;
+                }
+            }
+        } else if (n->nmhdr.code == SCN_DWELLEND) {
+            HideIfPointerOutside();
         }
     } catch (const std::exception& e) {
         failure = e.what();
@@ -544,25 +758,23 @@ extern "C" __declspec(dllexport) void beNotified(SCNotification* n) {
             Stop();
             break;
         case NPPN_READY:
-            if (enabled) {
-                SetTimer(timerWindow, 1, 100, nullptr);
-                Attach();
-            }
+        case NPPN_FILEOPENED:
+            if (enabled) Attach(true);
             break;
         case NPPN_BUFFERACTIVATED:
-        case NPPN_FILEOPENED:
-            if (enabled) Attach();
+            if (enabled) Attach(false);
             break;
         case NPPN_FILESAVED:
-            if (enabled && n->nmhdr.idFrom == bufferId) Attach();
+            if (enabled && n->nmhdr.idFrom == bufferId) Attach(true);
             break;
         case NPPN_FILEBEFORECLOSE:
             styles.erase(reinterpret_cast<HWND>(Host(MPM_GETBUFFEREDITORWINDOW, n->nmhdr.idFrom)));
+            if (cleanDisk.bufferId == n->nmhdr.idFrom) cleanDisk.valid = false;
             if (n->nmhdr.idFrom == bufferId) {
-                Schedule();
-                pending = false;
+                DetachEditorSubclass();
                 editor = nullptr;
                 path.clear();
+                CancelWork();
             }
             break;
         }

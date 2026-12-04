@@ -8,18 +8,26 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace lsp {
 using Json = nlohmann::json;
 constexpr size_t MaxMessage = 32 * 1024 * 1024;
-// LSP uses UTF-16 code units even though Scintilla stores UTF-8 bytes.
-inline size_t Units(std::string_view text) {
+enum class PositionEncoding { Utf8, Utf16, Utf32 };
+// LSP defaults to UTF-16 code units, with optional UTF-8 or UTF-32 negotiation.
+inline size_t Units(std::string_view text, PositionEncoding encoding = PositionEncoding::Utf16) {
+    if (encoding == PositionEncoding::Utf8) return text.size();
     size_t result = 0;
+    if (encoding == PositionEncoding::Utf32) {
+        for (unsigned char c : text)
+            if ((c & 0xc0) != 0x80) ++result;
+        return result;
+    }
     for (unsigned char c : text)
         if ((c & 0xc0) != 0x80) result += c >= 0xf0 ? 2 : 1;
     return result;
 }
-inline Json Position(std::string_view text, size_t byte) {
+inline Json Position(std::string_view text, size_t byte, PositionEncoding encoding = PositionEncoding::Utf16) {
     byte = (std::min)(byte, text.size());
     size_t line = 0, start = 0;
     for (size_t i = 0; i < byte; ++i) {
@@ -32,9 +40,9 @@ inline Json Position(std::string_view text, size_t byte) {
             start = i + 1;
         }
     }
-    return {{"line", line}, {"character", Units(text.substr(start, byte - start))}};
+    return {{"line", line}, {"character", Units(text.substr(start, byte - start), encoding)}};
 }
-inline size_t Offset(std::string_view text, const Json& position) {
+inline size_t Offset(std::string_view text, const Json& position, PositionEncoding encoding = PositionEncoding::Utf16) {
     if (!position.at("line").is_number_integer() || !position.at("character").is_number_integer())
         throw std::runtime_error("Non-integer LSP position");
     const auto line = position.at("line").get<int64_t>(), column = position.at("character").get<int64_t>();
@@ -46,10 +54,20 @@ inline size_t Offset(std::string_view text, const Json& position) {
         if (byte == text.size()) throw std::runtime_error("LSP line out of range");
         if (text[byte++] == '\r' && byte < text.size() && text[byte] == '\n') ++byte;
     }
+    if (encoding == PositionEncoding::Utf8) {
+        size_t lineEnd = byte;
+        while (lineEnd < text.size() && text[lineEnd] != '\r' && text[lineEnd] != '\n')
+            ++lineEnd;
+        if (static_cast<size_t>(column) > lineEnd - byte) throw std::runtime_error("LSP column out of range");
+        byte += static_cast<size_t>(column);
+        if (byte < lineEnd && (static_cast<unsigned char>(text[byte]) & 0xc0) == 0x80)
+            throw std::runtime_error("LSP column out of range");
+        return byte;
+    }
     int units = 0;
     while (units < column && byte < text.size() && text[byte] != '\r' && text[byte] != '\n') {
         const auto c = static_cast<unsigned char>(text[byte]);
-        units += c >= 0xf0 ? 2 : 1;
+        units += encoding == PositionEncoding::Utf32 ? 1 : (c >= 0xf0 ? 2 : 1);
         ++byte;
         while (byte < text.size() && (static_cast<unsigned char>(text[byte]) & 0xc0) == 0x80)
             ++byte;
@@ -57,7 +75,8 @@ inline size_t Offset(std::string_view text, const Json& position) {
     if (units != column) throw std::runtime_error("LSP column out of range");
     return byte;
 }
-inline Json Change(std::string_view before, std::string_view after) {
+inline Json Change(std::string_view before, std::string_view after,
+                   PositionEncoding encoding = PositionEncoding::Utf16) {
     size_t start = 0, oldEnd = before.size(), newEnd = after.size();
     while (start < oldEnd && start < newEnd && before[start] == after[start])
         ++start;
@@ -76,8 +95,36 @@ inline Json Change(std::string_view before, std::string_view after) {
         ++oldEnd;
         ++newEnd;
     }
-    return {{"range", {{"start", Position(before, start)}, {"end", Position(before, oldEnd)}}},
+    return {{"range", {{"start", Position(before, start, encoding)}, {"end", Position(before, oldEnd, encoding)}}},
             {"text", after.substr(start, newEnd - start)}};
+}
+inline size_t EstimateJsonBytes(const Json& value) noexcept {
+    size_t total = 0;
+    std::vector<const Json*> stack;
+    stack.push_back(&value);
+    while (!stack.empty()) {
+        const Json* node = stack.back();
+        stack.pop_back();
+        if (node->is_string()) {
+            total += node->get_ref<const std::string&>().size() + 2;
+        } else if (node->is_object()) {
+            total += 2;
+            for (auto it = node->begin(); it != node->end(); ++it) {
+                total += it.key().size() + 4;
+                stack.push_back(&it.value());
+            }
+        } else if (node->is_array()) {
+            total += 2;
+            for (const auto& item : *node) {
+                total += 1;
+                stack.push_back(&item);
+            }
+        } else {
+            total += 8;
+        }
+        if (total > MaxMessage) return total;
+    }
+    return total;
 }
 inline std::wstring Quote(std::wstring_view arg) {
     std::wstring result = L"\"";
