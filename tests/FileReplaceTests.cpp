@@ -48,6 +48,57 @@ int main(int argc, char** argv) {
         Require(Scintilla_RegisterClasses(GetModuleHandleW(nullptr)));
         Editor editor;
         std::atomic<bool> cancel{false};
+        if (argc > 1 && std::string_view(argv[1]) == "--p1-03-benchmark") {
+            auto runReplaceBench = [&](const char* name, const std::string& input, const files::ReplacePattern& pattern, files::Encoding enc) {
+                std::vector<double> samples;
+                size_t count = 0, outSize = 0;
+                uint64_t hash = 0;
+                for (int round = -1; round < 5; ++round) {
+                    const auto begin = Clock::now();
+                    auto r = files::ReplaceContents({input, enc}, pattern, cancel);
+                    const double ms = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+                    count = r.replacements;
+                    outSize = r.text.utf8.size();
+                    uint64_t h = 1469598103934665603ULL;
+                    for (unsigned char c : r.text.utf8) h = (h ^ c) * 1099511628211ULL;
+                    hash = h;
+                    if (round >= 0) samples.push_back(ms);
+                }
+                std::sort(samples.begin(), samples.end());
+                printf("%s,median_ms=%.3f,p95_ms=%.3f,count=%zu,bytes=%zu,hash=%llu\n", name, samples[2], samples.back(), count, outSize, hash);
+            };
+            std::string ciAscii(64 * 1024 * 1024, 'x');
+            for (size_t at = 0; at + 8 <= ciAscii.size(); at += 64 * 1024) ciAscii.replace(at, 6, (at / (64 * 1024)) % 2 ? "NEEDLE" : "needle");
+            runReplaceBench("ci_ascii_64m_sparse", ciAscii, {"needle", "replacement", 0, false}, files::Encoding::Utf8);
+            std::string ciUtf16(16 * 1024 * 1024, 'x');
+            for (size_t at = 0; at + 16 <= ciUtf16.size(); at += 64 * 1024) ciUtf16.replace(at, 8, "NeEdLe😀");
+            runReplaceBench("ci_utf16le_16m_sparse", ciUtf16, {"needle", "REPLACEMENT", 0, false}, files::Encoding::Utf16LE);
+            std::string cp1252Text;
+            cp1252Text.reserve(8 * 1024 * 1024);
+            for (int i = 0; i < 65536; ++i) cp1252Text += "café alpha beta needle gamma delta epsilon zeta eta theta iota 0123456789\n";
+            runReplaceBench("cp1252_5m_dense", cp1252Text, {"needle", "REPLACED", SCFIND_MATCHCASE, false}, files::FromCodePage(1252));
+
+            auto runLengthBench = [&](const char* name, std::string_view input, files::Encoding enc) {
+                std::vector<double> encodeSamples, lenSamples;
+                size_t expectedLen = 0, actualLen = 0;
+                for (int round = -1; round < 5; ++round) {
+                    const auto b1 = Clock::now();
+                    expectedLen = files::Encode({std::string(input), enc}).size();
+                    const double ms1 = std::chrono::duration<double, std::milli>(Clock::now() - b1).count();
+                    const auto b2 = Clock::now();
+                    actualLen = files::EncodedByteLength(input, enc, true);
+                    const double ms2 = std::chrono::duration<double, std::milli>(Clock::now() - b2).count();
+                    Require(expectedLen == actualLen);
+                    if (round >= 0) { encodeSamples.push_back(ms1); lenSamples.push_back(ms2); }
+                }
+                std::sort(encodeSamples.begin(), encodeSamples.end());
+                std::sort(lenSamples.begin(), lenSamples.end());
+                printf("%s,encode_median_ms=%.3f,encoded_len_median_ms=%.3f,bytes=%zu\n", name, encodeSamples[2], lenSamples[2], actualLen);
+            };
+            runLengthBench("len_utf16le_16m", ciUtf16, files::Encoding::Utf16LE);
+            runLengthBench("len_cp1252_5m", cp1252Text, files::FromCodePage(1252));
+            return 0;
+        }
         if (argc > 1 && std::string_view(argv[1]) == "--literal-benchmark") {
             std::puts("length,density,round,replace_us,count,bytes,preparations,copied_bytes");
             for (int length : {2, 4, 8, 16, 64, 65}) for (int density = 0; density < 3; ++density) {
@@ -127,7 +178,29 @@ int main(int argc, char** argv) {
             {"miss", {"absent", "longer", 0, false}},
             {"a\r\na\na\ra", {"a", "x\nxx", 0, false}},
             {"a\r\na\n", {"\n", "x", 0, false}},
-            {"a\r\na\n", {"\r", "", 0, false}}
+            {"a\r\na\n", {"\r", "", 0, false}},
+            {"one one_ _one ONE", {"one", "two", SCFIND_WORDSTART, false}},
+            {"one one_ _one ONE", {"one", "two", SCFIND_MATCHCASE | SCFIND_WORDSTART, false}},
+            {"one one_ _one ONE", {"one", "two", SCFIND_MATCHCASE | SCFIND_WHOLEWORD, false}},
+            {"ß ẞ ſ ﬀ ﬁ ﬂ ﬃ ﬄ ﬅ ﬆ İ K", {"ss", "X", 0, false}},
+            {"ß ẞ ſ ﬀ ﬁ ﬂ ﬃ ﬄ ﬅ ﬆ İ K", {"s", "X", 0, false}},
+            {"ß ẞ ſ ﬀ ﬁ ﬂ ﬃ ﬄ ﬅ ﬆ İ K", {"ff", "X", 0, false}},
+            {"ß ẞ ſ ﬀ ﬁ ﬂ ﬃ ﬄ ﬅ ﬆ İ K", {"ffi", "X", 0, false}},
+            {"ß ẞ ſ ﬀ ﬁ ﬂ ﬃ ﬄ ﬅ ﬆ İ K", {"st", "X", 0, false}},
+            {"ß ẞ ſ ﬀ ﬁ ﬂ ﬃ ﬄ ﬅ ﬆ İ K", {"k", "X", 0, false}},
+            {"ß ẞ ſ ﬀ ﬁ ﬂ ﬃ ﬄ ﬅ ﬆ İ K", {"i\xcc\x87", "X", 0, false}},
+            {"i\xcc\x87 I\xcc\x87 İ", {"İ", "X", 0, false}},
+            {"Σ σ ς Ω ω Å å", {"σ", "X", 0, false}},
+            {"Σ σ ς Ω ω Å å", {"ω", "X", 0, false}},
+            {"Σ σ ς Ω ω Å å", {"å", "X", 0, false}},
+            {"\xff" "ab\xc3" "a\xa9" "AB", {"ab", "XY", 0, false}},
+            {"\xff" "ab\xc3" "a\xa9" "AB", {"ab", "XY", SCFIND_MATCHCASE, false}},
+            {"é É \xc3\xa9", {"\xa9", "X", SCFIND_MATCHCASE, false}},
+            {"é É \xc3\xa9", {"\xa9", "X", 0, false}},
+            {"ab AB", {"ab", "\xc3", 0, false}},
+            {"\xc3" "ab\xa9", {"ab", "", SCFIND_MATCHCASE, false}},
+            {"\xc3" "ab\xa9", {"ab", "", 0, false}},
+            {"", {"a", "b", 0, false}}
         }) {
             editor.Send(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>(input.c_str()));
             editor.Send(SCI_SETSEARCHFLAGS, pattern.flags);
@@ -170,10 +243,63 @@ int main(int argc, char** argv) {
             auto expectedUnreplaced = editor.Replace("ab", {"a|(?<=x)(?=b)|b", "x", regex, true});
             Require(unreplaced.text.utf8 == expectedUnreplaced.first && unreplaced.replacements == expectedUnreplaced.second);
             Require(unreplacedTargets.size() == 2 && unreplacedTargets[1].utf8Start == 1 && unreplacedTargets[1].utf8End == 2);
+            auto emptyNeedle = files::ReplaceContents({"abc"}, {"", "b", 0, false}, cancel);
+            Require(emptyNeedle.replacements == 0 && !emptyNeedle.hits.archive);
+
             auto evolving = files::ReplaceContents({"aaa"}, {"(?<!b)a", "b", regex, true}, cancel);
             Require(evolving.hits.archive->Count() == 3 && evolving.hits.replacementTargets->Count() == 3);
             auto expectedEvolving = editor.Replace("aaa", {"(?<!b)a", "b", regex, true});
             Require(evolving.text.utf8 == expectedEvolving.first && evolving.replacements == expectedEvolving.second);
+
+            // Case-insensitive non-ASCII ligature/folding hit offsets, edits, and UTF-16 surrogate native spans.
+            auto folded = files::ReplaceContents({"aß\r\nﬀ😀b", files::Encoding::Utf16LE}, {"ss", "LONG", 0, false}, cancel);
+            Require(folded.replacements == 1 && folded.text.utf8 == "aLONG\r\nﬀ😀b");
+            auto foldedHits = folded.hits.archive->Page(0, 1);
+            Require(foldedHits.size() == 1 && foldedHits[0].start == 1 && foldedHits[0].end == 3 && foldedHits[0].line == 0 && foldedHits[0].lineStart == 0);
+            auto foldedEdits = folded.edits->Page(0, 1);
+            Require(foldedEdits.size() == 1 && foldedEdits[0].sourceStart == 1 && foldedEdits[0].sourceEnd == 3 && foldedEdits[0].resultStart == 1 && foldedEdits[0].resultEnd == 5);
+            auto foldedTargets = folded.hits.replacementTargets->Page(0, 1);
+            Require(foldedTargets.size() == 1 && foldedTargets[0].utf8Start == 1 && foldedTargets[0].utf8End == 5 && foldedTargets[0].nativeStart == 2 && foldedTargets[0].nativeEnd == 10);
+
+            auto surrogateUtf16 = files::ReplaceContents({"😀x😀", files::Encoding::Utf16BE}, {"x", "𠮷", 0, false}, cancel);
+            auto surrogateTargets = surrogateUtf16.hits.replacementTargets->Page(0, 1);
+            Require(surrogateTargets.size() == 1 && surrogateTargets[0].utf8Start == 4 && surrogateTargets[0].utf8End == 8 && surrogateTargets[0].nativeStart == 4 && surrogateTargets[0].nativeEnd == 8);
+
+            // Multi-chunk (> 1 MiB) literal replacement straddling the cancellation scan boundary.
+            for (int flags : {SCFIND_MATCHCASE, 0}) {
+                std::string big(2 * 1024 * 1024 + 128, 'z');
+                big.replace(1024 * 1024 - 2, 4, "NEED");
+                big.replace(1024 * 1024 + 50, 4, "need");
+                auto bigResult = files::ReplaceContents({big}, {"need", "OK", flags, false}, cancel);
+                auto expectedBig = editor.Replace(big, {"need", "OK", flags, false});
+                Require(bigResult.text.utf8 == expectedBig.first && bigResult.replacements == expectedBig.second);
+            }
+
+            // Exhaustive CaseFolderUnicode equivalence over all Unicode non-ASCII scalar values.
+            std::string allUnicode;
+            allUnicode.reserve(1114112 * 4);
+            for (uint32_t cp = 0x80; cp <= 0x10FFFF; ++cp) {
+                if (cp >= 0xD800 && cp <= 0xDFFF) continue;
+                if (cp < 0x800) {
+                    allUnicode.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+                    allUnicode.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+                } else if (cp < 0x10000) {
+                    allUnicode.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+                    allUnicode.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                    allUnicode.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+                } else {
+                    allUnicode.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+                    allUnicode.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+                    allUnicode.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                    allUnicode.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+                }
+            }
+            for (const char* ch : {"a", "b", "c", "f", "h", "i", "j", "k", "n", "s", "t", "w", "y", "z"}) {
+                const files::ReplacePattern pat{ch, "X", 0, false};
+                auto actualU = files::ReplaceContents({allUnicode}, pat, cancel);
+                auto expectedU = editor.Replace(allUnicode, pat);
+                Require(actualU.replacements == expectedU.second && actualU.text.utf8 == expectedU.first);
+            }
         }
         bool regexFailed = false;
         try { files::ReplaceContents({"x\n" + std::string(100, 'a') + "!"}, {"x|(?:a+)+$", "_", regex, true}, cancel); }

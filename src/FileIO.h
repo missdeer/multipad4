@@ -87,6 +87,9 @@ Encoding FromCodePage(unsigned codePage);
 unsigned CodePage(Encoding encoding);
 bool ParseEncodingName(const std::wstring& name, Encoding& encoding);
 std::string Encode(const Text& text);
+// Measures the encoded byte size of valid UTF-8 text without materializing the output.
+// Set includeBom=false to count content bytes only.
+size_t EncodedByteLength(std::string_view utf8, Encoding encoding, bool includeBom = true);
 // Synchronous: borrowed UTF-8 bytes remain owned by text until consume returns.
 void EncodeChunks(const Text& text, const ChunkConsumer& consume);
 std::string EncodeLossy(const Text& text);

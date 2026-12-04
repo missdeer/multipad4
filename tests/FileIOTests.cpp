@@ -128,6 +128,59 @@ int wmain(int argc, wchar_t** argv) {
             std::string chunks;
             files::EncodeChunks(input, [&](std::string_view bytes) { chunks += bytes; });
             Require(chunks == files::Encode(input), "Chunk encoder changed encoded bytes");
+            Require(files::EncodedByteLength(input.utf8, encoding, true) == chunks.size(), "EncodedByteLength with BOM differed from Encode");
+            auto noBomEncoding = encoding == files::Encoding::Utf8Bom ? files::Encoding::Utf8
+                                 : encoding == files::Encoding::Utf16LE ? files::Encoding::Utf16LEPlain
+                                 : encoding == files::Encoding::Utf16BE ? files::Encoding::Utf16BEPlain
+                                                                        : encoding;
+            Require(files::EncodedByteLength(input.utf8, encoding, false) == files::Encode({input.utf8, noBomEncoding}).size(),
+                    "EncodedByteLength without BOM differed from Encode");
+            Require(files::EncodedByteLength("", encoding, true) == files::Encode({"", encoding}).size(),
+                    "EncodedByteLength empty with BOM differed");
+            Require(files::EncodedByteLength("", encoding, false) == files::Encode({"", noBomEncoding}).size(),
+                    "EncodedByteLength empty without BOM differed");
+        }
+        {
+            const std::string surrogateWide = std::string(2047, 'a') + "😀𠮷café";
+            for (auto encoding : {files::Encoding::Utf8, files::Encoding::Utf8Bom, files::Encoding::Utf16LE,
+                                  files::Encoding::Utf16BE, files::Encoding::Utf16LEPlain, files::Encoding::Utf16BEPlain}) {
+                Require(files::EncodedByteLength(surrogateWide, encoding, true) == files::Encode({surrogateWide, encoding}).size(),
+                        "EncodedByteLength UTF-16/UTF-8 surrogate boundary differed");
+            }
+            const auto cp1252 = files::FromCodePage(1252);
+            const std::string long1252 = std::string(2047, 'x') + "é" + std::string(2048, 'y') + "€";
+            Require(files::EncodedByteLength(long1252, cp1252) == files::Encode({long1252, cp1252}).size(),
+                    "EncodedByteLength SBCS chunk boundary differed");
+            for (const std::string_view invalid : {std::string_view("\xFF"), std::string_view("\xF0\x9F"), std::string_view("\xED\xA0\x80")}) {
+                for (auto encoding : {files::Encoding::Utf8, files::Encoding::Utf8Bom, files::Encoding::Utf16LE,
+                                      files::Encoding::Utf16BE, cp1252, files::Latin1}) {
+                    bool threw = false;
+                    try { (void)files::EncodedByteLength(invalid, encoding); } catch (const files::InvalidByteSequence&) { threw = true; }
+                    Require(threw, "EncodedByteLength accepted invalid UTF-8");
+                }
+            }
+            for (const auto& pair : std::vector<std::pair<std::string, files::Encoding>>{
+                     {"€", files::Latin1}, {"∞", cp1252}, {"中", cp1252}, {std::string(2050, 'a') + "😀", cp1252}}) {
+                bool threw = false;
+                try { (void)files::EncodedByteLength(pair.first, pair.second); } catch (const std::runtime_error&) { threw = true; }
+                Require(threw, "EncodedByteLength accepted unrepresentable/best-fit SBCS character");
+            }
+            if (IsValidCodePage(CP_UTF7)) {
+                const auto utf7 = files::FromCodePage(CP_UTF7);
+                const std::string greek = "αβγ";
+                const size_t whole = files::EncodedByteLength(greek, utf7);
+                Require(whole == files::Encode({greek, utf7}).size(), "EncodedByteLength UTF-7 differed from Encode");
+                const size_t parts = files::EncodedByteLength("α", utf7) + files::EncodedByteLength("β", utf7) +
+                                     files::EncodedByteLength("γ", utf7);
+                Require(whole != parts, "UTF-7 shift state test did not exercise non-additivity");
+                Require(files::EncodedByteLength("a+b", utf7) == 4, "UTF-7 plus sign length differed");
+            }
+            if (IsValidCodePage(54936)) {
+                const auto gb18030 = files::FromCodePage(54936);
+                const std::string sampleGb = std::string(2047, 'a') + "中文😀";
+                Require(files::EncodedByteLength(sampleGb, gb18030) == files::Encode({sampleGb, gb18030}).size(),
+                        "EncodedByteLength GB18030 differed");
+            }
         }
         {
             files::Text input{"borrowed UTF-8", files::Encoding::Utf8};

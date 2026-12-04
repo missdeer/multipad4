@@ -119,7 +119,7 @@ size_t FastFileView::NativePosition(size_t utf8) const {
     utf8 = (std::min)(utf8, viewText.size());
     if (directPositions) return utf8;
     // shortcut: unusual multibyte code pages retain prefix conversion until their boundary rules are indexed.
-    if (!indexedPositions) return Encode(std::string_view(viewText).substr(0, utf8)).size();
+    if (!indexedPositions) return files::EncodedByteLength(std::string_view(viewText).substr(0, utf8), encoding, false);
     auto found = std::lower_bound(positions.begin(), positions.end(), utf8,
                                   [](const auto& p, size_t value) { return p.utf8 < value; });
     if (found == positions.end() || found->utf8 != utf8)
@@ -453,7 +453,8 @@ void FastFileView::Seek(unsigned long long offset, bool bottom) {
         document.Send(SCI_SETDOCPOINTER, 0, candidateDocument);
         try {
             if (document.Send(SCI_GETLENGTH) != static_cast<LRESULT>(decoded.size()))
-                throw std::runtime_error("The complete document could not be loaded; the current document was retained.");
+                throw std::runtime_error(
+                    "The complete document could not be loaded; the current document was retained.");
             configureOnce();
         } catch (...) {
             rollbackMounted();
@@ -489,22 +490,22 @@ void FastFileView::Seek(unsigned long long offset, bool bottom) {
                 throw std::runtime_error("Injected FastFileView load failure.");
 #endif
             if (!large::ResetHeadlessDocument(docBuffers[nextIndex], decoded, readOnly))
-                throw std::runtime_error("The complete document could not be loaded; the current document was retained.");
+                throw std::runtime_error(
+                    "The complete document could not be loaded; the current document was retained.");
         } catch (...) {
-            if (auto* stale = std::exchange(docBuffers[nextIndex], nullptr))
-                stale->Release();
+            if (auto* stale = std::exchange(docBuffers[nextIndex], nullptr)) stale->Release();
             restoreState();
             throw;
         }
         document.Send(SCI_SETDOCPOINTER, 0, reinterpret_cast<LPARAM>(docBuffers[nextIndex]));
         try {
             if (document.Send(SCI_GETLENGTH) != static_cast<LRESULT>(decoded.size()))
-                throw std::runtime_error("The complete document could not be loaded; the current document was retained.");
+                throw std::runtime_error(
+                    "The complete document could not be loaded; the current document was retained.");
             configureOnce();
         } catch (...) {
             rollbackMounted();
-            if (auto* stale = std::exchange(docBuffers[nextIndex], nullptr))
-                stale->Release();
+            if (auto* stale = std::exchange(docBuffers[nextIndex], nullptr)) stale->Release();
             throw;
         }
         document.Send(SCI_SETTABWIDTH, tabWidth);
@@ -670,9 +671,10 @@ void FastFileView::OnModified(const SCNotification& n) {
                 return;
             }
             if (length > viewText.size() - position) throw std::runtime_error("Invalid viewport deletion.");
-            const auto removed = !directPositions && !indexedPositions
-                                     ? Encode(std::string_view(viewText).substr(position, length)).size()
-                                     : NativePosition(position + length) - NativePosition(position);
+            const auto removed =
+                !directPositions && !indexedPositions
+                    ? files::EncodedByteLength(std::string_view(viewText).substr(position, length), encoding, false)
+                    : NativePosition(position + length) - NativePosition(position);
             model->Replace(offset, removed, {});
             UpdatePositions(position, position + length, {}, {});
             viewText.erase(position, length);
@@ -789,10 +791,7 @@ void FastFileView::StartGoToLine(large::Position line) {
 }
 void FastFileView::StartExternalMatch(large::Document::Snapshot utf8, large::Position line, large::Position lineStart,
                                       large::Position start, large::Position end) {
-    const auto codec = encoding == files::Encoding::Utf8Bom   ? files::Encoding::Utf8
-                       : encoding == files::Encoding::Utf16LE ? files::Encoding::Utf16LEPlain
-                       : encoding == files::Encoding::Utf16BE ? files::Encoding::Utf16BEPlain
-                                                              : encoding;
+    const auto codec = encoding;
     Launch([codec, utf8, line, lineStart, start, end](const auto& snapshot, const auto& stop) -> TaskResult {
         auto encodedSize = [&](large::Position first, large::Position last) {
             large::Position length = 0;
@@ -805,9 +804,8 @@ void FastFileView::StartExternalMatch(large::Document::Snapshot utf8, large::Pos
                     count -= 4;
                     while (count && (static_cast<unsigned char>(bytes[count]) & 0xC0) == 0x80)
                         --count;
-                    bytes.resize(count);
                 }
-                length += files::Encode({bytes, codec}).size();
+                length += files::EncodedByteLength(std::string_view(bytes).substr(0, count), codec, false);
                 first += count;
             }
             return length;

@@ -4,6 +4,8 @@
 #include <windows.h>
 #include <psapi.h>
 #include <atomic>
+#include <bit>
+#include <emmintrin.h>
 #include "ThreadPool.h"
 #include <fstream>
 #include <limits>
@@ -482,8 +484,8 @@ Encoding DetectEncoding(std::string_view bytes, const ReadOptions& options) {
 }
 Text DecodeMapped(std::string_view bytes, const ReadOptions& options) {
     try {
-        auto result = DetectUsing(
-            bytes, options, [&](Encoding encoding) { return ValidateOrDecode(bytes, encoding, options, true); });
+        auto result = DetectUsing(bytes, options,
+                                  [&](Encoding encoding) { return ValidateOrDecode(bytes, encoding, options, true); });
         if (result.encoding == Encoding::Utf8 || result.encoding == Encoding::Utf8Bom) {
             auto text = bytes;
             if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
@@ -847,6 +849,35 @@ Text ReadForReload(const std::filesystem::path& path, Encoding current, const Re
     return detected;
 }
 namespace {
+bool IsStatefulCodePage(unsigned page) noexcept {
+    return page == CP_UTF7 || page == 50220 || page == 50221 || page == 50222 || page == 50225 || page == 50227 ||
+           page == 50229 || page == 52936;
+}
+size_t CountUtf16CodeUnits(std::string_view utf8) noexcept {
+    size_t units = 0;
+    const auto* ptr = reinterpret_cast<const unsigned char*>(utf8.data());
+    size_t remaining = utf8.size();
+    const __m128i contMask = _mm_set1_epi8(static_cast<char>(0xC0));
+    const __m128i contValue = _mm_set1_epi8(static_cast<char>(0x80));
+    const __m128i fourByteMin = _mm_set1_epi8(static_cast<char>(0xF0));
+    while (remaining >= 16) {
+        const __m128i chunk = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr));
+        const unsigned cont =
+            static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(chunk, contMask), contValue)));
+        const unsigned nonCont = cont ^ 0xFFFFu;
+        const unsigned fourByte =
+            static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_max_epu8(chunk, fourByteMin), chunk)));
+        units += static_cast<size_t>(std::popcount(nonCont)) + static_cast<size_t>(std::popcount(fourByte));
+        ptr += 16;
+        remaining -= 16;
+    }
+    for (size_t i = 0; i < remaining; ++i) {
+        const unsigned char b = ptr[i];
+        if ((b & 0xC0) != 0x80) ++units;
+        if (b >= 0xF0) ++units;
+    }
+    return units;
+}
 std::string EncodeImpl(const Text& text, bool allowLoss) {
     Validate(text.utf8);
     std::string bytes;
@@ -902,6 +933,91 @@ std::string EncodeImpl(const Text& text, bool allowLoss) {
 } // namespace
 std::string Encode(const Text& text) {
     return EncodeImpl(text, false);
+}
+size_t EncodedByteLength(std::string_view utf8, Encoding encoding, bool includeBom) {
+    Validate(utf8);
+    if (encoding == Encoding::Utf8 || encoding == Encoding::Utf8Bom) {
+        const size_t bom = (includeBom && encoding == Encoding::Utf8Bom) ? 3 : 0;
+        if (utf8.size() > (std::numeric_limits<size_t>::max)() - bom) Fail("Encoded length exceeds address space.");
+        return bom + utf8.size();
+    }
+    const bool utf16 = encoding == Encoding::Utf16LE || encoding == Encoding::Utf16BE ||
+                       encoding == Encoding::Utf16LEPlain || encoding == Encoding::Utf16BEPlain;
+    if (utf16) {
+        const size_t bom = (includeBom && (encoding == Encoding::Utf16LE || encoding == Encoding::Utf16BE)) ? 2 : 0;
+        const size_t units = CountUtf16CodeUnits(utf8);
+        if (units > ((std::numeric_limits<size_t>::max)() - bom) / 2) Fail("Encoded length exceeds address space.");
+        return bom + units * 2;
+    }
+    if (utf8.empty()) return 0;
+    const unsigned page = CodePage(encoding);
+    if (page == CP_UTF8) return utf8.size();
+    // Stateful encodings cannot be summed independently across arbitrary substrings.
+    if (IsStatefulCodePage(page)) return EncodeImpl({std::string(utf8), encoding}, false).size();
+
+    constexpr size_t StackChunk = 2048;
+    wchar_t wideBuf[StackChunk];
+    char encodedBuf[StackChunk * 4];
+    wchar_t roundTripBuf[StackChunk];
+    const bool unicodePage = page == CP_UTF8 || page == CP_UTF7 || page == 54936;
+    const DWORD wideToMbFlags = page == CP_UTF8 ? WC_ERR_INVALID_CHARS : unicodePage ? 0 : WC_NO_BEST_FIT_CHARS;
+    const DWORD mbToWideFlags =
+        (page == CP_UTF7 || page == 42 || page == 50220 || page == 50221 || page == 50222) ? 0 : MB_ERR_INVALID_CHARS;
+    size_t totalBytes = 0;
+    for (size_t offset = 0; offset < utf8.size();) {
+        size_t end = (std::min)(utf8.size(), offset + StackChunk);
+        if (end < utf8.size()) {
+            while (end > offset && (static_cast<unsigned char>(utf8[end]) & 0xC0) == 0x80)
+                --end;
+        }
+        const int utf8Len = static_cast<int>(end - offset);
+        const int wideLen =
+            MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data() + offset, utf8Len, wideBuf, StackChunk);
+        if (!wideLen) Fail("Invalid UTF-8.");
+
+        BOOL usedDefault = FALSE;
+        auto* used = unicodePage ? nullptr : &usedDefault;
+        DWORD flags = wideToMbFlags;
+        int encodedLen =
+            WideCharToMultiByte(page, flags, wideBuf, wideLen, encodedBuf, sizeof(encodedBuf), nullptr, used);
+        if (!encodedLen && GetLastError() == ERROR_INVALID_FLAGS) {
+            flags = 0;
+            usedDefault = FALSE;
+            encodedLen =
+                WideCharToMultiByte(page, flags, wideBuf, wideLen, encodedBuf, sizeof(encodedBuf), nullptr, used);
+        }
+        if (!encodedLen) {
+            if (GetLastError() == ERROR_INSUFFICIENT_BUFFER) {
+                const size_t tailBytes = EncodeImpl({std::string(utf8.substr(offset)), encoding}, false).size();
+                if (tailBytes > (std::numeric_limits<size_t>::max)() - totalBytes)
+                    Fail("Encoded length exceeds address space.");
+                return totalBytes + tailBytes;
+            }
+            Fail("Selected encoding cannot represent every character; original retained.");
+        }
+        if (usedDefault) Fail("Selected encoding cannot represent every character; original retained.");
+
+        DWORD rtFlags = mbToWideFlags;
+        int rtWideLen = MultiByteToWideChar(page, rtFlags, encodedBuf, encodedLen, roundTripBuf, StackChunk);
+        if (!rtWideLen && GetLastError() == ERROR_INVALID_FLAGS) {
+            rtFlags = 0;
+            rtWideLen = MultiByteToWideChar(page, rtFlags, encodedBuf, encodedLen, roundTripBuf, StackChunk);
+        }
+        if (!rtWideLen && GetLastError() == ERROR_NO_UNICODE_TRANSLATION)
+            throw InvalidByteSequence("Invalid byte sequence for selected encoding.");
+        if (!rtWideLen && GetLastError() == ERROR_INSUFFICIENT_BUFFER)
+            Fail("Encoding conversion would lose information; original retained.");
+        if (!rtWideLen) Fail("Cannot decode file.");
+        if (rtWideLen != wideLen ||
+            std::memcmp(roundTripBuf, wideBuf, static_cast<size_t>(wideLen) * sizeof(wchar_t)) != 0)
+            Fail("Encoding conversion would lose information; original retained.");
+
+        if (static_cast<size_t>(encodedLen) > (std::numeric_limits<size_t>::max)() - totalBytes)
+            Fail("Encoded length exceeds address space.");
+        totalBytes += static_cast<size_t>(encodedLen);
+        offset = end;
+    }
+    return totalBytes;
 }
 std::string EncodeLossy(const Text& text) {
     return EncodeImpl(text, true);
