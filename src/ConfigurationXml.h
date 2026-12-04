@@ -51,7 +51,10 @@ struct ParsedStyle {
             sizeRelative = overlay.sizeRelative;
             sizeZero = overlay.sizeZero;
         }
-        if (overlay.bold) bold = *overlay.bold;
+        if (overlay.bold) {
+            bold = *overlay.bold;
+            weight.reset();
+        }
         if (overlay.italic) italic = *overlay.italic;
         if (overlay.underline) underline = *overlay.underline;
         if (overlay.strikeout) strikeout = true;
@@ -59,7 +62,10 @@ struct ParsedStyle {
         if (overlay.eolfilled) eolfilled = true;
         if (overlay.charset) charset = *overlay.charset;
         if (overlay.textCase) textCase = *overlay.textCase;
-        if (overlay.weight) weight = *overlay.weight;
+        if (overlay.weight) {
+            weight = *overlay.weight;
+            bold.reset();
+        }
         if (overlay.alpha) alpha = *overlay.alpha;
         if (overlay.outline) outline = *overlay.outline;
     }

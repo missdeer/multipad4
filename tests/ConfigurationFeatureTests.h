@@ -349,6 +349,68 @@ inline void RunConfigurationFeatureTests(MainFrame& frame,const std::filesystem:
             },
             IDCANCEL);
         require(first->style.theme == legacyTheme);
+
+        // Bold and numeric weight preserve declaration and layer precedence across legacy, decorations, overrides, and ThemeDialog.
+        auto weightDecoTheme = LoadTheme(
+            write(L"legacy-weight-deco.xml", "<theme version='1' name='Weight Precedence'><style id='editor.default' "
+                                             "fg='101010' bg='FFFFFF'/><style id='cpp.number' legacy='weight:400' "
+                                             "decorations='1'/><style id='cpp.keyword' legacy='weight:600'/></theme>"));
+        first->style.theme = weightDecoTheme;
+        ConfigureDocumentStyle(*first);
+        require(first->Send(SCI_STYLEGETBOLD, SCE_C_NUMBER) &&
+                first->Send(SCI_STYLEGETWEIGHT, SCE_C_NUMBER) == FW_BOLD);
+        require(first->Send(SCI_STYLEGETBOLD, SCE_C_WORD) && first->Send(SCI_STYLEGETWEIGHT, SCE_C_WORD) == 600);
+
+        first->style.semanticOverrides["cpp.number"] = L"bold; weight:400";
+        ConfigureDocumentStyle(*first);
+        require(!first->Send(SCI_STYLEGETBOLD, SCE_C_NUMBER) && first->Send(SCI_STYLEGETWEIGHT, SCE_C_NUMBER) == 400);
+
+        first->style.semanticOverrides["cpp.number"] = L"weight:400; bold";
+        ConfigureDocumentStyle(*first);
+        require(first->Send(SCI_STYLEGETBOLD, SCE_C_NUMBER) &&
+                first->Send(SCI_STYLEGETWEIGHT, SCE_C_NUMBER) == FW_BOLD);
+
+        first->style.semanticOverrides["cpp.keyword"] = L"bold:0";
+        ConfigureDocumentStyle(*first);
+        require(!first->Send(SCI_STYLEGETBOLD, SCE_C_WORD) && first->Send(SCI_STYLEGETWEIGHT, SCE_C_WORD) == FW_NORMAL);
+
+        first->style.semanticOverrides["cpp.number"] = L"weight:500";
+        ConfigureDocumentStyle(*first);
+        require(first->Send(SCI_STYLEGETBOLD, SCE_C_NUMBER) && first->Send(SCI_STYLEGETWEIGHT, SCE_C_NUMBER) == 500);
+        first->style.semanticOverrides.clear();
+
+        auto legacyWeightOnly = LoadTheme(
+            write(L"legacy-weight-only.xml",
+                  "<theme version='1' name='Legacy Weight'><style id='editor.default' fg='101010' bg='FFFFFF'/><style "
+                  "id='cpp.number' legacy='weight:400'/><style id='cpp.keyword' legacy='weight:600'/></theme>"));
+        first->style.theme = legacyWeightOnly;
+        ConfigureDocumentStyle(*first);
+        require(!first->Send(SCI_STYLEGETBOLD, SCE_C_NUMBER) && first->Send(SCI_STYLEGETWEIGHT, SCE_C_NUMBER) == 400);
+        require(first->Send(SCI_STYLEGETBOLD, SCE_C_WORD) && first->Send(SCI_STYLEGETWEIGHT, SCE_C_WORD) == 600);
+        RunCommand(
+            frame, IDM_VIEW_SCHEME_CONFIG,
+            [&](HWND dialog) {
+                select(dialog, IDC_THEME_LANGUAGE, LanguageIndex("cpp"), CBN_SELCHANGE);
+                auto numIdx = SendDlgItemMessageW(dialog, IDC_THEME_STYLES, LB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
+                                                  reinterpret_cast<LPARAM>(L"Number"));
+                require(numIdx >= 0);
+                select(dialog, IDC_THEME_STYLES, static_cast<int>(numIdx), LBN_SELCHANGE);
+                CheckDlgButton(dialog, IDC_THEME_BOLD, BST_CHECKED);
+                SendMessageW(dialog, WM_COMMAND, IDC_THEME_BOLD, 0);
+                require(first->Send(SCI_STYLEGETBOLD, SCE_C_NUMBER) &&
+                        first->Send(SCI_STYLEGETWEIGHT, SCE_C_NUMBER) == FW_BOLD);
+
+                auto kwIdx = SendDlgItemMessageW(dialog, IDC_THEME_STYLES, LB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
+                                                 reinterpret_cast<LPARAM>(L"Keyword"));
+                require(kwIdx >= 0);
+                select(dialog, IDC_THEME_STYLES, static_cast<int>(kwIdx), LBN_SELCHANGE);
+                CheckDlgButton(dialog, IDC_THEME_BOLD, BST_UNCHECKED);
+                SendMessageW(dialog, WM_COMMAND, IDC_THEME_BOLD, 0);
+                require(!first->Send(SCI_STYLEGETBOLD, SCE_C_WORD) &&
+                        first->Send(SCI_STYLEGETWEIGHT, SCE_C_WORD) == FW_NORMAL);
+            },
+            IDCANCEL);
+
         first->style.theme = editedTheme;
         ConfigureDocumentStyle(*first);
     }

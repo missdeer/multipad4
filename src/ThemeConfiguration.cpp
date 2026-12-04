@@ -535,6 +535,7 @@ void MergeStylePatch(ParsedStyle& out, const StylePatch& patch) {
     if (patch.decorations) {
         const unsigned flags = *patch.decorations;
         out.bold = (flags & 1u) != 0;
+        out.weight.reset();
         out.italic = (flags & 2u) != 0;
         out.underline = (flags & 4u) != 0;
         out.empty = false;

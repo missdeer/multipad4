@@ -100,9 +100,10 @@ void ParseLegacyStyleImpl(std::wstring_view value, ParsedStyle* out) {
                     out->alpha = static_cast<unsigned>(wcstoul(numericText, nullptr, 10));
                 else if (key == L"outline")
                     out->outline = static_cast<unsigned>(wcstoul(numericText, nullptr, 10));
-                else if (key == L"weight")
+                else if (key == L"weight") {
                     out->weight = static_cast<int>(wcstol(numericText, nullptr, 10));
-                else
+                    out->bold.reset();
+                } else
                     out->charset = static_cast<int>(wcstol(numericText, nullptr, 10));
             }
         } else if (key == L"font") {
@@ -135,6 +136,7 @@ void ParseLegacyStyleImpl(std::wstring_view value, ParsedStyle* out) {
             if (out) {
                 if (key == L"bold") {
                     out->bold = (text != L"0");
+                    out->weight.reset();
                     out->empty = false;
                 } else if (key == L"italic") {
                     out->italic = (text != L"0");
