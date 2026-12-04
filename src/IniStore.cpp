@@ -144,21 +144,27 @@ bool WriteAllBytes(HANDLE file, std::string_view bytes) {
     return true;
 }
 
-bool WriteLinkedIniFile(const std::filesystem::path& absolute, std::string_view bytes) {
+enum class LinkedWriteResult { NotLinked, Succeeded, Failed };
+
+LinkedWriteResult WriteLinkedIniFile(const std::filesystem::path& absolute, std::string_view bytes) {
     const auto stream = absolute.native().find(L':', absolute.root_path().native().size());
     HANDLE probe =
         CreateFileW(absolute.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                     nullptr, OPEN_EXISTING, 0, nullptr);
-    if (probe == INVALID_HANDLE_VALUE) return false;
+    if (probe == INVALID_HANDLE_VALUE) {
+        const DWORD err = GetLastError();
+        return (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) ? LinkedWriteResult::NotLinked
+                                                                            : LinkedWriteResult::Failed;
+    }
     BY_HANDLE_FILE_INFORMATION info{};
     const bool inspected = GetFileInformationByHandle(probe, &info) != FALSE;
     CloseHandle(probe);
-    if (!inspected) return false;
-    if (info.nNumberOfLinks <= 1 && stream == std::wstring::npos) return false;
+    if (!inspected) return LinkedWriteResult::Failed;
+    if (info.nNumberOfLinks <= 1 && stream == std::wstring::npos) return LinkedWriteResult::NotLinked;
 
     HANDLE original = CreateFileW(absolute.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr,
                                   OPEN_EXISTING, 0, nullptr);
-    if (original == INVALID_HANDLE_VALUE) return false;
+    if (original == INVALID_HANDLE_VALUE) return LinkedWriteResult::Failed;
     GetFileInformationByHandle(original, &info);
 
     HANDLE rollback = INVALID_HANDLE_VALUE;
@@ -173,7 +179,7 @@ bool WriteLinkedIniFile(const std::filesystem::path& absolute, std::string_view 
     }
     if (rollback == INVALID_HANDLE_VALUE) {
         CloseHandle(original);
-        return false;
+        return LinkedWriteResult::Failed;
     }
 
     auto copyFile = [](HANDLE src, HANDLE dst) -> bool {
@@ -194,7 +200,7 @@ bool WriteLinkedIniFile(const std::filesystem::path& absolute, std::string_view 
         CloseHandle(rollback);
         CloseHandle(original);
         DeleteFileW(backup.c_str());
-        return false;
+        return LinkedWriteResult::Failed;
     }
 
     LARGE_INTEGER zero{};
@@ -207,7 +213,7 @@ bool WriteLinkedIniFile(const std::filesystem::path& absolute, std::string_view 
     CloseHandle(original);
     CloseHandle(rollback);
     DeleteFileW(backup.c_str());
-    return ok;
+    return ok ? LinkedWriteResult::Succeeded : LinkedWriteResult::Failed;
 }
 
 std::atomic<unsigned long long> tempSequence{0};
@@ -618,8 +624,11 @@ void IniDocument::DeleteKey(std::wstring_view section, std::wstring_view key) {
         if (!sec.deleted) {
             auto kit = sec.keyIndex.find(key);
             if (kit != sec.keyIndex.end()) {
-                sec.lines[kit->second].kind = Line::Kind::Deleted;
                 sec.keyIndex.erase(kit);
+                for (auto& line : sec.lines) {
+                    if (line.kind == Line::Kind::KeyValue && EqualsIgnoreCase(line.key, key))
+                        line.kind = Line::Kind::Deleted;
+                }
             }
         }
         idx = sec.nextSameSection;
@@ -727,6 +736,14 @@ void PendingChanges::DeleteSection(std::wstring_view section) {
     sec.keys.clear();
 }
 
+void PendingChanges::ClearKey(std::wstring_view section, std::wstring_view key) {
+    if (section.empty() || key.empty()) return;
+    auto secIt = sections.find(section);
+    if (secIt == sections.end()) return;
+    if (auto keyIt = secIt->second.keys.find(key); keyIt != secIt->second.keys.end()) secIt->second.keys.erase(keyIt);
+    if (!secIt->second.deleteSectionFirst && secIt->second.keys.empty()) sections.erase(secIt);
+}
+
 void PendingChanges::ApplyTo(IniDocument& doc) const {
     for (const auto& [sectionKey, mutations] : sections) {
         const auto& sectionName = mutations.sectionName.empty() ? sectionKey : mutations.sectionName;
@@ -751,8 +768,15 @@ bool WriteIniFileAtomic(const std::filesystem::path& path, std::string_view byte
         (originalAttributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY))) {
         return false;
     }
-    if (originalAttributes != INVALID_FILE_ATTRIBUTES && WriteLinkedIniFile(absolute, bytes)) {
-        return true;
+    if (originalAttributes != INVALID_FILE_ATTRIBUTES) {
+        switch (WriteLinkedIniFile(absolute, bytes)) {
+        case LinkedWriteResult::Succeeded:
+            return true;
+        case LinkedWriteResult::Failed:
+            return false;
+        case LinkedWriteResult::NotLinked:
+            break;
+        }
     }
 
     const DWORD pid = GetCurrentProcessId();
@@ -808,7 +832,9 @@ void IniStore::InvalidateCache() noexcept {
     loaded = false;
 }
 
-void IniStore::RefreshDocumentPreservingPending(IniDocument merged) {
+void IniStore::RefreshDocumentPreservingPending(IniDocument merged, std::wstring_view committedSection,
+                                                std::wstring_view committedKey) {
+    if (!committedSection.empty() && !committedKey.empty()) pending.ClearKey(committedSection, committedKey);
     document = std::move(merged);
     pending.ApplyTo(document);
     loaded = true;

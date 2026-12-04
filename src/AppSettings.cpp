@@ -218,7 +218,10 @@ bool AppSettings::SaveOption(UINT command) const {
     if (!ini::IniStore::CommitMutations(path, single, &merged)) return false;
     dirtyOptions.erase(command);
     defaultOptions.erase(command);
-    store.RefreshDocumentPreservingPending(std::move(merged));
+    auto optName = std::make_pair(std::wstring(L"Options"), key);
+    strings.erase(optName);
+    missingStrings.erase(optName);
+    store.RefreshDocumentPreservingPending(std::move(merged), L"Options", key);
     return true;
 }
 

@@ -105,6 +105,7 @@ struct PendingChanges {
     void SetRawIfMissing(std::wstring_view section, std::wstring_view key, std::wstring_view rawValue);
     void DeleteKey(std::wstring_view section, std::wstring_view key);
     void DeleteSection(std::wstring_view section);
+    void ClearKey(std::wstring_view section, std::wstring_view key);
     void ApplyTo(IniDocument& doc) const;
 };
 
@@ -114,7 +115,8 @@ class IniStore {
     const std::filesystem::path& Path() const noexcept { return filePath; }
 
     void InvalidateCache() noexcept;
-    void RefreshDocumentPreservingPending(IniDocument merged);
+    void RefreshDocumentPreservingPending(IniDocument merged, std::wstring_view committedSection = {},
+                                          std::wstring_view committedKey = {});
     bool EnsureLoaded() const;
     bool IsLoaded() const noexcept { return loaded; }
 
