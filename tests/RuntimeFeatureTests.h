@@ -390,6 +390,51 @@ inline void RunSettingsProfileTests(const std::filesystem::path& root) {
                 checkB.path = linkB;
                 checkB.persistent = true;
                 require(checkA.Get(77010, -1) == 2 && checkB.Get(77010, -1) == 2);
+
+                // Concurrent multi-process mutations targeting both hard-linked aliases must serialize cleanly.
+                wchar_t selfExe[32768]{};
+                const DWORD exeLen = GetModuleFileNameW(nullptr, selfExe, _countof(selfExe));
+                require(exeLen > 0 && exeLen < _countof(selfExe));
+                std::vector<HANDLE> linkWorkers;
+                for (int w = 0; w < 4; ++w) {
+                    const auto& targetLink = (w % 2 == 0) ? linkA : linkB;
+                    std::wstring cmd = L"\"" + std::wstring(selfExe) + L"\" --ini-merge-worker \"" +
+                                       targetLink.wstring() + L"\" " + std::to_wstring(w) + L" 15";
+                    STARTUPINFOW si{sizeof(si)};
+                    PROCESS_INFORMATION pi{};
+                    require(CreateProcessW(selfExe, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                                           nullptr, &si, &pi) != FALSE);
+                    CloseHandle(pi.hThread);
+                    linkWorkers.push_back(pi.hProcess);
+                }
+                for (HANDLE proc : linkWorkers) {
+                    require(WaitForSingleObject(proc, 30000) == WAIT_OBJECT_0);
+                    DWORD code = 1;
+                    require(GetExitCodeProcess(proc, &code) && code == 0);
+                    CloseHandle(proc);
+                }
+                const auto afterConcurrentA = fileId(linkA);
+                const auto afterConcurrentB = fileId(linkB);
+                require(afterConcurrentA.nNumberOfLinks == 2 &&
+                        afterConcurrentA.nFileIndexHigh == afterConcurrentB.nFileIndexHigh &&
+                        afterConcurrentA.nFileIndexLow == afterConcurrentB.nFileIndexLow);
+                AppSettings verifyLinkA, verifyLinkB;
+                verifyLinkA.Initialize(true);
+                verifyLinkA.path = linkA;
+                verifyLinkA.persistent = true;
+                verifyLinkB.Initialize(true);
+                verifyLinkB.path = linkB;
+                verifyLinkB.persistent = true;
+                for (int w = 0; w < 4; ++w) {
+                    const auto key = L"W" + std::to_wstring(w) + L".Key";
+                    const auto tempKey = L"W" + std::to_wstring(w) + L".Temp";
+                    require(verifyLinkA.ReadString(L"Workers", key.c_str()) == L"val-14");
+                    require(verifyLinkB.ReadString(L"Workers", key.c_str()) == L"val-14");
+                    require(!verifyLinkA.HasKey(L"Workers", tempKey.c_str()));
+                    require(!verifyLinkB.HasKey(L"Workers", tempKey.c_str()));
+                    require(verifyLinkA.Get(61000u + static_cast<UINT>(w), -1) == 14);
+                    require(verifyLinkB.Get(61000u + static_cast<UINT>(w), -1) == 14);
+                }
             }
         }
         // DeleteKey deletes every case-insensitive occurrence of a duplicate key within and across sections.

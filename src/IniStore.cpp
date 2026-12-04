@@ -89,8 +89,19 @@ std::wstring ToInvariantUpper(std::wstring_view text) {
     return result;
 }
 
-std::wstring MutexNameForPath(const std::filesystem::path& path) {
-    const auto normalized = ToInvariantUpper(AbsoluteNormalized(path).native());
+void MixBytes128(const void* data, size_t size, uint64_t& h1, uint64_t& h2) noexcept {
+    const auto* ptr = static_cast<const uint8_t*>(data);
+    for (size_t i = 0; i < size; ++i) {
+        const uint8_t b = ptr[i];
+        h1 ^= b;
+        h1 *= 1099511628211ULL;
+        h2 ^= static_cast<uint8_t>(b ^ 0xA5U);
+        h2 *= 1099511628211ULL;
+    }
+}
+
+std::wstring MutexNameForNormalizedPath(const std::filesystem::path& absolute) {
+    const auto normalized = ToInvariantUpper(absolute.native());
     uint64_t h1 = 14695981039346656037ULL;
     uint64_t h2 = 1099511628211ULL ^ 0x9E3779B97F4A7C15ULL;
     for (wchar_t ch : normalized) {
@@ -106,19 +117,73 @@ std::wstring MutexNameForPath(const std::filesystem::path& path) {
         h2 *= 1099511628211ULL;
     }
     wchar_t name[80]{};
-    swprintf_s(name, L"Local\\MultiPad4.Ini.%016llX%016llX", static_cast<unsigned long long>(h1),
+    swprintf_s(name, L"Local\\MultiPad4.Ini.P.%016llX%016llX", static_cast<unsigned long long>(h1),
                static_cast<unsigned long long>(h2));
     return name;
 }
 
+std::wstring ResolveLockMutexName(const std::filesystem::path& absolute) {
+    const auto streamPos = absolute.native().find(L':', absolute.root_path().native().size());
+    const std::filesystem::path basePath =
+        streamPos == std::wstring::npos ? absolute : std::filesystem::path(absolute.native().substr(0, streamPos));
+    const std::wstring streamSuffix =
+        streamPos == std::wstring::npos ? std::wstring{} : ToInvariantUpper(absolute.native().substr(streamPos));
+
+    HANDLE probe =
+        CreateFileW(basePath.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    nullptr, OPEN_EXISTING, 0, nullptr);
+    if (probe != INVALID_HANDLE_VALUE) {
+        uint64_t h1 = 14695981039346656037ULL;
+        uint64_t h2 = 1099511628211ULL ^ 0x9E3779B97F4A7C15ULL;
+        FILE_ID_INFO idInfo{};
+        bool gotId = false;
+        if (GetFileInformationByHandleEx(probe, FileIdInfo, &idInfo, sizeof(idInfo)) != FALSE) {
+            MixBytes128(&idInfo.VolumeSerialNumber, sizeof(idInfo.VolumeSerialNumber), h1, h2);
+            MixBytes128(idInfo.FileId.Identifier, sizeof(idInfo.FileId.Identifier), h1, h2);
+            gotId = true;
+        } else {
+            BY_HANDLE_FILE_INFORMATION byHandle{};
+            if (GetFileInformationByHandle(probe, &byHandle) != FALSE &&
+                (byHandle.nFileIndexHigh != 0 || byHandle.nFileIndexLow != 0)) {
+                MixBytes128(&byHandle.dwVolumeSerialNumber, sizeof(byHandle.dwVolumeSerialNumber), h1, h2);
+                MixBytes128(&byHandle.nFileIndexHigh, sizeof(byHandle.nFileIndexHigh), h1, h2);
+                MixBytes128(&byHandle.nFileIndexLow, sizeof(byHandle.nFileIndexLow), h1, h2);
+                gotId = true;
+            }
+        }
+        CloseHandle(probe);
+        if (gotId) {
+            if (!streamSuffix.empty()) MixBytes128(streamSuffix.data(), streamSuffix.size() * sizeof(wchar_t), h1, h2);
+            wchar_t name[80]{};
+            swprintf_s(name, L"Local\\MultiPad4.Ini.F.%016llX%016llX", static_cast<unsigned long long>(h1),
+                       static_cast<unsigned long long>(h2));
+            return name;
+        }
+    }
+    return MutexNameForNormalizedPath(absolute);
+}
+
 class ScopedIniMutex {
   public:
-    explicit ScopedIniMutex(const std::filesystem::path& path) {
-        const auto name = MutexNameForPath(path);
-        handle = CreateMutexW(nullptr, FALSE, name.c_str());
-        if (!handle) return;
-        const DWORD wait = WaitForSingleObject(handle, 15000);
-        owned = wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED;
+    explicit ScopedIniMutex(const std::filesystem::path& absolute) {
+        for (int attempt = 0; attempt < 16; ++attempt) {
+            const std::wstring candidateName = ResolveLockMutexName(absolute);
+            HANDLE candidate = CreateMutexW(nullptr, FALSE, candidateName.c_str());
+            if (!candidate) return;
+            const DWORD wait = WaitForSingleObject(candidate, 15000);
+            if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED) {
+                CloseHandle(candidate);
+                return;
+            }
+            const std::wstring currentName = ResolveLockMutexName(absolute);
+            if (currentName == candidateName) {
+                handle = candidate;
+                owned = true;
+                return;
+            }
+            ReleaseMutex(candidate);
+            CloseHandle(candidate);
+        }
     }
     ~ScopedIniMutex() {
         if (owned) ReleaseMutex(handle);
