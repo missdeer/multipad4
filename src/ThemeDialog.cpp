@@ -781,6 +781,7 @@ INT_PTR CALLBACK ThemeProcedure(HWND window, UINT message, WPARAM w, LPARAM l) {
                 auto key = context->styleIds.at(context->style);
                 theme->styles.erase(key);
                 theme->legacy.erase(key);
+                theme->parsedLegacy.erase(key);
                 theme->version = NextConfigurationVersion();
                 context->candidate = theme;
             }

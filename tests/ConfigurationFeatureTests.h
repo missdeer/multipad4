@@ -325,6 +325,33 @@ inline void RunConfigurationFeatureTests(MainFrame& frame,const std::filesystem:
         SendMessageW(dialog,WM_COMMAND,IDC_THEME_STYLE_RESET,0);require(!first->style.theme->styles.contains("cpp.number"));
     },IDCANCEL);
     require(first->style.theme==editedTheme);
+    {
+        auto legacyTheme = LoadTheme(
+            write(L"legacy-reset.xml", "<theme version='1' name='Legacy Reset'><style id='editor.default' fg='101010' "
+                                       "bg='FFFFFF'/><style id='cpp.number' legacy='fore:#12AB34'/></theme>"));
+        first->style.theme = legacyTheme;
+        ConfigureDocumentStyle(*first);
+        require(first->Send(SCI_STYLEGETFORE, SCE_C_NUMBER) == RGB(0x12, 0xAB, 0x34));
+        RunCommand(
+            frame, IDM_VIEW_SCHEME_CONFIG,
+            [&](HWND dialog) {
+                select(dialog, IDC_THEME_LANGUAGE, LanguageIndex("cpp"), CBN_SELCHANGE);
+                auto index = SendDlgItemMessageW(dialog, IDC_THEME_STYLES, LB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
+                                                 reinterpret_cast<LPARAM>(L"Number"));
+                require(index >= 0);
+                select(dialog, IDC_THEME_STYLES, static_cast<int>(index), LBN_SELCHANGE);
+                require(first->style.theme && first->style.theme->legacy.contains("cpp.number") &&
+                        first->style.theme->parsedLegacy.contains("cpp.number"));
+                SendMessageW(dialog, WM_COMMAND, IDC_THEME_STYLE_RESET, 0);
+                require(!first->style.theme->legacy.contains("cpp.number") &&
+                        !first->style.theme->parsedLegacy.contains("cpp.number"));
+                require(first->Send(SCI_STYLEGETFORE, SCE_C_NUMBER) != RGB(0x12, 0xAB, 0x34));
+            },
+            IDCANCEL);
+        require(first->style.theme == legacyTheme);
+        first->style.theme = editedTheme;
+        ConfigureDocumentStyle(*first);
+    }
     RunCommand(frame,IDM_VIEW_SCHEME_CONFIG,[&](HWND dialog){
         select(dialog,IDC_THEME_LANGUAGE,LanguageIndex("cpp"),CBN_SELCHANGE);
         select(dialog,IDC_THEME_KEYWORD_MODE,2,CBN_SELCHANGE);SetDlgItemTextW(dialog,IDC_THEME_KEYWORDS,L"only_keyword");
