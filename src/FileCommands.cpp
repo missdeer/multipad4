@@ -28,8 +28,9 @@ bool ReloadAs(MainFrame& frame, EditorDocument& document, files::Encoding encodi
                                variables))
         document.Load(autoDetect ? files::Read(document.path, {true, variables, encoding})
                                  : files::ReadWithEncoding(document.path, encoding));
-    RestoreFileVariables(document);
-    document.ConfigureLexer();
+    const bool hadFileVariables = document.fileVariables.active;
+    RestoreFileVariables(document, false);
+    if (hadFileVariables) document.ConfigureLexer();
     DetectDocumentIndentation(document);
     document.Send(SCI_SETSEL, (std::min)(anchor, document.Send(SCI_GETLENGTH)),
                   (std::min)(position, document.Send(SCI_GETLENGTH)));
@@ -266,6 +267,7 @@ bool ExecuteFileCommand(MainFrame& frame, UINT id) {
             break;
         }
         case IDM_FILE_PRINT:
+            EnsureDocumentStyleConfigured(*d, true);
             PrintDocument(frame.m_hWnd, *d, &frame.settings);
             break;
         case IDM_FILE_PAGESETUP:
@@ -306,7 +308,7 @@ bool ExecuteFileCommand(MainFrame& frame, UINT id) {
     }
     return true;
 }
-void RestoreFileVariables(EditorDocument& document) {
+void RestoreFileVariables(EditorDocument& document, bool configure) {
     auto& state = document.fileVariables;
     if (!state.active) return;
     state.active = false;
@@ -324,7 +326,7 @@ void RestoreFileVariables(EditorDocument& document) {
     if (wrap == state.appliedWrap) document.Send(SCI_SETWRAPMODE, state.baselineWrap);
     int edge = static_cast<int>(document.Send(SCI_GETEDGECOLUMN));
     if (edge == state.appliedEdge) document.Send(SCI_SETEDGECOLUMN, state.baselineEdge);
-    document.ConfigureLexer();
+    if (configure) document.ConfigureLexer();
     document.Send(SCI_SETTABWIDTH, document.style.tabWidth);
     document.Send(SCI_SETINDENT, document.style.indentWidth);
     document.Send(SCI_SETUSETABS, !document.style.tabsAsSpaces);
@@ -605,6 +607,7 @@ void InitializeFileDocument(MainFrame& frame, EditorDocument& document) {
 }
 
 std::filesystem::path SaveDocumentBackup(MainFrame& frame, EditorDocument& document) {
+    EnsureDocumentStyleConfigured(document);
     if (!document.Send(SCI_GETLENGTH)) return {};
     auto record = [&]() {
         document.runtime.lastRecoveryRevision = document.style.revision;

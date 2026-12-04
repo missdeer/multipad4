@@ -1,4 +1,5 @@
 #include "MainFrame.h"
+#include "StyleManager.h"
 #include "UiText.h"
 #include <algorithm>
 
@@ -37,6 +38,7 @@ struct FileWindows {
         rows.clear();
         for (int i = 0; i < frame.tabs.GetPageCount(); ++i) {
             auto& d = *static_cast<EditorDocument*>(frame.tabs.GetPageData(i));
+            EnsureDocumentStyleConfigured(d);
             FileWindowRow row{d.searchIdentity, {d.Title(), d.path.parent_path().wstring(), d.language}};
             row.size = d.FastView() ? d.fastView->Size() : d.Send(SCI_GETLENGTH);
             row.text[3] = std::to_wstring(row.size);

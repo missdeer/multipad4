@@ -6,11 +6,15 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
+#include "ConfigurationXml.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
 struct LanguageStyle {
     unsigned iStyle = 0, rid = 0, iNameLen = 0;
     std::wstring id, name, value;
+    std::string utf8Id;
+    ParsedStyle defaultParsed;
     const wchar_t* pszName = nullptr;
     const wchar_t* pszDefault = nullptr;
 };
@@ -83,9 +87,14 @@ struct ThemeDefinition {
     std::wstring name;
     std::map<std::string, StylePatch> styles;
     std::map<std::string, std::wstring> legacy;
+    std::map<std::string, ParsedStyle> parsedLegacy;
     std::map<std::pair<std::string, unsigned>, std::string> keywords;
     std::map<std::string, std::wstring> extensions;
     std::vector<ImportDiagnostic> diagnostics;
+};
+struct ConfigurationDialects {
+    std::map<int, std::array<std::optional<std::string>, 4>> words;
+    std::map<int, std::array<const char*, 4>> pointers;
 };
 struct ConfigurationSnapshot {
     uint64_t version = 1;
@@ -93,11 +102,9 @@ struct ConfigurationSnapshot {
     std::array<std::shared_ptr<const LanguageDefinition>, 90> languages;
     std::array<const LanguageDefinition*, 90> catalog{};
     std::shared_ptr<const ThemeDefinition> theme;
-    std::map<std::pair<std::string, unsigned>, std::wstring> styleValues, userStyleValues;
     std::map<std::string, std::wstring> semanticStyles;
-    std::map<int, int> commandLanguages;
-    std::map<int, std::array<std::optional<std::string>, 4>> dialectWords;
-    std::map<int, std::array<const char*, 4>> dialectPointers;
+    std::shared_ptr<const std::map<int, int>> commandLanguages;
+    std::shared_ptr<const ConfigurationDialects> dialects;
 };
 std::shared_ptr<const ConfigurationSnapshot> CurrentConfiguration();
 const std::array<const LanguageDefinition*, 90>& LanguageCatalog();
@@ -116,8 +123,13 @@ std::shared_ptr<const ThemeDefinition> DefaultTheme(bool dark);
 void SaveNativeTheme(const ThemeDefinition& theme, const std::filesystem::path& file);
 const char* const* ConfigurationDialectWords(int command);
 std::wstring ThemeStyleValue(const ThemeDefinition& theme, const std::string& id);
+void MergeStylePatch(ParsedStyle& out, const StylePatch& patch);
+void ResolveThemeStylePatch(const ThemeDefinition& theme, std::string_view id, ParsedStyle& out);
 std::shared_ptr<const ConfigurationSnapshot>
 ConfigurationWithTheme(const std::shared_ptr<const ConfigurationSnapshot>& base, const ThemeDefinition& theme);
+std::shared_ptr<const ConfigurationSnapshot>
+SharedThemedConfiguration(const std::shared_ptr<const ConfigurationSnapshot>& base,
+                          const std::shared_ptr<const ThemeDefinition>& theme);
 void InvalidateThemeKnownStyles();
 #ifdef MULTIPAD4_TESTING
 struct ThemeKnownStyleCacheState {
@@ -127,4 +139,6 @@ struct ThemeKnownStyleCacheState {
     bool valid = false;
 };
 ThemeKnownStyleCacheState CurrentThemeKnownStyleCacheState();
+std::shared_ptr<const ConfigurationSnapshot> DecodeEmbeddedLanguagesXmlForTest();
+std::shared_ptr<const ThemeDefinition> DecodeEmbeddedThemeXmlForTest(bool dark, const std::filesystem::path& source);
 #endif

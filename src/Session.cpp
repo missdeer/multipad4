@@ -357,7 +357,7 @@ void RestoreRelaunchSession(MainFrame& frame, const std::filesystem::path& path)
                 continue;
             d = frame.Active();
         } else {
-            d = frame.NewDocument();
+            d = frame.NewDocument(false);
             if (!d) continue;
             if (encoding >= 0) d->encoding = static_cast<files::Encoding>(encoding);
             d->untitled = profile.ReadString(section.c_str(), L"Untitled", d->untitled.c_str());
@@ -549,6 +549,8 @@ bool SaveExitSession(MainFrame& frame, ExitSessionContents contents) {
 
 void SaveSessionSnapshot(MainFrame& frame, const std::filesystem::path& path, ExitSessionContents contents) {
     const int count = frame.tabs.GetPageCount();
+    for (int i = 0; i < count; ++i)
+        EnsureDocumentStyleConfigured(*static_cast<EditorDocument*>(frame.tabs.GetPageData(i)));
     files::WriteAtomicChunks(path, [&](const files::ChunkConsumer& consume) {
         consume(ExitSessionVersion);
         WriteFields(consume, {uint64_t(count), uint64_t(frame.tabs.GetActivePage() + 1), frame.untitledCount});
@@ -653,8 +655,8 @@ void RestoreSessionSnapshot(MainFrame& frame, const std::filesystem::path& path)
         auto document = std::make_unique<EditorDocument>();
         document->path = entry.path;
         document->untitled = entry.title;
-        if (!document->Create(frame.tabs)) throw std::runtime_error("Cannot create a restored editor.");
-        ApplyDocumentPreferences(frame, *document);
+        if (!document->Create(frame.tabs, false)) throw std::runtime_error("Cannot create a restored editor.");
+        ApplyDocumentPreferences(frame, *document, false);
         if (entry.path.empty()) ApplyDefaultDocumentTheme(*document);
         auto body = [&](const files::ChunkConsumer& consume) {
             for (uint64_t offset = 0; offset < entry.size;) {
@@ -687,8 +689,10 @@ void RestoreSessionSnapshot(MainFrame& frame, const std::filesystem::path& path)
                 body(consume);
                 return entry.encoding.value();
             });
-        } else
+        } else if (i + 1 == active || active == 0)
             document->ConfigureLexer();
+        else
+            MarkDocumentStylePending(*document);
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access): entry encoding is validated before restoration.
         document->encoding = entry.encoding.value();
         document->encodingDirty = entry.kind != CleanTab;

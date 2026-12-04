@@ -150,10 +150,35 @@ if(NOT MSVC)
   target_link_options(multipad4 PRIVATE -municode)
 endif()
 target_link_libraries(multipad_app PUBLIC multipad_files multipad_plugin_maintenance notepad4_scintilla comctl32 comdlg32 shlwapi shell32 ole32 oleaut32 uuid xmllite psapi uxtheme imm32 crypt32 version)
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  set(MULTIPAD4_GENERATED_DEFAULT_CONFIG "${PROJECT_BINARY_DIR}/generated/GeneratedDefaultConfig.h")
+  add_custom_command(
+    OUTPUT "${MULTIPAD4_GENERATED_DEFAULT_CONFIG}"
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/generate_default_config.py"
+      --languages "${PROJECT_SOURCE_DIR}/config/languages/default.xml"
+      --light "${PROJECT_SOURCE_DIR}/config/themes/light.xml"
+      --dark "${PROJECT_SOURCE_DIR}/config/themes/dark.xml"
+      --output "${MULTIPAD4_GENERATED_DEFAULT_CONFIG}"
+    DEPENDS
+      "${PROJECT_SOURCE_DIR}/tools/generate_default_config.py"
+      "${PROJECT_SOURCE_DIR}/config/languages/default.xml"
+      "${PROJECT_SOURCE_DIR}/config/themes/light.xml"
+      "${PROJECT_SOURCE_DIR}/config/themes/dark.xml"
+    COMMENT "Generating default configuration tables from XML"
+  )
+  add_custom_target(multipad_generated_config DEPENDS "${MULTIPAD4_GENERATED_DEFAULT_CONFIG}")
+  add_dependencies(multipad_app multipad_generated_config)
+  target_include_directories(multipad_app PRIVATE "${PROJECT_BINARY_DIR}/generated")
+  target_compile_definitions(multipad_app PRIVATE MULTIPAD4_HAS_GENERATED_DEFAULT_CONFIG=1)
+endif()
 target_link_libraries(multipad4 PRIVATE multipad_app)
 set_target_properties(multipad4 PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 if(BUILD_TESTING)
   include(tests/TestTargets.cmake)
+  if(TARGET multipad_generated_config)
+    add_dependencies(multipad_app_tests multipad_generated_config)
+  endif()
   target_compile_definitions(multipad_app_tests PRIVATE MULTIPAD4_TRANSFORM_TEST MULTIPAD4_MODELINE_TEST)
   target_compile_definitions(multipad_app_tests PUBLIC MULTIPAD4_TAB_STRIP_TEST_HOOKS)
   target_compile_definitions(multipad_app_tests PRIVATE MULTIPAD4_RICH_TEXT_TEST)
@@ -246,7 +271,11 @@ if(BUILD_TESTING)
   target_compile_options(configuration_lookup_benchmark PRIVATE ${MULTIPAD4_WARNINGS})
   target_link_libraries(configuration_lookup_benchmark PRIVATE shlwapi xmllite ole32 psapi)
   add_dependencies(configuration_lookup_benchmark multipad_configuration)
-  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(TARGET multipad_generated_config)
+    add_dependencies(configuration_lookup_benchmark multipad_generated_config)
+    target_include_directories(configuration_lookup_benchmark PRIVATE "${PROJECT_BINARY_DIR}/generated")
+    target_compile_definitions(configuration_lookup_benchmark PRIVATE MULTIPAD4_HAS_GENERATED_DEFAULT_CONFIG=1)
+  endif()
   if(Python3_Interpreter_FOUND)
     add_test(NAME configuration_data_equivalence COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/ConfigurationDataTests.py")
     add_test(NAME lexer_inventory_coverage COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/inventory_lexer_baseline.py" --check)

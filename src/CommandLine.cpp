@@ -480,7 +480,10 @@ void ApplyCommandLine(MainFrame& frame, const ParsedCommandLine& options) {
             d->FindNext(options.matchBackwards);
         }
         if (options.readOnly) d->Send(SCI_SETREADONLY, TRUE);
-        if (options.print) PrintDocument(frame.m_hWnd, *d, &frame.settings, !options.printDialog);
+        if (options.print) {
+            EnsureDocumentStyleConfigured(*d, true);
+            PrintDocument(frame.m_hWnd, *d, &frame.settings, !options.printDialog);
+        }
     };
     for (const auto& input : options.files) {
         auto path = std::filesystem::weakly_canonical(std::filesystem::absolute(input));
@@ -490,7 +493,7 @@ void ApplyCommandLine(MainFrame& frame, const ParsedCommandLine& options) {
             if (!options.quietCreate && frame.MessageBox((L"Create new file?\n" + path.wstring()).c_str(), L"MultiPad4",
                                                          MB_YESNO | MB_ICONQUESTION) != IDYES)
                 continue;
-            auto* created = frame.NewDocument();
+            auto* created = frame.NewDocument(false);
             if (!created) throw std::runtime_error("Cannot create new document.");
             created->path = path;
             SnapshotDocument(*created);

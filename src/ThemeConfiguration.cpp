@@ -1,5 +1,8 @@
 #include "LanguageConfiguration.h"
 #include "ConfigurationXml.h"
+#ifdef MULTIPAD4_HAS_GENERATED_DEFAULT_CONFIG
+#include "GeneratedDefaultConfig.h"
+#endif
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -150,7 +153,7 @@ std::shared_ptr<const KnownStyleIndex> KnownStylesFor(const ConfigurationSnapsho
         built->ids.emplace_back(builtin);
     for (const auto* language : configuration.catalog) {
         for (const auto& style : language->Styles)
-            built->ids.push_back(ConfigurationUtf8(style.id));
+            built->ids.push_back(style.utf8Id);
         for (const auto& category : language->categories)
             built->ids.push_back(category.id);
     }
@@ -165,40 +168,44 @@ void Report(ThemeDefinition& theme, const std::filesystem::path& file, const Con
             const std::string& status, const std::wstring& message) {
     theme.diagnostics.push_back({file.wstring(), message, node.line, node.column, status});
 }
+std::map<std::string, StylePatch>::const_iterator FindThemeStylePatch(const ThemeDefinition& theme,
+                                                                      std::string_view id) {
+    std::string key(id);
+    auto found = theme.styles.find(key);
+    if (found != theme.styles.end()) return found;
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 11> kFallbacks = {{
+        {"escapesequence", "string"},
+        {"formatspecifier", "string"},
+        {"macro", "preprocessor"},
+        {"taskmarker", "comment"},
+        {"formattedstring", "string"},
+        {"triplequotedfstring", "triplequotedstring"},
+        {"rawstring", "string"},
+        {"bytes", "string"},
+        {"triplequotedbytes", "triplequotedstring"},
+        {"templateliteral", "string"},
+        {"functiondefinition", "function"},
+    }};
+    const auto dot = id.find('.');
+    if (dot != std::string_view::npos) {
+        const std::string_view suffix = id.substr(dot + 1);
+        for (const auto& [from, to] : kFallbacks) {
+            if (from == suffix) {
+                std::string fallbackId;
+                fallbackId.reserve(dot + 1 + to.size());
+                fallbackId.append(id.substr(0, dot + 1));
+                fallbackId.append(to);
+                return theme.styles.find(fallbackId);
+            }
+        }
+    }
+    return theme.styles.end();
+}
 void AppendThemeStyleValue(const ThemeDefinition& theme, const std::string& id, std::wstring& result) {
     result.clear();
     auto legacy = theme.legacy.find(id);
     if (legacy != theme.legacy.end()) result = legacy->second;
-    auto found = theme.styles.find(id);
-    if (found == theme.styles.end()) {
-        static constexpr std::array<std::pair<std::string_view, std::string_view>, 11> kFallbacks = {{
-            {"escapesequence", "string"},
-            {"formatspecifier", "string"},
-            {"macro", "preprocessor"},
-            {"taskmarker", "comment"},
-            {"formattedstring", "string"},
-            {"triplequotedfstring", "triplequotedstring"},
-            {"rawstring", "string"},
-            {"bytes", "string"},
-            {"triplequotedbytes", "triplequotedstring"},
-            {"templateliteral", "string"},
-            {"functiondefinition", "function"},
-        }};
-        auto dot = id.find('.');
-        if (dot != std::string::npos) {
-            const std::string_view suffix(id.data() + dot + 1, id.size() - dot - 1);
-            for (const auto& [from, to] : kFallbacks) {
-                if (from == suffix) {
-                    std::string fallbackId;
-                    fallbackId.reserve(dot + 1 + to.size());
-                    fallbackId.append(id, 0, dot + 1);
-                    fallbackId.append(to);
-                    found = theme.styles.find(fallbackId);
-                    break;
-                }
-            }
-        }
-    }
+    const auto found = FindThemeStylePatch(theme, id);
     if (found == theme.styles.end()) return;
     const auto& patch = found->second;
     if (patch.foreground) {
@@ -229,11 +236,15 @@ void AppendThemeStyleValue(const ThemeDefinition& theme, const std::string& id, 
         result += (flags & 4) ? L"1" : L"0";
     }
 }
-void HashBytes(uint64_t& hash, std::string_view bytes) noexcept {
+uint64_t HashFnv1a(std::string_view bytes, uint64_t seed = 14695981039346656037ULL) noexcept {
     for (unsigned char ch : bytes) {
-        hash ^= ch;
-        hash *= 1099511628211ULL;
+        seed ^= ch;
+        seed *= 1099511628211ULL;
     }
+    return seed;
+}
+void HashBytes(uint64_t& hash, std::string_view bytes) noexcept {
+    hash = HashFnv1a(bytes, hash);
 }
 std::shared_ptr<ThemeDefinition> DecodeTheme(const ConfigurationXmlNode& root, const std::filesystem::path& source) {
     auto result = std::make_shared<ThemeDefinition>();
@@ -261,8 +272,9 @@ std::shared_ptr<ThemeDefinition> DecodeTheme(const ConfigurationXmlNode& root, c
                 if (const auto* legacy = FindAttribute(node, L"legacy")) {
                     ValidateLegacyStyle(*legacy);
                     result->legacy[id] = *legacy;
+                    result->parsedLegacy[id] = ParseLegacyStyle(*legacy);
                 }
-                Report(*result, source, node, "exact", ConfigurationWide(id));
+                Report(*result, source, node, "exact", idAttr ? *idAttr : std::wstring{});
             } else if (node.name == L"keywords") {
                 const auto* langAttr = FindAttribute(node, L"language");
                 auto id = langAttr ? ConfigurationUtf8(*langAttr) : std::string{};
@@ -338,6 +350,43 @@ std::shared_ptr<ThemeDefinition> DecodeTheme(const ConfigurationXmlNode& root, c
     }
     return result;
 }
+#ifdef MULTIPAD4_HAS_GENERATED_DEFAULT_CONFIG
+std::shared_ptr<ThemeDefinition> BuildGeneratedTheme(const multipad4::generated::ThemeDef& src,
+                                                     const std::filesystem::path& source) {
+    auto result = std::make_shared<ThemeDefinition>();
+    result->name.assign(src.name);
+    result->version = src.version;
+    const auto known = KnownStylesFor(*CurrentConfiguration());
+    const auto sourcePath = source.wstring();
+    result->diagnostics.reserve(src.styleCount);
+    for (size_t i = 0; i < src.styleCount; ++i) {
+        const auto& entry = src.styles[i];
+        std::string id(entry.id);
+        std::wstring wideId = ConfigurationWide(id);
+        if (!known->Contains(id)) {
+            result->diagnostics.push_back(
+                {sourcePath, L"Unknown semantic style: " + wideId, entry.line, entry.column, "unsupported"});
+            continue;
+        }
+        StylePatch patch;
+        if (entry.hasFg) patch.foreground = entry.fg;
+        if (entry.clearFg) patch.clearForeground = true;
+        if (entry.hasBg) patch.background = entry.bg;
+        if (entry.clearBg) patch.clearBackground = true;
+        if (entry.hasFont) patch.font = std::wstring(entry.font);
+        if (entry.hasSize) patch.size = entry.size;
+        if (entry.hasDeco) patch.decorations = entry.deco;
+        result->styles.emplace(id, std::move(patch));
+        if (entry.hasLegacy) {
+            std::wstring legacyText(entry.legacy);
+            result->parsedLegacy.emplace(id, ParseLegacyStyle(legacyText));
+            result->legacy.emplace(id, std::move(legacyText));
+        }
+        result->diagnostics.push_back({sourcePath, std::move(wideId), entry.line, entry.column, "exact"});
+    }
+    return result;
+}
+#endif
 std::string Escape(const std::wstring& value) {
     auto text = ConfigurationUtf8(value);
     std::string result;
@@ -368,7 +417,21 @@ std::string Escape(const std::wstring& value) {
 }
 } // namespace
 std::shared_ptr<const ThemeDefinition> LoadTheme(const std::filesystem::path& file) {
+#ifdef MULTIPAD4_HAS_GENERATED_DEFAULT_CONFIG
+    const auto bytes = ReadConfigurationBytes(file);
+    const auto hash = HashFnv1a(bytes);
+    if (bytes.size() == multipad4::generated::kLightThemeXmlSize && hash == multipad4::generated::kLightThemeXmlFnv1a &&
+        bytes == EmbeddedConfigurationView(5521)) {
+        return BuildGeneratedTheme(multipad4::generated::kLightTheme, file);
+    }
+    if (bytes.size() == multipad4::generated::kDarkThemeXmlSize && hash == multipad4::generated::kDarkThemeXmlFnv1a &&
+        bytes == EmbeddedConfigurationView(5522)) {
+        return BuildGeneratedTheme(multipad4::generated::kDarkTheme, file);
+    }
+    auto xml = ParseConfigurationXml(bytes, file);
+#else
     auto xml = ReadConfigurationXml(file);
+#endif
     try {
         return DecodeTheme(xml, file);
     } catch (const ConfigurationValidationError& error) {
@@ -388,6 +451,17 @@ std::shared_ptr<const ThemeDefinition> DefaultTheme(bool dark) {
         cached = LoadTheme(source);
     } catch (const std::exception& error) {
         RecordConfigurationDiagnostic(source, error);
+#ifdef MULTIPAD4_HAS_GENERATED_DEFAULT_CONFIG
+        const auto embedded = EmbeddedConfigurationView(dark ? 5522 : 5521);
+        const auto& def = dark ? multipad4::generated::kDarkTheme : multipad4::generated::kLightTheme;
+        if ((dark ? (embedded.size() == multipad4::generated::kDarkThemeXmlSize)
+                  : (embedded.size() == multipad4::generated::kLightThemeXmlSize)) &&
+            HashFnv1a(embedded) ==
+                (dark ? multipad4::generated::kDarkThemeXmlFnv1a : multipad4::generated::kLightThemeXmlFnv1a)) {
+            cached = BuildGeneratedTheme(def, L"embedded:theme");
+            return cached;
+        }
+#endif
         cached = DecodeTheme(ParseConfigurationXml(EmbeddedConfiguration(dark ? 5522 : 5521), L"embedded:theme"),
                              L"embedded:theme");
     }
@@ -405,23 +479,81 @@ ThemeKnownStyleCacheState CurrentThemeKnownStyleCacheState() {
     std::lock_guard lock(cache.mutex);
     return {cache.version, cache.rebuildCount, cache.index ? cache.index->ids.size() : 0, bool(cache.index)};
 }
+std::shared_ptr<const ThemeDefinition> DecodeEmbeddedThemeXmlForTest(bool dark, const std::filesystem::path& source) {
+    return DecodeTheme(ParseConfigurationXml(EmbeddedConfiguration(dark ? 5522 : 5521), source), source);
+}
 #endif
 std::wstring ThemeStyleValue(const ThemeDefinition& theme, const std::string& id) {
     std::wstring result;
     AppendThemeStyleValue(theme, id, result);
     return result;
 }
+void MergeStylePatch(ParsedStyle& out, const StylePatch& patch) {
+    if (patch.foreground) {
+        out.foreground = *patch.foreground;
+        out.clearForeground = false;
+        out.empty = false;
+    } else if (patch.clearForeground) {
+        out.foreground.reset();
+        out.clearForeground = true;
+        out.empty = false;
+    }
+    if (patch.background) {
+        out.background = *patch.background;
+        out.clearBackground = false;
+        out.empty = false;
+    } else if (patch.clearBackground) {
+        out.background.reset();
+        out.clearBackground = true;
+        out.empty = false;
+    }
+    if (patch.font) {
+        if (*patch.font == L"$(Code)") {
+            out.fontRef = ParsedStyle::FontRef::Code;
+            out.font.reset();
+            out.empty = false;
+        } else if (*patch.font == L"$(Text)") {
+            out.fontRef = ParsedStyle::FontRef::Text;
+            out.font.reset();
+            out.empty = false;
+        } else if (patch.font->empty()) {
+            out.fontRef = ParsedStyle::FontRef::Inherit;
+            out.font.reset();
+            out.empty = false;
+        } else if (patch.font->find(L"$(") == std::wstring::npos) {
+            out.fontRef = ParsedStyle::FontRef::Literal;
+            out.font = *patch.font;
+            out.empty = false;
+        }
+    }
+    if (patch.size) {
+        out.size = static_cast<double>(*patch.size);
+        out.sizeRelative = false;
+        out.sizeZero = (*patch.size == 0);
+        out.empty = false;
+    }
+    if (patch.decorations) {
+        const unsigned flags = *patch.decorations;
+        out.bold = (flags & 1u) != 0;
+        out.weight.reset();
+        out.italic = (flags & 2u) != 0;
+        out.underline = (flags & 4u) != 0;
+        out.empty = false;
+    }
+}
+void ResolveThemeStylePatch(const ThemeDefinition& theme, std::string_view id, ParsedStyle& out) {
+    std::string key(id);
+    if (const auto legacy = theme.parsedLegacy.find(key); legacy != theme.parsedLegacy.end()) {
+        out.MergeFrom(legacy->second);
+    }
+    if (const auto found = FindThemeStylePatch(theme, id); found != theme.styles.end()) {
+        MergeStylePatch(out, found->second);
+    }
+}
 std::shared_ptr<const ConfigurationSnapshot>
 ConfigurationWithTheme(const std::shared_ptr<const ConfigurationSnapshot>& base, const ThemeDefinition& theme) {
     auto result = std::make_shared<ConfigurationSnapshot>(*base);
     result->themeVersion = theme.version;
-    for (auto& [command, words] : result->dialectWords) {
-        auto& pointers = result->dialectPointers[command];
-        for (size_t i = 0; i < 4; ++i) {
-            const auto& value = words[i];
-            pointers[i] = value ? value->c_str() : nullptr;
-        }
-    }
     for (size_t i = 0; i < 90; ++i) {
         auto original = base->languages[i];
         std::shared_ptr<LanguageDefinition> changed;
@@ -459,6 +591,52 @@ ConfigurationWithTheme(const std::shared_ptr<const ConfigurationSnapshot>& base,
         }
     }
     return result;
+}
+std::shared_ptr<const ConfigurationSnapshot>
+SharedThemedConfiguration(const std::shared_ptr<const ConfigurationSnapshot>& base,
+                          const std::shared_ptr<const ThemeDefinition>& theme) {
+    if (!base) return nullptr;
+    struct ThemedCacheEntry {
+        std::weak_ptr<const ConfigurationSnapshot> baseWeak;
+        std::weak_ptr<const ThemeDefinition> themeWeak;
+        uint64_t baseVersion = 0;
+        uint64_t baseRulesVersion = 0;
+        uint64_t themeVersion = 0;
+        bool hasTheme = false;
+        std::shared_ptr<const ConfigurationSnapshot> result;
+    };
+    static std::mutex mutex;
+    static std::vector<ThemedCacheEntry> entries;
+    const bool hasTheme = static_cast<bool>(theme);
+    const uint64_t themeVer = theme ? theme->version : 0;
+    {
+        std::lock_guard lock(mutex);
+        std::erase_if(entries, [](const ThemedCacheEntry& e) {
+            return e.baseWeak.expired() || (e.hasTheme && e.themeWeak.expired());
+        });
+        for (const auto& entry : entries) {
+            if (entry.baseWeak.lock() == base && entry.baseVersion == base->version &&
+                entry.baseRulesVersion == base->rulesVersion && entry.hasTheme == hasTheme &&
+                (!hasTheme || entry.themeWeak.lock() == theme) && entry.themeVersion == themeVer) {
+                return entry.result;
+            }
+        }
+    }
+    std::shared_ptr<const ConfigurationSnapshot> built =
+        theme ? ConfigurationWithTheme(base, *theme) : std::make_shared<ConfigurationSnapshot>(*base);
+    {
+        std::lock_guard lock(mutex);
+        for (const auto& entry : entries) {
+            if (entry.baseWeak.lock() == base && entry.baseVersion == base->version &&
+                entry.baseRulesVersion == base->rulesVersion && entry.hasTheme == hasTheme &&
+                (!hasTheme || entry.themeWeak.lock() == theme) && entry.themeVersion == themeVer) {
+                return entry.result;
+            }
+        }
+        if (entries.size() >= 8) entries.erase(entries.begin());
+        entries.push_back({base, theme, base->version, base->rulesVersion, themeVer, hasTheme, built});
+    }
+    return built;
 }
 void SaveNativeTheme(const ThemeDefinition& theme, const std::filesystem::path& file) {
     std::ostringstream out;

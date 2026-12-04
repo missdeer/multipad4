@@ -1,6 +1,7 @@
 // Scintilla style export adapted from notepad4 Bridge.cpp / SciTE ExportRTF.
 #include "EditRichText.h"
 #include "EditClipboard.h"
+#include "StyleManager.h"
 #include <array>
 #include <charconv>
 #include <cstdio>
@@ -52,6 +53,7 @@ void CopyRichText(EditorDocument& d) {
 #ifdef MULTIPAD4_RICH_TEXT_TEST
 #include "../tests/hooks/EditRichText.cpp.02.inc"
 #endif
+    EnsureDocumentStyleConfigured(d);
     auto start = d.Send(SCI_GETSELECTIONSTART), end = d.Send(SCI_GETSELECTIONEND);
     if (start == end) {
         start = 0;

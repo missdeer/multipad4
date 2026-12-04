@@ -1,6 +1,9 @@
 #include "LanguageConfiguration.h"
 #include "ConfigurationXml.h"
 #include "LexerBindings.h"
+#ifdef MULTIPAD4_HAS_GENERATED_DEFAULT_CONFIG
+#include "GeneratedDefaultConfig.h"
+#endif
 #include <windows.h>
 #include <set>
 #include <sstream>
@@ -11,7 +14,8 @@ std::shared_ptr<const ConfigurationSnapshot> current;
 std::filesystem::path userDirectory;
 std::vector<ImportDiagnostic> diagnostics;
 uint64_t nextSnapshotVersion = 0;
-uint64_t Hash(const std::string& value, uint64_t seed = 14695981039346656037ULL) {
+bool defaultsFromGenerated = false;
+uint64_t Hash(std::string_view value, uint64_t seed = 14695981039346656037ULL) noexcept {
     for (unsigned char ch : value) {
         seed ^= ch;
         seed *= 1099511628211ULL;
@@ -27,18 +31,20 @@ std::shared_ptr<ConfigurationSnapshot> Decode(const ConfigurationXmlNode& root) 
     if (root.name != L"languages" || root.Attribute(L"version") != L"1")
         throw std::runtime_error("Unsupported language schema version");
     auto result = std::make_shared<ConfigurationSnapshot>();
+    auto commandLanguages = std::make_shared<std::map<int, int>>();
+    auto dialects = std::make_shared<ConfigurationDialects>();
     result->version = ++nextSnapshotVersion;
     std::set<std::string> ids;
     for (const auto& node : root.children) {
         if (node.name == L"dialectCompletion") {
             int command = static_cast<int>(ConfigurationInteger(node.Attribute(L"command"), 65535));
-            if (!result->dialectWords.emplace(command, std::array<std::optional<std::string>, 4>{}).second)
+            if (!dialects->words.emplace(command, std::array<std::optional<std::string>, 4>{}).second)
                 throw std::runtime_error("Duplicate dialect");
             std::set<unsigned> slots;
             for (const auto& slot : node.children) {
                 unsigned i = static_cast<unsigned>(ConfigurationInteger(slot.Attribute(L"index"), 3));
                 if (!slots.insert(i).second) throw std::runtime_error("Duplicate dialect slot");
-                if (slot.Attribute(L"null") != L"true") result->dialectWords[command][i] = ConfigurationUtf8(slot.text);
+                if (slot.Attribute(L"null") != L"true") dialects->words[command][i] = ConfigurationUtf8(slot.text);
             }
             if (slots.size() != 4) throw std::runtime_error("Incomplete dialect keywords");
             continue;
@@ -184,7 +190,8 @@ std::shared_ptr<ConfigurationSnapshot> Decode(const ConfigurationXmlNode& root) 
             item.id = style.Attribute(L"id");
             item.name = style.Attribute(L"name");
             item.value = style.text;
-            ValidateLegacyStyle(item.value);
+            item.defaultParsed = ParseLegacyStyle(item.value);
+            item.utf8Id = ConfigurationUtf8(item.id);
             item.iStyle = static_cast<unsigned>(ConfigurationInteger(style.Attribute(L"packed"), UINT32_MAX));
             item.rid = static_cast<unsigned>(ConfigurationInteger(style.Attribute(L"rid"), 65535));
             item.iNameLen = static_cast<unsigned>(ConfigurationInteger(style.Attribute(L"nameLength"), 65535));
@@ -220,7 +227,7 @@ std::shared_ptr<ConfigurationSnapshot> Decode(const ConfigurationXmlNode& root) 
                                   static_cast<int>(ConfigurationInteger(variant.Attribute(L"parameter"), 65535)),
                                   variant.Attribute(L"extensions")};
             if (variant.name != L"variant" || !variantIds.insert(value.id).second ||
-                !result->commandLanguages.emplace(value.command, index).second)
+                !commandLanguages->emplace(value.command, index).second)
                 throw std::runtime_error("Duplicate/invalid variant binding");
             language->variants.push_back(std::move(value));
         }
@@ -252,18 +259,22 @@ std::shared_ptr<ConfigurationSnapshot> Decode(const ConfigurationXmlNode& root) 
     result->rulesVersion = 14695981039346656037ULL;
     for (const auto& language : result->languages)
         result->rulesVersion = Hash(std::to_string(language->rulesVersion) + language->id, result->rulesVersion);
-    for (auto& [command, words] : result->dialectWords) {
-        auto& pointers = result->dialectPointers[command];
+    for (auto& [command, words] : dialects->words) {
+        auto& pointers = dialects->pointers[command];
         for (size_t i = 0; i < 4; ++i)
             pointers[i] = words[i] ? words[i]->c_str() : nullptr;
     }
+    result->commandLanguages = std::move(commandLanguages);
+    result->dialects = std::move(dialects);
     return result;
 }
 void ValidateBinding(const ConfigurationSnapshot& candidate, const ConfigurationSnapshot& defaults) {
-    if (candidate.dialectWords.size() != defaults.dialectWords.size())
+    if (candidate.dialects->words.size() != defaults.dialects->words.size())
         throw std::runtime_error("Unsupported dialect bindings");
-    for (const auto& [command, words] : candidate.dialectWords)
-        if (!defaults.dialectWords.contains(command)) throw std::runtime_error("Unknown dialect");
+    for (const auto& [command, words] : candidate.dialects->words) {
+        (void)words;
+        if (!defaults.dialects->words.contains(command)) throw std::runtime_error("Unknown dialect");
+    }
     for (size_t i = 0; i < 90; ++i) {
         const auto& a = *candidate.languages[i];
         const auto& b = *defaults.languages[i];
@@ -286,9 +297,117 @@ void ValidateBinding(const ConfigurationSnapshot& candidate, const Configuration
                 throw std::runtime_error("Unsupported semantic binding");
     }
 }
+#ifdef MULTIPAD4_HAS_GENERATED_DEFAULT_CONFIG
+std::shared_ptr<ConfigurationSnapshot> BuildGeneratedDefaults() {
+    auto result = std::make_shared<ConfigurationSnapshot>();
+    auto commandLanguages = std::make_shared<std::map<int, int>>();
+    auto dialects = std::make_shared<ConfigurationDialects>();
+    result->version = ++nextSnapshotVersion;
+    result->rulesVersion = multipad4::generated::kSnapshotRulesVersion;
+    for (const auto& srcDialect : multipad4::generated::kDialects) {
+        auto& dst = dialects->words[srcDialect.command];
+        auto& ptrs = dialects->pointers[srcDialect.command];
+        for (size_t i = 0; i < 4; ++i) {
+            multipad4::generated::AssignOptionalText(dst[i], srcDialect.slots[i]);
+            const auto& word = dst[i];
+            ptrs[i] = word ? word->c_str() : nullptr;
+        }
+    }
+    for (size_t index = 0; index < multipad4::generated::kLanguages.size(); ++index) {
+        const auto& src = multipad4::generated::kLanguages[index];
+        auto language = std::make_shared<LanguageDefinition>();
+        language->id.assign(src.id);
+        language->defaultDialect = src.defaultDialect;
+        language->defaultCommand = src.defaultCommand;
+        language->rulesVersion = src.rulesVersion;
+        language->iLexer = src.iLexer;
+        language->rid = src.rid;
+        language->lexerAttr = src.lexerAttr;
+        language->defaultTabWidth = src.defaultTabWidth;
+        language->defaultIndentWidth = src.defaultIndentWidth;
+        language->defaultFoldLevelMask = src.defaultFoldLevelMask;
+        language->defaultFoldIgnoreInner = src.defaultFoldIgnoreInner;
+        language->escapeCharacterStart = src.escapeCharacterStart;
+        language->escapeCharacterStyle = src.escapeCharacterStyle;
+        language->formatSpecifierStyle = src.formatSpecifierStyle;
+        language->autoIdentWordStyle = src.autoIdentWordStyle;
+        language->characterLiteralStyle = src.characterLiteralStyle;
+        language->noneSingleQuotedStyle = src.noneSingleQuotedStyle;
+        language->operatorStyle = src.operatorStyle;
+        language->operatorStyle2 = src.operatorStyle2;
+        language->keywordAttr = src.keywordAttr;
+        language->commentStyleMarker = src.commentStyleMarker;
+        language->stringStyleFirst = src.stringStyleFirst;
+        language->stringStyleLast = src.stringStyleLast;
+        language->keywordCount = src.keywordCount;
+        language->iStyleTheme = src.iStyleTheme;
+        language->bStyleChanged = src.bStyleChanged;
+        language->bUseDefaultCodeStyle = src.bUseDefaultCodeStyle;
+        language->iFavoriteOrder = src.iFavoriteOrder;
+        language->iStyleCount = src.iStyleCount;
+        language->iNameLen = src.iNameLen;
+        language->name.assign(src.name);
+        language->extensions.assign(src.extensions);
+        for (size_t i = 0; i < 16; ++i)
+            multipad4::generated::AssignOptionalText(language->keywords[i], src.keywords[i]);
+        for (size_t i = 0; i < 4; ++i)
+            multipad4::generated::AssignOptionalText(language->extraWords[i], src.extraWords[i]);
+        language->Styles.reserve(src.styleCount);
+        for (size_t i = 0; i < src.styleCount; ++i) {
+            const auto& st = src.styles[i];
+            LanguageStyle item;
+            item.iStyle = st.iStyle;
+            item.rid = st.rid;
+            item.iNameLen = st.iNameLen;
+            item.id.assign(st.id);
+            item.utf8Id.assign(st.utf8Id);
+            item.name.assign(st.name);
+            item.value.assign(st.value);
+            item.defaultParsed = ParseLegacyStyle(item.value);
+            language->Styles.push_back(std::move(item));
+        }
+        language->categories.reserve(src.categoryCount);
+        for (size_t i = 0; i < src.categoryCount; ++i) {
+            const auto& cat = src.categories[i];
+            language->categories.push_back({std::string(cat.id), std::string(cat.group), cat.nativeStyle});
+        }
+        language->variants.reserve(src.variantCount);
+        for (size_t i = 0; i < src.variantCount; ++i) {
+            const auto& var = src.variants[i];
+            commandLanguages->emplace(var.command, static_cast<int>(index));
+            language->variants.push_back(
+                {std::string(var.id), var.command, var.parameter, std::wstring(var.extensions)});
+        }
+        language->aliases.reserve(src.aliasCount);
+        for (size_t i = 0; i < src.aliasCount; ++i)
+            language->aliases.emplace_back(src.aliases[i]);
+        language->Seal();
+        result->languages[index] = language;
+        result->catalog[index] = language.get();
+    }
+    result->commandLanguages = std::move(commandLanguages);
+    result->dialects = std::move(dialects);
+    return result;
+}
+#endif
 std::shared_ptr<ConfigurationSnapshot> Defaults() {
-    static auto defaults = Decode(ParseConfigurationXml(EmbeddedConfiguration(5520), L"embedded:languages"));
+    static auto defaults = []() {
+#ifdef MULTIPAD4_HAS_GENERATED_DEFAULT_CONFIG
+        const auto embedded = EmbeddedConfigurationView(5520);
+        if (embedded.size() == multipad4::generated::kLanguagesXmlSize &&
+            Hash(embedded) == multipad4::generated::kLanguagesXmlFnv1a) {
+            defaultsFromGenerated = true;
+            return BuildGeneratedDefaults();
+        }
+#endif
+        return Decode(ParseConfigurationXml(EmbeddedConfiguration(5520), L"embedded:languages"));
+    }();
     return defaults;
+}
+std::shared_ptr<const ConfigurationSnapshot> CloneSnapshotWithNewVersion(const ConfigurationSnapshot& base) {
+    auto copy = std::make_shared<ConfigurationSnapshot>(base);
+    copy->version = ++nextSnapshotVersion;
+    return copy;
 }
 void ApplyLanguageOverrides(ConfigurationXmlNode& root, const ConfigurationXmlNode& patch) {
     if (patch.name != L"language-overrides" || patch.Attribute(L"version") != L"1")
@@ -379,7 +498,16 @@ std::filesystem::path ConfigurationDirectory() {
     return std::filesystem::path(filename).parent_path() / L"config";
 }
 std::shared_ptr<const ConfigurationSnapshot> LoadLanguageConfiguration(const std::filesystem::path& path) {
+#ifdef MULTIPAD4_HAS_GENERATED_DEFAULT_CONFIG
+    auto bytes = ReadConfigurationBytes(path);
+    if (bytes.size() == multipad4::generated::kLanguagesXmlSize &&
+        Hash(bytes) == multipad4::generated::kLanguagesXmlFnv1a && bytes == EmbeddedConfigurationView(5520)) {
+        return CloneSnapshotWithNewVersion(*Defaults());
+    }
+    auto xml = ParseConfigurationXml(bytes, path);
+#else
     auto xml = ReadConfigurationXml(path);
+#endif
     try {
         auto result = Decode(xml);
         ValidateBinding(*result, *Defaults());
@@ -429,17 +557,32 @@ bool ReloadLanguageConfiguration(const std::filesystem::path& file) {
     auto source = file.empty() ? ConfigurationDirectory() / L"languages/default.xml" : file;
     auto activeSource = source;
     try {
-        auto xml = ReadConfigurationXml(source);
-        auto candidate = Decode(xml);
-        ValidateBinding(*candidate, *Defaults());
+        std::vector<std::filesystem::path> overrideFiles;
         if (file.empty() && !userDirectory.empty()) {
             auto directory = userDirectory / L"config/languages";
             if (std::filesystem::exists(directory)) {
-                std::vector<std::filesystem::path> files;
                 for (const auto& entry : std::filesystem::directory_iterator(directory))
-                    if (entry.path().extension() == L".xml") files.push_back(entry.path());
-                std::sort(files.begin(), files.end());
-                for (const auto& user : files) {
+                    if (entry.path().extension() == L".xml") overrideFiles.push_back(entry.path());
+                std::sort(overrideFiles.begin(), overrideFiles.end());
+            }
+        }
+        std::shared_ptr<const ConfigurationSnapshot> candidate;
+        std::string bytes;
+#ifdef MULTIPAD4_HAS_GENERATED_DEFAULT_CONFIG
+        if (overrideFiles.empty()) {
+            bytes = ReadConfigurationBytes(source);
+            if (bytes.size() == multipad4::generated::kLanguagesXmlSize &&
+                Hash(bytes) == multipad4::generated::kLanguagesXmlFnv1a && bytes == EmbeddedConfigurationView(5520)) {
+                candidate = CloneSnapshotWithNewVersion(*Defaults());
+            }
+        }
+#endif
+        if (!candidate) {
+            auto xml = bytes.empty() ? ReadConfigurationXml(source) : ParseConfigurationXml(bytes, source);
+            candidate = Decode(xml);
+            ValidateBinding(*candidate, *Defaults());
+            if (!overrideFiles.empty()) {
+                for (const auto& user : overrideFiles) {
                     activeSource = user;
                     auto patch = ReadConfigurationXml(user);
                     if (patch.name == L"languages")
@@ -462,6 +605,14 @@ bool ReloadLanguageConfiguration(const std::filesystem::path& file) {
 }
 const char* const* ConfigurationDialectWords(int command) {
     auto snapshot = CurrentConfiguration();
-    auto found = snapshot->dialectPointers.find(command);
-    return found == snapshot->dialectPointers.end() ? nullptr : found->second.data();
+    if (!snapshot || !snapshot->dialects) return nullptr;
+    auto found = snapshot->dialects->pointers.find(command);
+    return found == snapshot->dialects->pointers.end() ? nullptr : found->second.data();
 }
+#ifdef MULTIPAD4_TESTING
+std::shared_ptr<const ConfigurationSnapshot> DecodeEmbeddedLanguagesXmlForTest() {
+    auto result = Decode(ParseConfigurationXml(EmbeddedConfiguration(5520), L"embedded:languages"));
+    ValidateBinding(*result, *Defaults());
+    return result;
+}
+#endif
