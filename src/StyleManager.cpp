@@ -1337,10 +1337,22 @@ void ConfigureDocumentStyle(EditorDocument& d) {
         applyRootTheme(*d.style.theme);
     }
     if (!d.style.overrides.empty() || !d.style.semanticOverrides.empty()) {
-        ParsedStyle rootOverrides;
-        MergeDocumentOverrides(d, global, rootIndex, rootOverrides);
-        MergeDocumentOverrides(d, lexer, 0, rootOverrides);
-        ApplyParsedStyle(d, STYLE_DEFAULT, rootOverrides, nullptr);
+        auto applyOverrideLayer = [&](const LanguageDefinition& language, unsigned index) {
+            if (!d.style.overrides.empty()) {
+                if (const auto local = d.style.overrides.find((static_cast<unsigned>(language.rid) << 8) | index);
+                    local != d.style.overrides.end()) {
+                    ApplyParsedStyle(d, STYLE_DEFAULT, ParseLegacyStyle(local->second), nullptr);
+                }
+            }
+            if (!d.style.semanticOverrides.empty()) {
+                if (const auto semantic = d.style.semanticOverrides.find(language.Styles[index].utf8Id);
+                    semantic != d.style.semanticOverrides.end()) {
+                    ApplyParsedStyle(d, STYLE_DEFAULT, ParseLegacyStyle(semantic->second), nullptr);
+                }
+            }
+        };
+        applyOverrideLayer(global, rootIndex);
+        applyOverrideLayer(lexer, 0);
     }
     if (!chosenFont.empty()) {
         const std::string& face = codeFont ? defaults.codeFontUtf8 : defaults.textFontUtf8;

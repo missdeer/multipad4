@@ -553,6 +553,50 @@ inline void RunConfigurationFeatureTests(MainFrame& frame,const std::filesystem:
         require(ConfigurationDiagnostics().size() > diagCountBefore);
         require(CurrentConfiguration() == genSnapshot);
 
+        // Sequential root overrides preserve global size before relative language size evaluation.
+        tabA->style.overrides[(static_cast<unsigned>(NP2LEX_GLOBAL) << 8) | 0] = L"size:14";
+        tabA->style.semanticOverrides["global.defaultcodestyle"] = L"size:+2";
+        ConfigureDocumentStyle(*tabA);
+        require(tabA->Send(SCI_STYLEGETSIZE, STYLE_DEFAULT) == 16);
+        require(tabA->Send(SCI_STYLEGETSIZE, SCE_C_NUMBER) == 16);
+        require(tabA->Send(SCI_STYLEGETSIZE, STYLE_LINENUMBER) == 14);
+        tabA->style.overrides.clear();
+        tabA->style.semanticOverrides.clear();
+
+        tabA->style.semanticOverrides["global.defaultcodestyle"] = L"size:14";
+        tabA->style.semanticOverrides["cpp.default"] = L"size:+2";
+        ConfigureDocumentStyle(*tabA);
+        require(tabA->Send(SCI_STYLEGETSIZE, SCE_C_NUMBER) == 16);
+        require(tabA->Send(SCI_STYLEGETSIZE, STYLE_LINENUMBER) == 14);
+        tabA->style.semanticOverrides.clear();
+
+        tabA->style.overrides[(static_cast<unsigned>(NP2LEX_GLOBAL) << 8) | 0] = L"size:12";
+        tabA->style.semanticOverrides["cpp.default"] = L"size:+3";
+        ConfigureDocumentStyle(*tabA);
+        require(tabA->Send(SCI_STYLEGETSIZE, SCE_C_NUMBER) == 15);
+        require(tabA->Send(SCI_STYLEGETSIZE, STYLE_LINENUMBER) == 13);
+        tabA->style.overrides.clear();
+        tabA->style.semanticOverrides.clear();
+        ConfigureDocumentStyle(*tabA);
+
+        // Opening a file preserves configured global/scheme indentation when no indentation or modeline overrides it.
+        {
+            const bool savedDetect = frame.defaultStyle.detectIndentation;
+            frame.defaultStyle.detectIndentation = false;
+            const auto tabPrefs = write(L"tab-open-settings.ini", "[Tabs]\nWidth=7\nIndent=3\nSpaces=0\n");
+            LoadStylePreferences(tabPrefs);
+            const auto openFile = write(L"open-indent-preserved.cpp", "int value = 1;\n");
+            require(frame.Open(openFile));
+            auto* opened = frame.Active();
+            require(opened != nullptr && opened->path == std::filesystem::weakly_canonical(openFile));
+            require(opened->Send(SCI_GETTABWIDTH) == 7 && opened->Send(SCI_GETINDENT) == 3 &&
+                    opened->Send(SCI_GETUSETABS) == 1);
+            const int openIdx = frame.tabs.Position(opened);
+            if (openIdx >= 0) frame.Close(openIdx, false);
+            frame.defaultStyle.detectIndentation = savedDetect;
+            LoadStylePreferences(preferences);
+        }
+
         tabA->Send(SCI_SETSAVEPOINT);
         tabB->Send(SCI_SETSAVEPOINT);
         tabC->Send(SCI_SETSAVEPOINT);

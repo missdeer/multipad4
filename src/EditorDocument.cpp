@@ -410,9 +410,11 @@ void EditorDocument::LoadStreamCandidate(
         throw;
     }
 
-    Send(SCI_SETTABWIDTH, tabWidth);
-    Send(SCI_SETINDENT, indent);
-    Send(SCI_SETUSETABS, useTabs);
+    if (oldStyle.appliedTabScheme >= 0) {
+        Send(SCI_SETTABWIDTH, tabWidth);
+        Send(SCI_SETINDENT, indent);
+        Send(SCI_SETUSETABS, useTabs);
+    }
     Send(SCI_SETREADONLY, readOnly);
     Send(SCI_SETCHANGEHISTORY, LargeFile() ? 0 : changeHistory);
     Send(SCI_SETUNDOSELECTIONHISTORY, LargeFile() ? 0 : undoSelection);
