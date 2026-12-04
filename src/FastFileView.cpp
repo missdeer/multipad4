@@ -50,13 +50,9 @@ FastFileView::FastFileView(EditorDocument& d, const std::filesystem::path& path,
     const auto page = files::CodePage(encoding);
     if (!Utf16(encoding) && (page == CP_UTF7 || page == 50220 || page == 50221 || page == 50222))
         throw std::runtime_error("This encoding requires the full editor.");
-    CPINFO info{};
-    if (!GetCPInfo(page, &info)) throw std::runtime_error("Encoding is not installed.");
+    leadTable.Bind(page);
     directPositions = Utf8(encoding) || (!Utf16(encoding) && page == CP_UTF8);
-    indexedPositions = Utf16(encoding) || page == 54936 || info.MaxCharSize == 1 || info.LeadByte[0] != 0;
-    for (size_t i = 0; i < MAX_LEADBYTES && info.LeadByte[i]; i += 2)
-        for (unsigned c = info.LeadByte[i]; c <= info.LeadByte[i + 1]; ++c)
-            leadBytes[c] = true;
+    indexedPositions = Utf16(encoding) || leadTable.isGb18030 || leadTable.maxCharSize == 1 || leadTable.hasLeadBytes;
     model = std::make_unique<large::Document>(file, encoding, signature);
     const auto attributes = GetFileAttributesW(path.c_str());
     readOnly = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY);
@@ -90,7 +86,6 @@ std::vector<FastFileView::ViewPosition> FastFileView::Positions(std::string_view
     std::vector<ViewPosition> result;
     if (directPositions || !indexedPositions) return result;
     result.reserve(raw.size() / (Utf16(encoding) ? 2 : 1) + 1);
-    const auto page = files::CodePage(encoding);
     size_t native = 0, utf8 = 0;
     result.push_back({0, 0});
     while (native < raw.size() && utf8 < text.size()) {
@@ -99,12 +94,7 @@ std::vector<FastFileView::ViewPosition> FastFileView::Positions(std::string_view
             const auto c = Unit(raw, native, encoding);
             width = c >= 0xD800 && c <= 0xDBFF ? 4 : 2;
         } else {
-            const auto c = static_cast<BYTE>(raw[native]);
-            if (page == 54936 && c >= 0x81 && c <= 0xFE && native + 1 < raw.size()) {
-                const auto next = static_cast<BYTE>(raw[native + 1]);
-                width = next >= 0x30 && next <= 0x39 ? 4 : 2;
-            } else if (leadBytes[c])
-                width = 2;
+            width = leadTable.CharWidth(raw, native);
         }
         native += width;
         ++utf8;
@@ -263,25 +253,22 @@ void FastFileView::Seek(unsigned long long offset, bool bottom) {
     }
     if (!Utf8(encoding) && unit == 1) {
         const auto page = files::CodePage(encoding);
-        CPINFOEXW info{};
-        if (!GetCPInfoExW(page, 0, &info)) throw std::runtime_error("Encoding is not installed.");
-        if (info.MaxCharSize > 1) {
+        leadTable.Bind(page);
+        if (leadTable.maxCharSize > 1) {
             bool lineBoundary = start + first == 0 || (first && (bytes[first - 1] == '\r' || bytes[first - 1] == '\n'));
             if (!lineBoundary)
                 throw std::runtime_error("Load for editing to navigate inside a very long multibyte line.");
-            for (size_t pos = 0; pos < count;) {
-                const auto c = static_cast<BYTE>(bytes[first + pos]);
-                size_t length = 1;
-                if (page == 54936 && c >= 0x81 && c <= 0xFE && first + pos + 1 < bytes.size()) {
-                    auto next = static_cast<BYTE>(bytes[first + pos + 1]);
-                    length = next >= 0x30 && next <= 0x39 ? 4 : 2;
-                } else if (IsDBCSLeadByteEx(page, c))
-                    length = 2;
-                if (pos + length > count) {
-                    count = pos;
-                    break;
+            if ((leadTable.isGb18030 || leadTable.hasLeadBytes) &&
+                !(leadTable.isAsciiCompatible && simd::IsAscii(std::string_view(bytes).substr(first, count)))) {
+                const std::string_view tailView(bytes.data() + first, bytes.size() - first);
+                for (size_t pos = 0; pos < count;) {
+                    const size_t length = leadTable.CharWidth(tailView, pos);
+                    if (pos + length > count) {
+                        count = pos;
+                        break;
+                    }
+                    pos += length;
                 }
-                pos += length;
             }
         }
     }
@@ -567,44 +554,42 @@ void FastFileView::LoadForEditing() {
         bool& value;
         ~Reset() { value = false; }
     } reset{loading};
-    document.LoadStream(static_cast<size_t>(Size()), SC_DOCUMENTOPTION_TEXT_LARGE | SC_DOCUMENTOPTION_STYLES_NONE,
-                        [&](const files::ChunkConsumer& consume) {
-                            for (large::Position offset = 0; offset < large::Document::Size(snapshot);) {
-                                auto bytes = large::Document::Read(snapshot, offset, 16 * 1024 * 1024 + 8);
-                                size_t count = bytes.size();
-                                if (offset + count < large::Document::Size(snapshot)) {
-                                    count -= 8;
-                                    if (Utf8(encoding))
-                                        while (count && (static_cast<unsigned char>(bytes[count]) & 0xC0) == 0x80)
-                                            --count;
-                                    else if (Utf16(encoding)) {
-                                        count &= ~size_t(1);
-                                        auto c = Unit(bytes, count - 2, encoding);
-                                        if (c >= 0xD800 && c <= 0xDBFF) count -= 2;
-                                    } else {
-                                        size_t position = 0;
-                                        const auto page = files::CodePage(encoding);
-                                        while (position < count) {
-                                            size_t width =
-                                                IsDBCSLeadByteEx(page, static_cast<BYTE>(bytes[position])) ? 2 : 1;
-                                            if (page == 54936 && static_cast<BYTE>(bytes[position]) >= 0x81 &&
-                                                static_cast<BYTE>(bytes[position]) <= 0xFE) {
-                                                auto next = static_cast<BYTE>(bytes[position + 1]);
-                                                width = next >= 0x30 && next <= 0x39 ? 4 : 2;
-                                            }
-                                            if (position + width > count) {
-                                                count = position;
-                                                break;
-                                            }
-                                            position += width;
-                                        }
-                                    }
+    document.LoadStream(
+        static_cast<size_t>(Size()), SC_DOCUMENTOPTION_TEXT_LARGE | SC_DOCUMENTOPTION_STYLES_NONE,
+        [&](const files::ChunkConsumer& consume) {
+            for (large::Position offset = 0; offset < large::Document::Size(snapshot);) {
+                auto bytes = large::Document::Read(snapshot, offset, 16 * 1024 * 1024 + 8);
+                size_t count = bytes.size();
+                if (offset + count < large::Document::Size(snapshot)) {
+                    count -= 8;
+                    if (Utf8(encoding))
+                        while (count && (static_cast<unsigned char>(bytes[count]) & 0xC0) == 0x80)
+                            --count;
+                    else if (Utf16(encoding)) {
+                        count &= ~size_t(1);
+                        auto c = Unit(bytes, count - 2, encoding);
+                        if (c >= 0xD800 && c <= 0xDBFF) count -= 2;
+                    } else {
+                        leadTable.Bind(files::CodePage(encoding));
+                        if ((leadTable.isGb18030 || leadTable.hasLeadBytes) &&
+                            !(leadTable.isAsciiCompatible && simd::IsAscii(std::string_view(bytes.data(), count)))) {
+                            size_t position = 0;
+                            while (position < count) {
+                                const size_t width = leadTable.CharWidth(bytes, position);
+                                if (position + width > count) {
+                                    count = position;
+                                    break;
                                 }
-                                consume(Decode(std::string_view(bytes).substr(0, count)));
-                                offset += count;
+                                position += width;
                             }
-                            return encoding;
-                        });
+                        }
+                    }
+                }
+                consume(Decode(std::string_view(bytes).substr(0, count)));
+                offset += count;
+            }
+            return encoding;
+        });
     model.reset();
     ReleaseBuffers();
     positions.clear();

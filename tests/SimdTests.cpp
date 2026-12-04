@@ -91,6 +91,53 @@ int main() {
         Require(simd::IsValidUtf8(large), "Chunk boundary rejected valid UTF-8");
         large.pop_back();
         Require(!simd::IsValidUtf8(large), "Chunk boundary accepted truncated UTF-8");
+        // Verify single-character UTF-8 decoding and ASCII/Unicode word classification parity.
+        {
+            simd::DecodedUtf8Char out{};
+            Require(!simd::DecodeUtf8Char({}, out), "DecodeUtf8Char accepted empty input");
+            for (const std::string_view seq : {
+                     std::string_view("\x00", 1), std::string_view("A"), std::string_view("\x7F"),
+                     std::string_view("\xC2\x80"), std::string_view("\xDF\xBF"),
+                     std::string_view("\xE0\xA0\x80"), std::string_view("\xE4\xB8\xAD"),
+                     std::string_view("\xED\x9F\xBF"), std::string_view("\xEE\x80\x80"),
+                     std::string_view("\xF0\x90\x80\x80"), std::string_view("\xF0\x9F\x98\x80"),
+                     std::string_view("\xF4\x8F\xBF\xBF")}) {
+                wchar_t expected[2]{};
+                const int units = seq.size() == 1 && seq[0] == '\0'
+                                      ? (expected[0] = L'\0', 1)
+                                      : MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, seq.data(),
+                                                            static_cast<int>(seq.size()), expected, 2);
+                Require(units > 0 && simd::DecodeUtf8Char(seq, out) && out.unitCount == static_cast<unsigned>(units) &&
+                            out.byteCount == seq.size() &&
+                            std::equal(expected, expected + units, out.units),
+                        "DecodeUtf8Char valid sequence differed from Windows");
+                for (size_t cut = 1; cut < seq.size(); ++cut)
+                    Require(!simd::DecodeUtf8Char(seq.substr(0, cut), out), "DecodeUtf8Char accepted truncated UTF-8");
+            }
+            for (const std::string_view invalid : {
+                     std::string_view("\x80"), std::string_view("\xBF"), std::string_view("\xC0\x80"),
+                     std::string_view("\xC1\xBF"), std::string_view("\xE0\x9F\xBF"),
+                     std::string_view("\xED\xA0\x80"), std::string_view("\xED\xBF\xBF"),
+                     std::string_view("\xF0\x8F\xBF\xBF"), std::string_view("\xF4\x90\x80\x80"),
+                     std::string_view("\xF5\x80\x80\x80"), std::string_view("\xC2\x41")}) {
+                Require(!simd::DecodeUtf8Char(invalid, out), "DecodeUtf8Char accepted invalid UTF-8");
+            }
+            for (unsigned c = 0; c < 128; ++c) {
+                wchar_t wc = static_cast<wchar_t>(c);
+                WORD type = 0;
+                const bool expected =
+                    wc == L'_' || (GetStringTypeW(CT_CTYPE1, &wc, 1, &type) != FALSE && (type & (C1_ALPHA | C1_DIGIT)) != 0);
+                Require(simd::IsAsciiWordChar(static_cast<unsigned char>(c)) == expected,
+                        "IsAsciiWordChar differed from GetStringTypeW");
+                Require(simd::IsWordCodeUnit(wc) == expected, "IsWordCodeUnit ASCII differed");
+            }
+            for (wchar_t wc : {L'é', L'α', L'中', L'0', L'_', L' ', L'。', L'\u3000'}) {
+                WORD type = 0;
+                const bool expected =
+                    wc == L'_' || (GetStringTypeW(CT_CTYPE1, &wc, 1, &type) != FALSE && (type & (C1_ALPHA | C1_DIGIT)) != 0);
+                Require(simd::IsWordCodeUnit(wc) == expected, "IsWordCodeUnit Unicode differed");
+            }
+        }
         Require(simd::DetectIndentation("a\r  b\r    c\r  d\r") == 2, "CR indentation detection failed");
         Require(simd::DetectIndentation("a\n\tb\n\tc\n") == 9, "Tab indentation detection failed");
         Require(simd::DetectUtf16(std::string("a\0b\0c\0", 6)) == 1, "UTF16 LE detection failed");

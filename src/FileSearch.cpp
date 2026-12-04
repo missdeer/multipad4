@@ -28,38 +28,18 @@ bool IsLowSurrogate(wchar_t c) noexcept {
     return c >= 0xDC00 && c <= 0xDFFF;
 }
 
-const std::array<bool, 128>& AsciiWordTable() {
-    static const std::array<bool, 128> table = [] {
-        std::array<bool, 128> result{};
-        for (wchar_t c = 0; c < 128; ++c) {
-            WORD type = 0;
-            result[static_cast<size_t>(c)] =
-                c == L'_' || (GetStringTypeW(CT_CTYPE1, &c, 1, &type) != FALSE && (type & (C1_ALPHA | C1_DIGIT)) != 0);
-        }
-        return result;
-    }();
-    return table;
-}
-
-bool IsWordWideChar(wchar_t c) {
-    if (c < 128) return AsciiWordTable()[static_cast<size_t>(c)];
-    WORD type = 0;
-    return GetStringTypeW(CT_CTYPE1, &c, 1, &type) != FALSE && (type & (C1_ALPHA | C1_DIGIT)) != 0;
-}
-
 bool IsWordUtf8At(std::string_view sv, size_t offset, size_t& charBytes) {
     const auto first = static_cast<unsigned char>(sv[offset]);
     if (first < 0x80) {
         charBytes = 1;
-        return AsciiWordTable()[first];
+        return simd::IsAsciiWordChar(first);
     }
     charBytes = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 : first >= 0xC2 ? 2 : 1;
     if (offset + charBytes > sv.size()) throw std::runtime_error("Truncated encoded search input.");
-    wchar_t wc[2]{};
-    const int units =
-        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, sv.data() + offset, static_cast<int>(charBytes), wc, 2);
-    if (!units) throw std::runtime_error("Invalid encoded search input.");
-    return IsWordWideChar(wc[0]);
+    simd::DecodedUtf8Char decoded{};
+    if (!simd::DecodeUtf8Char(sv.substr(offset, charBytes), decoded))
+        throw std::runtime_error("Invalid encoded search input.");
+    return simd::IsWordCodeUnit(decoded.units[0]);
 }
 
 bool IsWordUtf8Before(std::string_view sv, size_t offset, bool prevTailWord) {
@@ -492,9 +472,9 @@ class StreamMatcher {
                 if ((hits->Count() & 4095) == 0) CheckCancel();
                 const size_t finish = found + asciiNeedle.size();
                 const bool prevWord =
-                    found > 0 ? AsciiWordTable()[static_cast<unsigned char>(view[found - 1])] : prevTailWord;
+                    found > 0 ? simd::IsAsciiWordChar(static_cast<unsigned char>(view[found - 1])) : prevTailWord;
                 const bool nextWord =
-                    finish < view.size() && AsciiWordTable()[static_cast<unsigned char>(view[finish])];
+                    finish < view.size() && simd::IsAsciiWordChar(static_cast<unsigned char>(view[finish]));
                 const bool boundaryOk =
                     ((!options.wholeWord && !options.wordStart) || !prevWord) && (!options.wholeWord || !nextWord);
                 if (boundaryOk) {
@@ -547,8 +527,8 @@ class StreamMatcher {
             }
             const size_t startByte = isAscii ? at : wideOffsets[at];
             const size_t endByte = isAscii ? last : wideOffsets[last];
-            const bool prevWord = at > 0 ? IsWordWideChar(wideBuf[WidePrevChar(wideBuf, at)]) : prevTailWord;
-            const bool nextWord = last < wideBuf.size() && IsWordWideChar(wideBuf[last]);
+            const bool prevWord = at > 0 ? simd::IsWordCodeUnit(wideBuf[WidePrevChar(wideBuf, at)]) : prevTailWord;
+            const bool nextWord = last < wideBuf.size() && simd::IsWordCodeUnit(wideBuf[last]);
             const bool boundaryOk =
                 ((!options.wholeWord && !options.wordStart) || !prevWord) && (!options.wholeWord || !nextWord);
             if (boundaryOk) {
@@ -650,8 +630,9 @@ class StreamMatcher {
                                           : rawEndWide;
             if (eof ? (hitStartWide > safeWide) : (hitStartWide >= safeWide)) break;
 
-            const bool prevWord = hitStartWide > 0 && IsWordWideChar(wideBuf[WidePrevChar(wideBuf, hitStartWide)]);
-            const bool nextWord = hitEndWide < wideBuf.size() && IsWordWideChar(wideBuf[hitEndWide]);
+            const bool prevWord =
+                hitStartWide > 0 && simd::IsWordCodeUnit(wideBuf[WidePrevChar(wideBuf, hitStartWide)]);
+            const bool nextWord = hitEndWide < wideBuf.size() && simd::IsWordCodeUnit(wideBuf[hitEndWide]);
             const bool boundaryOk =
                 ((!options.wholeWord && !options.wordStart) || !prevWord) && (!options.wholeWord || !nextWord);
             if (boundaryOk) {

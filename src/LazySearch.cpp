@@ -7,6 +7,7 @@
 #include <boost/regex.hpp>
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <map>
 #include "ThreadPool.h"
 #include "SearchWork.h"
@@ -60,20 +61,32 @@ struct Reader {
     mutable std::map<Position, std::vector<Position>> boundaries;
     unsigned width = 1, codePage = CP_UTF8;
     bool utf8 = true, little = true, dbcs = false;
+    files::DbcsLeadTable leadTable;
     struct Character {
         wchar_t value[2]{};
         unsigned units = 1, bytes = 1;
     };
-    Reader(Document::Snapshot value, files::Encoding codec, const std::atomic<bool>* stop, bool independent = false)
-        : snapshot(std::move(value)), encoding(Plain(codec)), cancel(stop),
-          readCancellation(std::make_unique<work::ReadCancellation>(stop)) {
-        if (independent) session = std::make_unique<Document::ReadSession>(snapshot);
+    void BindEncoding(files::Encoding codec) {
+        encoding = Plain(codec);
         width = encoding == files::Encoding::Utf16LEPlain || encoding == files::Encoding::Utf16BEPlain ? 2 : 1;
         little = encoding != files::Encoding::Utf16BEPlain;
         codePage = files::CodePage(encoding);
         utf8 = width == 1 && codePage == CP_UTF8;
-        CPINFO info{};
-        if (width == 1 && GetCPInfo(codePage, &info)) dbcs = !utf8 && info.MaxCharSize > 1;
+        if (width == 1 && !utf8) {
+            leadTable.Bind(codePage);
+            dbcs = leadTable.maxCharSize > 1;
+        } else {
+            leadTable.Invalidate();
+            dbcs = false;
+        }
+        checkpoints = {{0, 0}};
+        boundaries.clear();
+    }
+    Reader(Document::Snapshot value, files::Encoding codec, const std::atomic<bool>* stop, bool independent = false)
+        : snapshot(std::move(value)), encoding(Plain(codec)), cancel(stop),
+          readCancellation(std::make_unique<work::ReadCancellation>(stop)) {
+        if (independent) session = std::make_unique<Document::ReadSession>(snapshot);
+        BindEncoding(codec);
     }
     void Check() const {
         if (cancel && cancel->load(std::memory_order_relaxed)) throw std::runtime_error("Search cancelled.");
@@ -131,22 +144,32 @@ struct Reader {
             return result;
         }
         auto first = Byte(position);
-        if (utf8 && first < 0x80) {
+        if (first < 0x80 && (utf8 || leadTable.isAsciiCompatible)) {
             result.value[0] = first;
             return result;
         }
         unsigned count = 1;
         if (utf8)
             count = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 : first >= 0xC2 ? 2 : 1;
-        else if (codePage == 54936 && first >= 0x81 && first <= 0xFE && position + 1 < Size()) {
+        else if (leadTable.isGb18030 && first >= 0x81 && first <= 0xFE && position + 1 < Size()) {
             auto next = Byte(position + 1);
             count = next >= 0x30 && next <= 0x39 ? 4 : 2;
-        } else if (IsDBCSLeadByteEx(codePage, first))
+        } else if (leadTable.leadBytes[first])
             count = 2;
         if (count > Size() - position) throw std::runtime_error("Truncated encoded search input.");
         char bytes[4]{};
         for (unsigned i = 0; i < count; ++i)
             bytes[i] = static_cast<char>(Byte(position + i));
+        if (utf8) {
+            simd::DecodedUtf8Char decoded{};
+            if (!simd::DecodeUtf8Char(std::string_view(bytes, count), decoded))
+                throw std::runtime_error("Invalid encoded search input.");
+            result.value[0] = decoded.units[0];
+            result.value[1] = decoded.units[1];
+            result.units = decoded.unitCount;
+            result.bytes = decoded.byteCount;
+            return result;
+        }
         auto units = MultiByteToWideChar(codePage, MB_ERR_INVALID_CHARS, bytes, count, result.value, 2);
         if (!units && GetLastError() == ERROR_INVALID_FLAGS)
             units = MultiByteToWideChar(codePage, 0, bytes, count, result.value, 2);
@@ -210,11 +233,26 @@ struct Reader {
     }
     bool Word(Position position) const {
         if (position >= Size()) return false;
-        auto c = At(position).value[0];
-        WORD type = 0;
-        return c == L'_' || (GetStringTypeW(CT_CTYPE1, &c, 1, &type) && (type & (C1_ALPHA | C1_DIGIT)));
+        if (width == 1 && (utf8 || leadTable.isAsciiCompatible)) {
+            const auto first = Byte(position);
+            if (first < 0x80) {
+                if ((++visits & 1023) == 0) Check();
+                return simd::IsAsciiWordChar(first);
+            }
+        }
+        return simd::IsWordCodeUnit(At(position).value[0]);
     }
-    bool WordBefore(Position position) const { return position && Word(Advance(position, true)); }
+    bool WordBefore(Position position) const {
+        if (!position) return false;
+        if (width == 1 && (utf8 || (!dbcs && leadTable.isAsciiCompatible))) {
+            const auto prev = Byte(position - 1);
+            if (prev < 0x80) {
+                if ((++visits & 1023) == 0) Check();
+                return simd::IsAsciiWordChar(prev);
+            }
+        }
+        return Word(Advance(position, true));
+    }
 };
 struct Iterator {
     using iterator_category = std::bidirectional_iterator_tag;
@@ -415,6 +453,32 @@ void HitArchive::AddCount(size_t count) {
         throw std::runtime_error("Invalid count-only search merge.");
     impl->count += count;
 }
+SearchHit HitArchive::At(size_t index) const {
+    if (!impl->retainOffsets) throw std::runtime_error("Offsets are unavailable for a count-only search.");
+    if (index >= impl->count) throw std::runtime_error("Invalid search result index.");
+    const size_t diskCount = impl->count - impl->pending.size();
+    if (index >= diskCount) {
+        const auto& record = impl->pending[index - diskCount];
+        return {record.start, record.end, {}, record.line, record.lineStart};
+    }
+    if (impl->cachedPage < impl->pages.size()) {
+        const auto& cached = impl->pages[impl->cachedPage];
+        if (index >= cached.first && index < cached.first + cached.count) {
+            const auto& record = impl->cachedRecords[index - cached.first];
+            return {record.start, record.end, {}, record.line, record.lineStart};
+        }
+    }
+    auto page = std::upper_bound(impl->pages.begin(), impl->pages.end(), index,
+                                 [](size_t value, const Impl::PageIndex& item) { return value < item.first; });
+    --page;
+    const auto pageIndex = static_cast<size_t>(page - impl->pages.begin());
+    impl->cachedPage = SIZE_MAX;
+    impl->cachedRecords.resize(page->count);
+    impl->ReadRecords(page->first, impl->cachedRecords.data(), page->count);
+    impl->cachedPage = pageIndex;
+    const auto& record = impl->cachedRecords[index - page->first];
+    return {record.start, record.end, {}, record.line, record.lineStart};
+}
 std::vector<SearchHit> HitArchive::Page(size_t first, size_t count) const {
     if (!impl->retainOffsets) throw std::runtime_error("Offsets are unavailable for a count-only search.");
     if (first > impl->count) throw std::runtime_error("Invalid search result page.");
@@ -482,6 +546,89 @@ struct Search::Impl {
     Position LiteralOffset(size_t index) const {
         return literalBegin + (reader.width == 2 ? index * 2 : literalAscii ? index : wideOffsets[index]);
     }
+    void EnsureWideOffsets() {
+        if (!wideOffsets.empty() || reader.width == 2 || literalAscii) return;
+        size_t byte = 0, character = 0;
+        wideOffsets.resize(literalWide.size() + 1);
+        while (byte < literalBytes.size()) {
+            const auto c = static_cast<unsigned char>(literalBytes[byte]);
+            const size_t width = reader.utf8 ? (c < 0x80   ? 1
+                                                : c < 0xE0 ? 2
+                                                : c < 0xF0 ? 3
+                                                           : 4)
+                                             : reader.leadTable.CharWidth(literalBytes, byte);
+            wideOffsets[character++] = static_cast<uint32_t>(byte);
+            if (character < literalWide.size() && literalWide[character - 1] >= 0xD800 &&
+                literalWide[character - 1] <= 0xDBFF && literalWide[character] >= 0xDC00 &&
+                literalWide[character] <= 0xDFFF)
+                wideOffsets[character++] = static_cast<uint32_t>(byte);
+            byte += width;
+        }
+        if (character != literalWide.size()) throw std::runtime_error("Invalid character mapping in search input.");
+        wideOffsets.back() = static_cast<uint32_t>(literalBytes.size());
+    }
+    size_t TailByteOffset(size_t targetWide) {
+        if (!wideOffsets.empty() || reader.width == 2 || literalAscii)
+            return static_cast<size_t>(LiteralOffset(targetWide) - literalBegin);
+        if (targetWide >= literalWide.size()) return literalBytes.size();
+        if (targetWide == 0) return 0;
+        if (reader.utf8) {
+            size_t byte = literalBytes.size();
+            size_t wide = literalWide.size();
+            while (wide > targetWide && byte > 0) {
+                --byte;
+                while (byte > 0 && (static_cast<unsigned char>(literalBytes[byte]) & 0xC0) == 0x80)
+                    --byte;
+                --wide;
+                if (wide > 0 && literalWide[wide] >= 0xDC00 && literalWide[wide] <= 0xDFFF &&
+                    literalWide[wide - 1] >= 0xD800 && literalWide[wide - 1] <= 0xDBFF)
+                    --wide;
+            }
+            return byte;
+        }
+        if (!files::IsStatefulCodePage(reader.codePage) && reader.codePage != 42) {
+            size_t byte = 0, character = 0;
+            while (byte < literalBytes.size() && character < targetWide) {
+                const size_t width = reader.leadTable.CharWidth(literalBytes, byte);
+                ++character;
+                if (character < literalWide.size() && literalWide[character - 1] >= 0xD800 &&
+                    literalWide[character - 1] <= 0xDBFF && literalWide[character] >= 0xDC00 &&
+                    literalWide[character] <= 0xDFFF)
+                    ++character;
+                byte += width;
+            }
+            return byte;
+        }
+        EnsureWideOffsets();
+        return wideOffsets[targetWide];
+    }
+    size_t WideIndexForByteOffset(size_t rel) {
+        if (reader.width == 2) return rel / 2;
+        if (literalAscii) return rel;
+        if (rel == 0) return 0;
+        if (rel >= literalBytes.size()) return literalWide.size();
+        if (wideOffsets.empty() && rel <= 64 &&
+            (reader.utf8 || (!files::IsStatefulCodePage(reader.codePage) && reader.codePage != 42))) {
+            size_t byte = 0, character = 0;
+            while (byte < rel && byte < literalBytes.size()) {
+                const auto c = static_cast<unsigned char>(literalBytes[byte]);
+                const size_t width = reader.utf8 ? (c < 0x80   ? 1
+                                                    : c < 0xE0 ? 2
+                                                    : c < 0xF0 ? 3
+                                                               : 4)
+                                                 : reader.leadTable.CharWidth(literalBytes, byte);
+                ++character;
+                if (character < literalWide.size() && literalWide[character - 1] >= 0xD800 &&
+                    literalWide[character - 1] <= 0xDBFF && literalWide[character] >= 0xDC00 &&
+                    literalWide[character] <= 0xDFFF)
+                    ++character;
+                byte += width;
+            }
+            return character;
+        }
+        EnsureWideOffsets();
+        return static_cast<size_t>(std::lower_bound(wideOffsets.begin(), wideOffsets.end(), rel) - wideOffsets.begin());
+    }
     void LoadLiteral(Position begin, Position end) {
         reader.Check();
         literalBegin = begin;
@@ -499,20 +646,18 @@ struct Search::Impl {
                             (static_cast<unsigned char>(literalBytes[count - 1]) << 8);
                 if (!reader.little) unit = (unit >> 8) | ((unit & 255) << 8);
                 if (unit >= 0xD800 && unit <= 0xDBFF) count -= 2;
-            } else if (reader.dbcs) {
-                size_t position = 0;
-                while (position < count) {
-                    const auto c = static_cast<unsigned char>(literalBytes[position]);
-                    size_t width = c < 0x80 ? 1 : IsDBCSLeadByteEx(reader.codePage, c) ? 2 : 1;
-                    if (reader.codePage == 54936 && c >= 0x81 && c <= 0xFE) {
-                        auto next = static_cast<unsigned char>(literalBytes[position + 1]);
-                        width = next >= 0x30 && next <= 0x39 ? 4 : 2;
+            } else if (reader.dbcs && (reader.leadTable.isGb18030 || reader.leadTable.hasLeadBytes)) {
+                if (!(reader.leadTable.isAsciiCompatible &&
+                      simd::IsAscii(std::string_view(literalBytes.data(), count)))) {
+                    size_t position = 0;
+                    while (position < count) {
+                        const size_t width = reader.leadTable.CharWidth(literalBytes, position);
+                        if (position + width > count) {
+                            count = position;
+                            break;
+                        }
+                        position += width;
                     }
-                    if (position + width > count) {
-                        count = position;
-                        break;
-                    }
-                    position += width;
                 }
             }
         }
@@ -521,39 +666,39 @@ struct Search::Impl {
         wideOffsets.clear();
         asciiLiteral = false;
         if (fastLiteral) return;
-        literalAscii = reader.width == 1 && simd::IsAscii(literalBytes);
-        if (literalAscii && !asciiNeedle.empty()) {
-            asciiLiteral = true;
-            foldedBytes = literalBytes;
-            if (!options.matchCase) FoldAscii(foldedBytes);
+        const bool plainAscii = reader.width == 1 && (reader.utf8 || reader.leadTable.isAsciiCompatible);
+        literalAscii = plainAscii && simd::IsAscii(literalBytes);
+        if (literalAscii) {
+            if (!asciiNeedle.empty()) {
+                asciiLiteral = true;
+                foldedBytes = literalBytes;
+                if (!options.matchCase) FoldAscii(foldedBytes);
+                return;
+            }
+            literalWide.resize(literalBytes.size());
+            const auto* src = reinterpret_cast<const unsigned char*>(literalBytes.data());
+            auto* dst = literalWide.data();
+            for (size_t i = 0; i < literalBytes.size(); ++i)
+                dst[i] = src[i];
+            return;
+        }
+        if (reader.utf8) {
+            if (!literalBytes.empty()) {
+                const int needed = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, literalBytes.data(),
+                                                       static_cast<int>(literalBytes.size()), nullptr, 0);
+                if (needed <= 0) throw files::InvalidByteSequence("Invalid UTF-8.");
+                literalWide.resize(static_cast<size_t>(needed));
+                if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, literalBytes.data(),
+                                         static_cast<int>(literalBytes.size()), literalWide.data(), needed))
+                    throw files::InvalidByteSequence("Invalid UTF-8.");
+            }
             return;
         }
         auto utf8 = files::Decode(literalBytes, reader.encoding, false).utf8;
         literalWide = files::FromUtf8(utf8);
-        literalAscii = reader.width == 1 && literalWide.size() == literalBytes.size() &&
-                       std::all_of(literalBytes.begin(), literalBytes.end(), [](unsigned char c) { return c < 128; });
-        if (reader.width == 2 || literalAscii) return;
-        size_t byte = 0, character = 0;
-        wideOffsets.resize(literalWide.size() + 1);
-        while (byte < literalBytes.size()) {
-            auto c = static_cast<unsigned char>(literalBytes[byte]);
-            size_t width = 1;
-            if (reader.utf8)
-                width = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
-            else if (reader.codePage == 54936 && c >= 0x81 && c <= 0xFE) {
-                auto next = static_cast<unsigned char>(literalBytes[byte + 1]);
-                width = next >= 0x30 && next <= 0x39 ? 4 : 2;
-            } else if (IsDBCSLeadByteEx(reader.codePage, c))
-                width = 2;
-            wideOffsets[character++] = static_cast<uint32_t>(byte);
-            if (character < literalWide.size() && literalWide[character - 1] >= 0xD800 &&
-                literalWide[character - 1] <= 0xDBFF && literalWide[character] >= 0xDC00 &&
-                literalWide[character] <= 0xDFFF)
-                wideOffsets[character++] = static_cast<uint32_t>(byte);
-            byte += width;
-        }
-        if (character != literalWide.size()) throw std::runtime_error("Invalid character mapping in search input.");
-        wideOffsets.back() = static_cast<uint32_t>(literalBytes.size());
+        if (!plainAscii)
+            literalAscii =
+                reader.width == 1 && literalWide.size() == literalBytes.size() && simd::IsAscii(literalBytes);
     }
     std::optional<SearchHit> Literal(Position begin, Position end) {
         auto cursor = begin;
@@ -577,17 +722,13 @@ struct Search::Impl {
                     found = bytes.find(needle, found + 1);
                 }
             } else {
-                size_t first = reader.width == 2 ? static_cast<size_t>((cursor - literalBegin) / 2)
-                               : literalAscii
-                                   ? static_cast<size_t>(cursor - literalBegin)
-                                   : static_cast<size_t>(std::lower_bound(wideOffsets.begin(), wideOffsets.end(),
-                                                                          cursor - literalBegin) -
-                                                         wideOffsets.begin());
+                size_t first = WideIndexForByteOffset(static_cast<size_t>(cursor - literalBegin));
                 while (first <= literalWide.size()) {
                     auto found = FindStringOrdinal(FIND_FROMSTART, literalWide.data() + first,
                                                    static_cast<int>(literalWide.size() - first), options.pattern.data(),
                                                    static_cast<int>(options.pattern.size()), !options.matchCase);
                     if (found < 0) break;
+                    EnsureWideOffsets();
                     auto at = first + found, last = at + options.pattern.size();
                     auto start = LiteralOffset(at), finish = LiteralOffset(last);
                     if (finish > end) break;
@@ -605,7 +746,7 @@ struct Search::Impl {
                 auto overlap = (std::min)(literalWide.size(), options.pattern.size() + 2);
                 auto first = literalWide.size() - overlap;
                 if (first && literalWide[first] >= 0xDC00 && literalWide[first] <= 0xDFFF) --first;
-                next = LiteralOffset(first);
+                next = literalBegin + TailByteOffset(first);
             }
             if (next <= cursor) next = reader.Advance(cursor, false);
             cursor = next;
@@ -643,20 +784,14 @@ struct Search::Impl {
                     }
                 }
             } else {
-                auto index = [&](Position position) {
-                    return reader.width == 2 ? static_cast<size_t>((position - literalBegin) / 2)
-                           : literalAscii ? static_cast<size_t>(position - literalBegin)
-                                          : static_cast<size_t>(std::lower_bound(wideOffsets.begin(), wideOffsets.end(),
-                                                                                 position - literalBegin) -
-                                                                wideOffsets.begin());
-                };
-                const auto first = index(lower);
-                auto last = index(end);
+                const auto first = WideIndexForByteOffset(static_cast<size_t>(lower - literalBegin));
+                auto last = WideIndexForByteOffset(static_cast<size_t>(end - literalBegin));
                 while (last > first) {
                     const auto found = FindStringOrdinal(FIND_FROMEND, literalWide.data() + first,
                                                          static_cast<int>(last - first), options.pattern.data(),
                                                          static_cast<int>(options.pattern.size()), !options.matchCase);
                     if (found < 0) break;
+                    EnsureWideOffsets();
                     const auto at = first + found, finish = at + options.pattern.size();
                     const auto start = LiteralOffset(at), stop = LiteralOffset(finish);
                     if (acceptable(start, stop)) return SearchHit{start, stop, {{start, stop, true}}};
@@ -711,16 +846,11 @@ struct Search::Impl {
             reverseUpper = upper;
         }
         reader.Check();
-        size_t first = 0, last = reverseRegex->Count();
-        while (first < last) {
-            const auto middle = first + (last - first) / 2;
-            if (reverseRegex->Page(middle, 1)[0].end <= upper)
-                first = middle + 1;
-            else
-                last = middle;
-        }
+        const size_t first = upper == (std::numeric_limits<Position>::max)()
+                                 ? reverseRegex->Count()
+                                 : reverseRegex->FirstEndingAtOrAfter(upper + 1);
         if (!first) return {};
-        auto hit = reverseRegex->Page(first - 1, 1)[0];
+        auto hit = reverseRegex->At(first - 1);
         hit.captures.push_back({hit.start, hit.end, true});
         return hit;
     }

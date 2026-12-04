@@ -25,7 +25,13 @@ int main() {
             const auto position = random() % 3000;
             const auto found = std::lower_bound(expected.begin(), expected.end(), position, [](const auto& hit, auto value) { return hit.end < value; });
             Check(archive.FirstEndingAtOrAfter(position) == static_cast<size_t>(found - expected.begin()));
-            if (i % 17 == 0) archive.Page(random() % expected.size(), 1);
+            if (i % 17 == 0) {
+                const auto idx = random() % expected.size();
+                Check(archive.Page(idx, 1)[0].end == expected[idx].end);
+                const auto single = archive.At(idx);
+                Check(single.start == expected[idx].start && single.end == expected[idx].end &&
+                      single.line == expected[idx].line && single.lineStart == expected[idx].lineStart);
+            }
         }
         large::HitArchive merged;
         merged.Append({0, 0, {}, 0, 0}); merged.AppendArchive(archive);

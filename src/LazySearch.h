@@ -31,6 +31,7 @@ class HitArchive {
     size_t Count() const;
     bool RetainsOffsets() const;
     void AddCount(size_t count);
+    SearchHit At(size_t index) const;
     std::vector<SearchHit> Page(size_t first, size_t count) const;
     size_t FirstEndingAtOrAfter(Position position) const;
 };

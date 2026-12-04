@@ -76,6 +76,11 @@ struct EditorDocument {
     std::wstring publishedUntitled, publishedTitle;
     size_t publishedTabIndex = 0;
     files::Encoding encoding = files::Encoding::Utf8;
+    mutable files::DbcsLeadTable dbcsLeadTable;
+    const files::DbcsLeadTable& BoundDbcsLeadTable() const {
+        dbcsLeadTable.Bind(files::CodePage(encoding));
+        return dbcsLeadTable;
+    }
     std::wstring language = L"Text";
     SearchState search;
     DocumentStyleState style;

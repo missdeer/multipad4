@@ -1563,6 +1563,23 @@ bool IsAscii(std::string_view text) noexcept {
     if (!text.empty()) std::memcpy(tail, text.data(), text.size());
     return !CheckUTF7(tail, static_cast<DWORD>(text.size() % sizeof(tail)));
 }
+const std::array<bool, 128>& AsciiWordTable() noexcept {
+    static const std::array<bool, 128> table = [] {
+        std::array<bool, 128> result{};
+        for (wchar_t c = 0; c < 128; ++c) {
+            WORD type = 0;
+            result[static_cast<size_t>(c)] =
+                c == L'_' || (GetStringTypeW(CT_CTYPE1, &c, 1, &type) != FALSE && (type & (C1_ALPHA | C1_DIGIT)) != 0);
+        }
+        return result;
+    }();
+    return table;
+}
+bool IsWordCodeUnit(wchar_t c) noexcept {
+    if (c < 128) return AsciiWordTable()[static_cast<size_t>(c)];
+    WORD type = 0;
+    return GetStringTypeW(CT_CTYPE1, &c, 1, &type) != FALSE && (type & (C1_ALPHA | C1_DIGIT)) != 0;
+}
 Utf8Metrics MeasureUtf8(std::string_view text, size_t column, size_t tabWidth) noexcept {
     Utf8Metrics result{0, column};
     const auto highBits = _mm_set1_epi8(-64), continuation = _mm_set1_epi8(-128);

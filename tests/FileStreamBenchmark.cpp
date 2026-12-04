@@ -75,6 +75,28 @@ int main(int argc, char**) {
                 if (files::StreamMatcher::Supports({unsafePat, true, true, false, false, false}))
                     throw std::runtime_error("Unsafe regex entered streaming fast path");
             }
+            // Verify Unicode word-boundary classification and invalid UTF-8 rejection.
+            {
+                const std::string uniSample = "αβ_1 éneedle中 needle_2 。needle";
+                const auto uniSnapshot =
+                    large::Document::FromUtf8(std::make_shared<const std::string>(uniSample))->Capture();
+                const large::SearchOptions uniOpts{L"needle", false, true, true, false, false};
+                const auto expected = files::SearchSnapshot(uniSnapshot, uniOpts, stop).archive;
+                files::StreamMatcher matcher(uniOpts, stop);
+                matcher.Feed(uniSample);
+                matcher.Finish();
+                if (matcher.hits->Count() != expected->Count() || matcher.hits->Count() != 1)
+                    throw std::runtime_error("Unicode whole-word stream count mismatch");
+                bool invalidRejected = false;
+                try {
+                    files::StreamMatcher bad(uniOpts, stop);
+                    bad.Feed("needle\xED\xA0\x80");
+                    bad.Finish();
+                } catch (const std::runtime_error&) {
+                    invalidRejected = true;
+                }
+                if (!invalidRejected) throw std::runtime_error("StreamMatcher accepted invalid UTF-8 at word boundary");
+            }
         }
         if (argc > 1) { puts("Stream literal chunk parity passed."); return 0; }
         std::filesystem::create_directories(root);

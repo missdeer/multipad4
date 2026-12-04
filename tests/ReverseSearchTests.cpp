@@ -136,6 +136,53 @@ int main(int argc, char** argv) {
                 large::Search retained(source->Capture(), files::Encoding::Utf8, options), fresh(source->Capture(), files::Encoding::Utf8, options);
                 Equal(retained.Next(source->Size(), 0, true), Reference(fresh, options, source->Size(), 0));
             }
+            // LoadLiteral lazy wideOffsets accuracy: unhit multi-byte blocks before/after hit blocks.
+            {
+                std::string multi;
+                const std::string unit = "中😀 alpha ";
+                while (multi.size() < 2 * 1024 * 1024 + 50000) multi += unit;
+                const auto hitPos = multi.size();
+                multi += "中😀 TargetMarker end ";
+                while (multi.size() < 3 * 1024 * 1024 + 100000) multi += unit;
+                auto source = large::Document::FromUtf8(std::make_shared<const std::string>(multi));
+                large::SearchOptions opts{L"targetmarker", false, false, true}; opts.workers = 1;
+                large::Search fwd(source->Capture(), files::Encoding::Utf8, opts);
+                auto fhit = fwd.Next(0, source->Size());
+                Require(fhit && fhit->start == hitPos + std::string("中😀 ").size() &&
+                        fhit->end == fhit->start + std::string("TargetMarker").size());
+                large::Search rev(source->Capture(), files::Encoding::Utf8, opts);
+                auto rhit = rev.Next(source->Size(), 0, true);
+                Equal(rhit, fhit);
+                // Pure-ASCII block with non-ASCII needle (eliminates redundant ASCII scan while staying exact).
+                auto asciiSource = large::Document::FromUtf8(
+                    std::make_shared<const std::string>(std::string(2 * 1024 * 1024 + 123, 'a') + "日本語"));
+                large::Search asciiSearch(asciiSource->Capture(), files::Encoding::Utf8, {L"日本語", false, false});
+                auto ahit = asciiSearch.Next(0, asciiSource->Size());
+                Require(ahit && ahit->start == 2 * 1024 * 1024 + 123);
+            }
+            // Reverse fixed-regex HitArchive binary search across spilled pages (>4096 hits), lower-bound resets, and partial bounds.
+            {
+                std::string dense;
+                while (dense.size() < 200 * 1024) dense += "Needle aa ";
+                auto source = large::Document::FromUtf8(std::make_shared<const std::string>(dense));
+                large::SearchOptions opts{L"Needle", true, true}; opts.workers = 1;
+                large::Search retained(source->Capture(), files::Encoding::Utf8, opts);
+                auto pos = source->Size();
+                for (int i = 0; i < 600; ++i) {
+                    large::Search fresh(source->Capture(), files::Encoding::Utf8, opts);
+                    auto expected = Reference(fresh, opts, pos, 0);
+                    auto actual = retained.Next(pos, 0, true);
+                    Equal(actual, expected);
+                    if (!actual) break;
+                    pos = actual->start;
+                }
+                // Query ending mid-match must return the previous complete match, and lower-bound change must rebuild.
+                large::Search freshMid(source->Capture(), files::Encoding::Utf8, opts);
+                Equal(retained.Next(13, 0, true), Reference(freshMid, opts, 13, 0));
+                large::Search freshLower(source->Capture(), files::Encoding::Utf8, opts);
+                Equal(retained.Next(50, 10, true), Reference(freshLower, opts, 50, 10));
+                Require(!retained.Next(4, 0, true).has_value());
+            }
             puts("100 Previous operations, overlaps, bounds, encodings and captures passed.");
         }
         std::filesystem::remove_all(dir); return 0;
