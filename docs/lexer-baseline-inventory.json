@@ -3626,121 +3626,121 @@
       "path": "src/CompletionIndent.cpp",
       "references": [
         {
-          "line": 74,
+          "line": 86,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 95,
+          "line": 107,
           "symbols": [
             "NP2LEX_AUTOIT3"
           ]
         },
         {
-          "line": 96,
+          "line": 108,
           "symbols": [
             "NP2LEX_BASH"
           ]
         },
         {
-          "line": 122,
+          "line": 134,
           "symbols": [
             "NP2LEX_CMAKE"
           ]
         },
         {
-          "line": 140,
+          "line": 152,
           "symbols": [
             "NP2LEX_CPP"
           ]
         },
         {
-          "line": 141,
+          "line": 153,
           "symbols": [
             "NP2LEX_RESOURCESCRIPT"
           ]
         },
         {
-          "line": 143,
+          "line": 155,
           "symbols": [
             "NP2LEX_INNOSETUP"
           ]
         },
         {
-          "line": 145,
+          "line": 157,
           "symbols": [
             "NP2LEX_JULIA"
           ]
         },
         {
-          "line": 154,
+          "line": 166,
           "symbols": [
             "NP2LEX_LUA"
           ]
         },
         {
-          "line": 161,
+          "line": 173,
           "symbols": [
             "NP2LEX_MAKEFILE"
           ]
         },
         {
-          "line": 173,
+          "line": 185,
           "symbols": [
             "NP2LEX_MATLAB"
           ]
         },
         {
-          "line": 199,
+          "line": 211,
           "symbols": [
             "NP2LEX_NSIS"
           ]
         },
         {
-          "line": 200,
+          "line": 212,
           "symbols": [
             "NP2LEX_PASCAL"
           ]
         },
         {
-          "line": 201,
+          "line": 213,
           "symbols": [
             "NP2LEX_RUBY"
           ]
         },
         {
-          "line": 208,
+          "line": 220,
           "symbols": [
             "NP2LEX_SQL"
           ]
         },
         {
-          "line": 239,
+          "line": 251,
           "symbols": [
             "NP2LEX_VISUALBASIC"
           ]
         },
         {
-          "line": 240,
+          "line": 252,
           "symbols": [
             "NP2LEX_VBSCRIPT"
           ]
         },
         {
-          "line": 241,
+          "line": 253,
           "symbols": [
             "NP2LEX_VERILOG"
           ]
         },
         {
-          "line": 242,
+          "line": 254,
           "symbols": [
             "NP2LEX_VHDL"
           ]
         },
         {
-          "line": 248,
+          "line": 260,
           "symbols": [
             "GetDocumentLexer"
           ]
@@ -5491,7 +5491,7 @@
   "applicationBindings": [
     {
       "path": "src/StyleManager.cpp",
-      "sha256": "cf7a864ddfb1cfa304c3c32ce8dc86cbee47834d8ff289ef16f94372b0ccc0cf",
+      "sha256": "7636bb163733aaa77e50f686f28e5c3fddecd7743553542d57662934e9701b58",
       "rules": [
         {
           "line": 171,
@@ -5637,7 +5637,7 @@
     },
     {
       "path": "src/Session.cpp",
-      "sha256": "548b819c34f3a288d97eec58ab66ebb9e60642f7bae28c062893a813f6b98a02",
+      "sha256": "d4c84987aa891282c9115d09db80b70e4553b65574a14799de89b240271ebe87",
       "rules": [
         {
           "line": 10,
@@ -5777,7 +5777,7 @@
     },
     {
       "path": "src/LexerDetection.cpp",
-      "sha256": "81b51d205570283e20a080ca8af5832f28d11a9c1bd678128cfa3e92d6bf39ad",
+      "sha256": "3c658caa59980b7ecab2ca1a3ef8d6462d1d625bd7dc31aef028902962ea91ca",
       "rules": [
         {
           "line": 4,

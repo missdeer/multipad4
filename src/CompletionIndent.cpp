@@ -4,6 +4,7 @@
 #include "StyleManager.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
 #include "resource.h"
+#include <algorithm>
 #include <cstdlib>
 #include <cctype>
 #include <cstring>
@@ -24,14 +25,14 @@ void* Allocate(size_t size) {
     return calloc(1, size);
 }
 LRESULT IndentationBytes(EditorDocument& document, LRESULT start, LRESULT length) {
+    if (length <= 0) return 0;
+    const auto segments = document.Segments(static_cast<size_t>(start), static_cast<size_t>(length));
     LRESULT indentation = 0;
-    while (indentation < length) {
-        const auto count = (std::min)(length - indentation, LRESULT(65536));
-        const auto* bytes =
-            reinterpret_cast<const char*>(document.Send(SCI_GETRANGEPOINTER, start + indentation, count));
-        if (!bytes) throw std::runtime_error("Cannot read indentation.");
+    const auto space = _mm_set1_epi8(' '), tab = _mm_set1_epi8('\t');
+    for (const std::string_view segment : {segments.first, segments.second}) {
+        const char* bytes = segment.data();
+        const LRESULT count = static_cast<LRESULT>(segment.size());
         LRESULT spaces = 0;
-        const auto space = _mm_set1_epi8(' '), tab = _mm_set1_epi8('\t');
         while (spaces + 16 <= count) {
             const auto value = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes + spaces));
             const auto other = static_cast<unsigned>(~_mm_movemask_epi8(
@@ -51,16 +52,27 @@ LRESULT IndentationBytes(EditorDocument& document, LRESULT start, LRESULT length
     return indentation;
 }
 bool ContainsTransaction(EditorDocument& document, LRESULT first, LRESULT last) {
-    std::string overlap;
-    while (first < last) {
-        auto chunk = document.Range(first, static_cast<size_t>((std::min)(last - first, LRESULT(16384))));
-        first += chunk.size();
-        const auto nul = chunk.find('\0');
-        if (nul != std::string::npos) chunk.resize(nul);
-        overlap += chunk;
-        if (StrStrIA(overlap.c_str(), "transaction")) return true;
-        if (nul != std::string::npos) return false;
-        if (overlap.size() > 10) overlap.erase(0, overlap.size() - 10);
+    if (last <= first) return false;
+    const auto segments = document.Segments(static_cast<size_t>(first), static_cast<size_t>(last - first));
+    constexpr std::string_view needle = "transaction";
+    auto eq = [](char a, char b) noexcept {
+        return (a >= 'A' && a <= 'Z' ? static_cast<char>(a + ('a' - 'A')) : a) == b;
+    };
+    std::string bridge;
+    for (const std::string_view segment : {segments.first, segments.second}) {
+        if (segment.empty()) continue;
+        const size_t nul = segment.find('\0');
+        const auto view = segment.substr(0, nul);
+        if (!bridge.empty()) {
+            const size_t prefix = (std::min)(view.size(), needle.size() - 1);
+            bridge.append(view.substr(0, prefix));
+            if (std::search(bridge.begin(), bridge.end(), needle.begin(), needle.end(), eq) != bridge.end())
+                return true;
+        }
+        if (std::search(view.begin(), view.end(), needle.begin(), needle.end(), eq) != view.end()) return true;
+        if (nul != std::string_view::npos) return false;
+        const size_t keep = (std::min)(view.size(), needle.size() - 1);
+        bridge.assign(view.substr(view.size() - keep));
     }
     return false;
 }
@@ -289,14 +301,14 @@ void ApplyDocumentAutoIndent(EditorDocument& d) {
         AutoIndentType indent = AutoIndentType_None;
         LRESULT iIndentLen = 0;
         int commentStyle = 0;
-        {
-            const auto* prefix =
-                reinterpret_cast<const char*>(d.Send(SCI_GETRANGEPOINTER, previousStart, prefixLength));
-            if (!prefix) {
-                free(pLineBuf);
-                throw std::runtime_error("Cannot read indentation prefix.");
-            }
-            memcpy(pLineBuf, prefix, static_cast<size_t>(prefixLength));
+        try {
+            const auto segments = d.Segments(static_cast<size_t>(previousStart), static_cast<size_t>(prefixLength));
+            memcpy(pLineBuf, segments.first.data(), segments.first.size());
+            if (!segments.second.empty())
+                memcpy(pLineBuf + segments.first.size(), segments.second.data(), segments.second.size());
+        } catch (...) {
+            free(pLineBuf);
+            throw;
         }
 
         int ch = tailAt(iPrevLineLength - 2);

@@ -374,10 +374,9 @@ bool MainFrame::SaveTo(EditorDocument& document, const std::filesystem::path& in
             return true;
         }
         PrepareFileSave(*this, document);
-        if (document.LargeFile() &&
-            (document.encoding == files::Encoding::Utf8 || document.encoding == files::Encoding::Utf8Bom ||
-             document.encoding == files::Encoding::Utf16LE || document.encoding == files::Encoding::Utf16BE ||
-             document.encoding == files::Encoding::Utf16LEPlain || document.encoding == files::Encoding::Utf16BEPlain))
+        if (document.encoding == files::Encoding::Utf8 || document.encoding == files::Encoding::Utf8Bom ||
+            document.encoding == files::Encoding::Utf16LE || document.encoding == files::Encoding::Utf16BE ||
+            document.encoding == files::Encoding::Utf16LEPlain || document.encoding == files::Encoding::Utf16BEPlain)
             document.SaveStreaming(path);
         else {
             std::string output;

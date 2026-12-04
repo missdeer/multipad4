@@ -136,6 +136,7 @@ std::string Encode(const Text& text);
 size_t EncodedByteLength(std::string_view utf8, Encoding encoding, bool includeBom = true);
 // Synchronous: borrowed UTF-8 bytes remain owned by text until consume returns.
 void EncodeChunks(const Text& text, const ChunkConsumer& consume);
+void EncodeChunks(std::string_view utf8, Encoding encoding, const ChunkConsumer& consume);
 std::string EncodeLossy(const Text& text);
 Text Decode(std::string_view bytes, Encoding encoding, bool stripBom = true);
 struct FileTimes {

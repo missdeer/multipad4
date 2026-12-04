@@ -20,12 +20,12 @@ auto webLinkAllowed = [&](Sci_PositionU begin, Sci_PositionU end) noexcept {
     return true;
 };
 for (Sci_PositionU scan = startPos; scan < emailLimit;) {
-    const bool first = scan < emailView.length1;
-    const char* segment = first ? emailView.segment1 : emailView.segment2;
-    const Sci_PositionU limit = std::min(emailLimit, first ? emailView.length1 : emailView.length);
-    const char* at = static_cast<const char*>(memchr(segment + scan, '@', limit - scan));
+    size_t available = 0;
+    const char* segment = emailView.SegmentAt(scan, available);
+    const Sci_PositionU limit = std::min(emailLimit, scan + available);
+    const char* at = static_cast<const char*>(memchr(segment, '@', limit - scan));
     if (!at) { scan = limit; continue; }
-    const Sci_PositionU middle = at - segment;
+    const Sci_PositionU middle = scan + static_cast<Sci_PositionU>(at - segment);
     scan = middle + 1;
     Sci_PositionU begin = middle, end = scan;
     while (begin > startPos && localChar(emailView[begin - 1])) --begin;

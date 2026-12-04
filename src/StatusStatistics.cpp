@@ -37,8 +37,15 @@ bool StatusStatistics::Update(const EditorDocument& d) {
         auto end = (std::min)(last, checkpoint.position + 16384);
         if (end < last) end = d.Send(SCI_POSITIONBEFORE, end + 1);
         if (end <= checkpoint.position) end = (std::min)(last, d.Send(SCI_POSITIONAFTER, checkpoint.position));
-        const auto measured =
-            simd::MeasureUtf8(d.Range(checkpoint.position, end - checkpoint.position), checkpoint.column, tabWidth);
+        const auto segments =
+            d.Segments(static_cast<size_t>(checkpoint.position), static_cast<size_t>(end - checkpoint.position));
+        auto measured =
+            simd::MeasureUtf8(segments.first, static_cast<size_t>(checkpoint.column), static_cast<size_t>(tabWidth));
+        if (!segments.second.empty()) {
+            const auto tail = simd::MeasureUtf8(segments.second, measured.column, static_cast<size_t>(tabWidth));
+            measured.characters += tail.characters;
+            measured.column = tail.column;
+        }
         checkpoint = {end, checkpoint.characters + static_cast<intptr_t>(measured.characters),
                       static_cast<intptr_t>(measured.column)};
     };

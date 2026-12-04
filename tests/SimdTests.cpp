@@ -205,6 +205,58 @@ int main() {
                 }
             }
         }
+        // Verify segmented AnalyzeLineEndings, DetectIndentation, and MeasureUtf8 across all split points and guard pages.
+        for (const std::string_view corpus : {
+                 std::string_view(""),
+                 std::string_view("\r\n"),
+                 std::string_view("a\r\nb\rc\n\r\nd\r\n"),
+                 std::string_view("\r\n\r\n\r\n"),
+                 std::string_view("a\r  b\r    c\r  d\r"),
+                 std::string_view("  \r\n    /**\r\n     * doc\r\n     */\r\n"),
+                 std::string_view("\t\ta\n\t\tb\n"),
+                 std::string_view("        "),
+                 std::string_view("    single_line_no_eol"),
+                 std::string_view("a\t中😀\tb\r\nc\t𠮷\t"),
+             }) {
+            for (size_t split = 0; split <= corpus.size(); ++split) {
+                const auto a = corpus.substr(0, split);
+                const auto b = corpus.substr(split);
+                char* pA = memory + 2 * page - a.size();
+                if (!a.empty()) std::memcpy(pA, a.data(), a.size());
+                const std::string_view first(a.empty() ? "" : pA, a.size());
+                std::string scratch(b);
+                const std::string_view second(scratch);
+                for (int preferred = 0; preferred < 3; ++preferred) {
+                    const auto expected = simd::AnalyzeLineEndings(corpus, preferred);
+                    const auto actual = simd::AnalyzeLineEndings(first, second, preferred);
+                    Require(std::equal(std::begin(expected.linesCount), std::end(expected.linesCount), actual.linesCount) &&
+                                actual.iEOLMode == expected.iEOLMode &&
+                                actual.bInconsistent == expected.bInconsistent &&
+                                actual.totalLineCount == expected.totalLineCount,
+                            "Segmented AnalyzeLineEndings differed at seam");
+                }
+                Require(simd::DetectIndentation(first, second) == simd::DetectIndentation(corpus),
+                        "Segmented DetectIndentation differed at seam");
+                const auto expectedM = simd::MeasureUtf8(corpus, 3, 5);
+                const auto m1 = simd::MeasureUtf8(first, 3, 5);
+                const auto m2 = simd::MeasureUtf8(second, m1.column, 5);
+                Require(m1.characters + m2.characters == expectedM.characters && m2.column == expectedM.column,
+                        "Segmented MeasureUtf8 differed at seam");
+                // Also test second abutting guard page with first in separate storage.
+                char* pB = memory + 2 * page - b.size();
+                if (!b.empty()) std::memcpy(pB, b.data(), b.size());
+                const std::string_view firstCopy(a);
+                const std::string_view secondGuard(b.empty() ? "" : pB, b.size());
+                const auto actualGuard = simd::AnalyzeLineEndings(firstCopy, secondGuard, 0);
+                const auto expectedGuard = simd::AnalyzeLineEndings(corpus, 0);
+                Require(std::equal(std::begin(expectedGuard.linesCount), std::end(expectedGuard.linesCount),
+                                   actualGuard.linesCount) &&
+                            actualGuard.iEOLMode == expectedGuard.iEOLMode,
+                        "Segmented AnalyzeLineEndings differed at guard page");
+                Require(simd::DetectIndentation(firstCopy, secondGuard) == simd::DetectIndentation(corpus),
+                        "Segmented DetectIndentation differed at guard page");
+            }
+        }
         std::cout << "SIMD guard-page, encoding, newline, indentation, graphics checks passed\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

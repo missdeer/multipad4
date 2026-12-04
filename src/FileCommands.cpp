@@ -491,21 +491,31 @@ void PrepareFileSave(MainFrame& frame, EditorDocument& document) {
                 auto position = end;
                 while (position > start) {
                     const auto base = (std::max)(start, position - chunkSize);
-                    const auto* bytes =
-                        reinterpret_cast<const char*>(document.Send(SCI_GETRANGEPOINTER, base, position - base));
-                    if (!bytes) throw std::runtime_error("Cannot read document for trailing blank removal.");
-                    while (position > base && (bytes[position - base - 1] == ' ' || bytes[position - base - 1] == '\t'))
-                        --position;
-                    if (position != base) break;
+                    const auto segments =
+                        document.Segments(static_cast<size_t>(base), static_cast<size_t>(position - base));
+                    bool stopped = false;
+                    for (const std::string_view segment : {segments.second, segments.first}) {
+                        if (segment.empty()) continue;
+                        size_t remaining = segment.size();
+                        while (remaining > 0 && (segment[remaining - 1] == ' ' || segment[remaining - 1] == '\t'))
+                            --remaining;
+                        position -= static_cast<LRESULT>(segment.size() - remaining);
+                        if (remaining > 0) {
+                            stopped = true;
+                            break;
+                        }
+                    }
+                    if (stopped) break;
                 }
                 if (position != end) runs.emplace_back(position, end);
             }
             std::reverse(runs.begin(), runs.end());
         } else {
-            for (LRESULT offset = 0; offset < length;) {
-                const auto count = (std::min)(chunkSize, length - offset);
-                const auto* bytes = reinterpret_cast<const char*>(document.Send(SCI_GETRANGEPOINTER, offset, count));
-                if (!bytes) throw std::runtime_error("Cannot read document for trailing blank removal.");
+            const auto segments = document.Segments(0, static_cast<size_t>(length));
+            LRESULT offset = 0;
+            for (const std::string_view segment : {segments.first, segments.second}) {
+                const char* bytes = segment.data();
+                const LRESULT count = static_cast<LRESULT>(segment.size());
                 for (LRESULT i = 0; i < count; ++i) {
                     const auto c = bytes[i];
                     if (c == ' ' || c == '\t') {
@@ -581,9 +591,9 @@ void InitializeFileDocument(MainFrame& frame, EditorDocument& document) {
     auto endings = document.loadMetrics.endings;
     if (document.loadMetrics.document != document.Send(SCI_GETDOCPOINTER) ||
         document.loadMetrics.revision != document.style.revision) {
-        auto length = static_cast<size_t>(document.Send(SCI_GETLENGTH));
-        auto data = reinterpret_cast<const char*>(document.Send(SCI_GETCHARACTERPOINTER));
-        endings = simd::AnalyzeLineEndings(std::string_view(data, length));
+        const auto length = static_cast<size_t>(document.Send(SCI_GETLENGTH));
+        const auto segments = document.Segments(0, length);
+        endings = simd::AnalyzeLineEndings(segments.first, segments.second);
     }
     warning.crlf = endings.linesCount[0];
     warning.cr = endings.linesCount[1];

@@ -111,6 +111,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     indentBenchmark = count == 2 && wcscmp(args[1], L"--indent-read-benchmark") == 0;
 #endif
     bool largeTest = count == 2 && wcscmp(args[1], L"--large-file-test") == 0;
+    bool p203Benchmark = count == 3 && wcscmp(args[1], L"--p2-03-benchmark") == 0;
     bool noPluginsTest = count == 2 && wcscmp(args[1], L"--no-plugins-test") == 0;
     bool lexerBaseline = count == 3 && (wcscmp(args[1], L"--export-lexer-baseline") == 0 ||
                                         wcscmp(args[1], L"--check-lexer-baseline") == 0);
@@ -164,7 +165,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (commentTest || commentBenchmark) smoke = true;
     if (render) qaArtifactDirectory = std::filesystem::absolute(args[2]);
     ApplicationStartup startup;
-    startup.isolated = fileWindowsTest || largeTest || smoke || report || render || pluginTest;
+    startup.isolated = fileWindowsTest || largeTest || p203Benchmark || smoke || report || render || pluginTest;
     startup.pluginsEnabled =
         !fileWindowsTest &&
         !(themeEnumerationTest || autosaveCaptureTest || sessionCaptureTest || saveWhitespaceTest || richTextTest ||
@@ -172,7 +173,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
           transformBenchmark || searchRetirementTest || fileSearchWakeupTest || fileSearchBenchmark ||
           fileReplaceWakeupTest || fileReplaceBenchmark || refreshTest || refreshBenchmark || p005Benchmark ||
           indentTest || indentBenchmark || statusTest || statusBenchmark || ordinaryTest || ordinaryBenchmark ||
-          largeTest || report || lexerBaseline || configurationMode);
+          largeTest || p203Benchmark || report || lexerBaseline || configurationMode);
     if (statusPresentation || statusPresentationBenchmark) startup.pluginsEnabled = false;
     if (smoke || render) {
         startup.onlyPlugin = noPluginsTest ? L"__no_plugins__.dll" : L"__bundled__";
@@ -291,6 +292,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                     RunLexerBaseline(frame, args[2], wcscmp(args[1], L"--check-lexer-baseline") == 0);
                 } else if (largeTest) {
                     RunLargeFileTests(frame);
+                } else if (p203Benchmark) {
+                    RunP203SegmentedBenchmark(frame, args[2]);
                 } else if (pluginTest) {
                     RunPluginFeatureTests(frame);
                 } else if (fileWindowsTest) {

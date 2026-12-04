@@ -125,6 +125,13 @@ struct EditorDocument {
 #include "../tests/hooks/EditorDocument.h.01.inc"
 #endif
     bool LargeFile() const { return (Send(SCI_GETDOCUMENTOPTIONS) & SC_DOCUMENTOPTION_TEXT_LARGE) != 0; }
+    struct BufferSegments {
+        std::string_view first;
+        std::string_view second;
+    };
+    // Synchronous, owner-thread-only read-only view split at SCI_GETGAPPOSITION.
+    // Callers must not edit the document or re-enter the message loop while views are held.
+    BufferSegments Segments(size_t start, size_t length) const;
     void SaveStreaming(const std::filesystem::path& destination) const;
     std::string Range(size_t start, size_t length) const;
     std::string Text() const;
