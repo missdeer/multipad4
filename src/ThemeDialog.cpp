@@ -1,5 +1,6 @@
 #include "UiText.h"
 #include "ThemeDialog.h"
+#include "AppSettings.h"
 #include "StyleManager.h"
 #include "LanguageConfiguration.h"
 #include "ConfigurationXml.h"
@@ -17,6 +18,7 @@ std::shared_ptr<const ThemeDefinition> selectedTheme;
 std::wstring selectedPath;
 std::filesystem::path preferencePath;
 bool scopeAll = true;
+bool themePreferenceDirty = false;
 std::wstring Report(const ThemeDefinition* theme) {
     std::wstring report;
     if (theme)
@@ -868,6 +870,7 @@ INT_PTR CALLBACK ThemeProcedure(HWND window, UINT message, WPARAM w, LPARAM l) {
             if (scopeAll) {
                 selectedTheme = context->candidate;
                 selectedPath = saved;
+                themePreferenceDirty = true;
             }
             ConfigureDocumentStyle(context->document);
             EndDialog(window, IDOK);
@@ -893,29 +896,44 @@ void ApplyDefaultDocumentTheme(EditorDocument& document) {
     document.style.theme = selectedTheme;
     document.style.themePath = selectedPath;
 }
-void LoadThemePreferences(const std::filesystem::path& path) {
-    preferencePath = path;
-    wchar_t value[32768]{};
-    GetPrivateProfileStringW(L"Configuration", L"Theme", L"", value, 32768, path.c_str());
-    selectedPath = value;
+void LoadThemePreferences(const AppSettings& settings) {
+    preferencePath = settings.path;
+    selectedPath = settings.ReadRawString(L"Configuration", L"Theme", L"");
     selectedTheme.reset();
+    themePreferenceDirty = false;
     if (!selectedPath.empty() && std::filesystem::path(selectedPath).is_relative())
-        selectedPath = (path.parent_path() / selectedPath).lexically_normal().wstring();
+        selectedPath = (settings.path.parent_path() / selectedPath).lexically_normal().wstring();
     if (!selectedPath.empty()) try {
             selectedTheme = LoadTheme(selectedPath);
         } catch (const std::exception& error) {
             RecordConfigurationDiagnostic(selectedPath, error);
         }
 }
-void SaveThemePreferences(const std::filesystem::path& path) {
-    preferencePath = path;
+void LoadThemePreferences(const std::filesystem::path& path) {
+    AppSettings settings;
+    settings.Initialize(true);
+    settings.path = path;
+    settings.persistent = true;
+    LoadThemePreferences(settings);
+}
+void SaveThemePreferences(AppSettings& settings, bool onlyIfDirty) {
+    preferencePath = settings.path;
+    if (onlyIfDirty && !themePreferenceDirty) return;
     auto stored = selectedPath;
     if (!stored.empty()) {
-        auto relative = std::filesystem::path(stored).lexically_relative(path.parent_path());
+        auto relative = std::filesystem::path(stored).lexically_relative(settings.path.parent_path());
         if (!relative.empty() && *relative.begin() != L"..") stored = relative.generic_wstring();
     }
-    if (!WritePrivateProfileStringW(L"Configuration", L"Theme", stored.c_str(), path.c_str()))
-        throw std::runtime_error("Cannot persist theme selection");
+    settings.WriteRawString(L"Configuration", L"Theme", stored);
+    themePreferenceDirty = false;
+}
+void SaveThemePreferences(const std::filesystem::path& path) {
+    AppSettings settings;
+    settings.Initialize(true);
+    settings.path = path;
+    settings.persistent = true;
+    SaveThemePreferences(settings, false);
+    if (!settings.Save()) throw std::runtime_error("Cannot persist theme selection");
 }
 void ApplyThemeEditorElements(EditorDocument& document) {
     auto configuration = document.style.configuration;

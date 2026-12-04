@@ -157,7 +157,7 @@ try {
     Stop-Editors
 
     # With both preferences disabled, normal launches remain independent, while /r still forwards.
-    "[Options]`r`nCommand40040=0`r`nCommand40423=0" | Set-Content -LiteralPath $settings -Encoding Unicode
+    "[Options]`r`nCommand40040=0`r`nCommand40423=0`r`n[CustomSection]`r`nPreserve=yes" | Set-Content -LiteralPath $settings -Encoding Unicode
     $one = Start-Editor
     Wait-Until { [InstanceWindows]::MainWindow($one.Id) -ne [IntPtr]::Zero } 'Disabled preference: first launch failed'
     $two = Start-Editor
@@ -168,6 +168,10 @@ try {
     $script:window = [InstanceWindows]::MainWindow($one.Id)
     Assert-Forwarded ('/r "' + $unicodeFile + '"') $unicodeFile
     Stop-Editors
+    $savedText = [IO.File]::ReadAllText($settings, [Text.Encoding]::Unicode)
+    if (!$savedText.Contains('Preserve=yes') -or !$savedText.Contains('[CustomSection]')) {
+        throw 'Multi-instance exits dropped unknown section/key from shared INI'
+    }
 
     # Simultaneous launches must elect one process, even before its HWND exists.
     "[Options]`r`nCommand40040=1`r`nCommand40423=0" | Set-Content -LiteralPath $settings -Encoding Unicode

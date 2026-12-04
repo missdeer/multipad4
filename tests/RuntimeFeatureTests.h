@@ -53,6 +53,428 @@ inline void RunSettingsProfileTests(const std::filesystem::path& root) {
         require(checked.ReadString(L"Recent Files",L"0")==L"c:/ONE.txt" && checked.ReadString(L"Recent Files",L"1")==L"C:/two.txt");
         checked.WriteString(L"Recent Files",L"0",L"");checked.RecordRecentFile(L"C:/three.txt",32);
         require(checked.ReadString(L"Recent Files",L"1")==L"C:/two.txt");require(checked.Save());
+        // Case-insensitivity, quotes/whitespace, comments, unknown sections, and ReadInt rules.
+        {
+            const auto compatPath = directory / L"compat.ini";
+            const std::wstring iniText =
+                L"; preamble comment\r\n"
+                L"[SectionOne]\r\n"
+                L"; inside comment\r\n"
+                L"Quoted = \"  spaced  \"\r\n"
+                L"Single = '  single  '\r\n"
+                L"Trimmed =   plain value   \r\n"
+                L"HexVal=0x10\r\n"
+                L"LeadingZero=08\r\n"
+                L"EmptyVal=\r\n"
+                L"BadInt=abc\r\n"
+                L"\r\n"
+                L"[UnknownSection]\r\n"
+                L"Untouched = \"keep verbatim\"\r\n";
+            {
+                HANDLE h = CreateFileW(compatPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                       FILE_ATTRIBUTE_NORMAL, nullptr);
+                require(h != INVALID_HANDLE_VALUE);
+                const WORD bom = 0xFEFF;
+                DWORD written = 0;
+                require(WriteFile(h, &bom, sizeof(bom), &written, nullptr) &&
+                        WriteFile(h, iniText.data(), static_cast<DWORD>(iniText.size() * sizeof(wchar_t)), &written,
+                                  nullptr));
+                CloseHandle(h);
+            }
+            AppSettings compat;
+            compat.Initialize(true);
+            compat.path = compatPath;
+            compat.persistent = true;
+            require(compat.ReadRawString(L"sectionone", L"quoted") == L"  spaced  ");
+            require(compat.ReadRawString(L"SECTIONONE", L"SINGLE") == L"  single  ");
+            require(compat.ReadRawString(L"sectionone", L"trimmed") == L"plain value");
+            require(compat.ReadInt(L"SECTIONONE", L"hexval", 0) == 16);
+            require(compat.ReadInt(L"SECTIONONE", L"leadingzero", 0) == 8);
+            require(compat.ReadInt(L"SECTIONONE", L"emptyval", 77) == 77);
+            require(compat.ReadInt(L"SECTIONONE", L"badint", 77) == 0);
+            require(compat.ReadInt(L"SECTIONONE", L"missingint", 77) == 77);
+            compat.WriteString(L"SECTIONONE", L"ADDED", L"value");
+            require(compat.Save());
+            const auto saved = files::Read(compatPath);
+            require(saved.encoding == files::Encoding::Utf16LE);
+            require(saved.utf8.find("; preamble comment") != std::string::npos);
+            require(saved.utf8.find("; inside comment") != std::string::npos);
+            require(saved.utf8.find("Untouched = \"keep verbatim\"") != std::string::npos);
+            // UTF-8 BOM and UTF-8 without BOM input should also load cleanly.
+            const auto utf8Path = directory / L"utf8.ini";
+            files::WriteAtomic(utf8Path, {"[Test]\r\nText=中文\r\n", files::Encoding::Utf8});
+            AppSettings utf8Settings;
+            utf8Settings.Initialize(true);
+            utf8Settings.path = utf8Path;
+            utf8Settings.persistent = true;
+            require(utf8Settings.ReadString(L"test", L"text") == L"中文");
+        }
+        // Multi-instance concurrent merge, explicit deletions vs concurrent updates, and immediate SaveOption.
+        {
+            const auto mergePath = directory / L"merge.ini";
+            {
+                AppSettings seed;
+                seed.Initialize(true);
+                seed.path = mergePath;
+                seed.persistent = true;
+                seed.WriteString(L"Shared", L"KeyA", L"1");
+                seed.WriteString(L"Shared", L"KeyB", L"2");
+                seed.WriteString(L"Shared", L"DeleteMe", L"3");
+                seed.WriteString(L"DropSection", L"X", L"1");
+                seed.WriteString(L"KeepSection", L"Y", L"2");
+                seed.WriteString(L"Tabs.Scheme.3", L"Stale", L"old");
+                require(seed.Save());
+            }
+            AppSettings instA, instB;
+            instA.Initialize(true);
+            instA.path = mergePath;
+            instA.persistent = true;
+            instB.Initialize(true);
+            instB.path = mergePath;
+            instB.persistent = true;
+
+            // Both instances read initial state.
+            require(instA.ReadString(L"Shared", L"KeyA") == L"1");
+            require(instB.ReadString(L"Shared", L"KeyB") == L"2");
+            // instA queries missing option (default fallback) while instB explicitly sets it.
+            require(instA.Get(998811, 7) == 7);
+            instB.Set(998811, 42);
+            instB.WriteString(L"Shared", L"KeyB", L"20");
+            instB.WriteString(L"Shared", L"NewFromB", L"99");
+            instB.WriteRawString(L"Tabs.Scheme.5", L"Override", L"1");
+            instB.WriteRawString(L"Tabs.Scheme.3", L"ConcurrentKey", L"fromB");
+            require(instB.Save());
+
+            // instA modifies KeyA, deletes DeleteMe, deletes DropSection, deletes & recreates Tabs.Scheme.3.
+            instA.WriteString(L"Shared", L"KeyA", L"10");
+            instA.DeleteKey(L"Shared", L"DeleteMe");
+            instA.DeleteSection(L"DropSection");
+            instA.DeleteSection(L"Tabs.Scheme.3");
+            instA.WriteRawString(L"Tabs.Scheme.3", L"Width", L"6");
+            // Immediate SaveOption must persist only that option without flushing instA's other dirty state.
+            instA.Set(IDM_VIEW_SHOWEOLS, 1);
+            instA.Set(IDM_VIEW_REUSEWINDOW, 1);
+            require(instA.SaveOption(IDM_VIEW_REUSEWINDOW));
+            {
+                AppSettings mid;
+                mid.Initialize(true);
+                mid.path = mergePath;
+                mid.persistent = true;
+                require(mid.Get(IDM_VIEW_REUSEWINDOW, 0) == 1);
+                require(mid.Get(IDM_VIEW_SHOWEOLS, 0) == 0);
+                require(mid.ReadString(L"Shared", L"KeyB") == L"20");
+                require(mid.ReadString(L"Shared", L"KeyA") == L"1");
+            }
+            require(instA.Save());
+
+            AppSettings verify;
+            verify.Initialize(true);
+            verify.path = mergePath;
+            verify.persistent = true;
+            require(verify.ReadString(L"Shared", L"KeyA") == L"10");
+            require(verify.ReadString(L"Shared", L"KeyB") == L"20");
+            require(verify.ReadString(L"Shared", L"NewFromB") == L"99");
+            require(!verify.HasKey(L"Shared", L"DeleteMe"));
+            require(!verify.HasSection(L"DropSection"));
+            require(verify.ReadString(L"KeepSection", L"Y") == L"2");
+            require(verify.ReadRawString(L"Tabs.Scheme.5", L"Override") == L"1");
+            require(verify.ReadRawString(L"Tabs.Scheme.3", L"Width") == L"6");
+            require(!verify.HasKey(L"Tabs.Scheme.3", L"Stale"));
+            require(!verify.HasKey(L"Tabs.Scheme.3", L"ConcurrentKey"));
+            require(verify.Get(998811, 0) == 42);
+            require(verify.Get(IDM_VIEW_SHOWEOLS, 0) == 1);
+        }
+        // Write-failure atomicity (read-only & locked destination retain original bytes and leave no .tmp files).
+        {
+            const auto atomicDir = directory / L"atomic";
+            std::filesystem::create_directories(atomicDir);
+            const auto atomicPath = atomicDir / L"protected.ini";
+            {
+                AppSettings seed;
+                seed.Initialize(true);
+                seed.path = atomicPath;
+                seed.persistent = true;
+                seed.WriteString(L"Safe", L"Value", L"original");
+                require(seed.Save());
+            }
+            const auto originalBytes = files::ReadWithEncoding(atomicPath, files::Encoding::Utf16LE).utf8;
+            require(SetFileAttributesW(atomicPath.c_str(), FILE_ATTRIBUTE_READONLY) != FALSE);
+            AppSettings failRo;
+            failRo.Initialize(true);
+            failRo.path = atomicPath;
+            failRo.persistent = true;
+            failRo.WriteString(L"Safe", L"Value", L"corrupted");
+            require(!failRo.Save());
+            require(SetFileAttributesW(atomicPath.c_str(), FILE_ATTRIBUTE_NORMAL) != FALSE);
+            require(files::ReadWithEncoding(atomicPath, files::Encoding::Utf16LE).utf8 == originalBytes);
+            for (const auto& entry : std::filesystem::directory_iterator(atomicDir))
+                require(entry.path().filename() == L"protected.ini");
+
+            HANDLE lock = CreateFileW(atomicPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr);
+            require(lock != INVALID_HANDLE_VALUE);
+            AppSettings failLock;
+            failLock.Initialize(true);
+            failLock.path = atomicPath;
+            failLock.persistent = true;
+            failLock.WriteString(L"Safe", L"Value", L"overwritten");
+            require(!failLock.Save());
+            CloseHandle(lock);
+            require(files::ReadWithEncoding(atomicPath, files::Encoding::Utf16LE).utf8 == originalBytes);
+            for (const auto& entry : std::filesystem::directory_iterator(atomicDir))
+                require(entry.path().filename() == L"protected.ini");
+        }
+        // Real multi-process concurrent INI merge stress test.
+        {
+            const auto multiPath = directory / L"multiprocess.ini";
+            {
+                const std::wstring header = L"; shared header\r\n[Unknown]\r\nKeep=yes\r\n";
+                HANDLE h = CreateFileW(multiPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                       FILE_ATTRIBUTE_NORMAL, nullptr);
+                require(h != INVALID_HANDLE_VALUE);
+                const WORD bom = 0xFEFF;
+                DWORD written = 0;
+                require(WriteFile(h, &bom, sizeof(bom), &written, nullptr) &&
+                        WriteFile(h, header.data(), static_cast<DWORD>(header.size() * sizeof(wchar_t)), &written,
+                                  nullptr));
+                CloseHandle(h);
+            }
+            wchar_t selfExe[32768]{};
+            const DWORD exeLen = GetModuleFileNameW(nullptr, selfExe, _countof(selfExe));
+            require(exeLen > 0 && exeLen < _countof(selfExe));
+            std::vector<HANDLE> workers;
+            for (int w = 0; w < 4; ++w) {
+                std::wstring cmd = L"\"" + std::wstring(selfExe) + L"\" --ini-merge-worker \"" + multiPath.wstring() +
+                                   L"\" " + std::to_wstring(w) + L" 15";
+                STARTUPINFOW si{sizeof(si)};
+                PROCESS_INFORMATION pi{};
+                require(CreateProcessW(selfExe, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
+                                       &si, &pi) != FALSE);
+                CloseHandle(pi.hThread);
+                workers.push_back(pi.hProcess);
+            }
+            for (HANDLE proc : workers) {
+                require(WaitForSingleObject(proc, 30000) == WAIT_OBJECT_0);
+                DWORD code = 1;
+                require(GetExitCodeProcess(proc, &code) && code == 0);
+                CloseHandle(proc);
+            }
+            AppSettings finalCheck;
+            finalCheck.Initialize(true);
+            finalCheck.path = multiPath;
+            finalCheck.persistent = true;
+            require(finalCheck.ReadRawString(L"Unknown", L"Keep") == L"yes");
+            for (int w = 0; w < 4; ++w) {
+                require(finalCheck.ReadString(L"Workers", (L"W" + std::to_wstring(w) + L".Key").c_str()) == L"val-14");
+                require(!finalCheck.HasKey(L"Workers", (L"W" + std::to_wstring(w) + L".Temp").c_str()));
+                require(finalCheck.Get(61000u + static_cast<UINT>(w), -1) == 14);
+            }
+            const auto multiBytes = files::Read(multiPath);
+            require(multiBytes.encoding == files::Encoding::Utf16LE);
+            require(multiBytes.utf8.find("; shared header") != std::string::npos);
+        }
+        // SaveOption after a failed full Save reconciles pending option mutation without dropping unrelated edits.
+        {
+            const auto saveOptPath = directory / L"save-option-reconcile.ini";
+            {
+                AppSettings seed;
+                seed.Initialize(true);
+                seed.path = saveOptPath;
+                seed.persistent = true;
+                seed.Set(77001, 9);
+                require(seed.Save());
+            }
+            AppSettings pendingInst;
+            pendingInst.Initialize(true);
+            pendingInst.path = saveOptPath;
+            pendingInst.persistent = true;
+            pendingInst.Set(77001, 1);
+            pendingInst.Set(77002, 2);
+            pendingInst.WriteString(L"General", L"KeepMe", L"val");
+            require(SetFileAttributesW(saveOptPath.c_str(), FILE_ATTRIBUTE_READONLY) != FALSE);
+            require(!pendingInst.Save());
+            require(SetFileAttributesW(saveOptPath.c_str(), FILE_ATTRIBUTE_NORMAL) != FALSE);
+
+            pendingInst.Set(77001, 0);
+            require(pendingInst.SaveOption(77001));
+            require(pendingInst.Get(77001, -1) == 0);
+            {
+                AppSettings afterImm;
+                afterImm.Initialize(true);
+                afterImm.path = saveOptPath;
+                afterImm.persistent = true;
+                require(afterImm.Get(77001, -1) == 0);
+                require(afterImm.Get(77002, -1) == -1);
+            }
+            require(pendingInst.Save());
+            AppSettings afterFull;
+            afterFull.Initialize(true);
+            afterFull.path = saveOptPath;
+            afterFull.persistent = true;
+            require(afterFull.Get(77001, -1) == 0);
+            require(afterFull.Get(77002, -1) == 2);
+            require(afterFull.ReadString(L"General", L"KeepMe") == L"val");
+        }
+        // Hard-linked INI write failures must abort cleanly rather than breaking links via ReplaceFileW.
+        {
+            const auto linkDir = directory / L"hardlink";
+            std::filesystem::create_directories(linkDir);
+            const auto linkA = linkDir / L"linkA.ini";
+            const auto linkB = linkDir / L"linkB.ini";
+            {
+                AppSettings seed;
+                seed.Initialize(true);
+                seed.path = linkA;
+                seed.persistent = true;
+                seed.Set(77010, 1);
+                require(seed.Save());
+            }
+            if (CreateHardLinkW(linkB.c_str(), linkA.c_str(), nullptr) != FALSE) {
+                auto fileId = [&](const std::filesystem::path& p) {
+                    HANDLE h = CreateFileW(p.c_str(), FILE_READ_ATTRIBUTES,
+                                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                           OPEN_EXISTING, 0, nullptr);
+                    require(h != INVALID_HANDLE_VALUE);
+                    BY_HANDLE_FILE_INFORMATION info{};
+                    require(GetFileInformationByHandle(h, &info) != FALSE);
+                    CloseHandle(h);
+                    return info;
+                };
+                const auto initialA = fileId(linkA);
+                const auto initialB = fileId(linkB);
+                require(initialA.nNumberOfLinks == 2 &&
+                        initialA.dwVolumeSerialNumber == initialB.dwVolumeSerialNumber &&
+                        initialA.nFileIndexHigh == initialB.nFileIndexHigh &&
+                        initialA.nFileIndexLow == initialB.nFileIndexLow);
+
+                // Reader opens with FILE_SHARE_READ | FILE_SHARE_DELETE: allows ReplaceFileW, blocks writable open.
+                HANDLE reader = CreateFileW(linkA.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                require(reader != INVALID_HANDLE_VALUE);
+                AppSettings writer;
+                writer.Initialize(true);
+                writer.path = linkA;
+                writer.persistent = true;
+                writer.Set(77010, 2);
+                require(!writer.Save());
+                CloseHandle(reader);
+
+                const auto afterFailA = fileId(linkA);
+                const auto afterFailB = fileId(linkB);
+                require(afterFailA.nNumberOfLinks == 2 &&
+                        afterFailA.nFileIndexHigh == afterFailB.nFileIndexHigh &&
+                        afterFailA.nFileIndexLow == afterFailB.nFileIndexLow);
+                {
+                    AppSettings checkA, checkB;
+                    checkA.Initialize(true);
+                    checkA.path = linkA;
+                    checkA.persistent = true;
+                    checkB.Initialize(true);
+                    checkB.path = linkB;
+                    checkB.persistent = true;
+                    require(checkA.Get(77010, -1) == 1 && checkB.Get(77010, -1) == 1);
+                }
+
+                // Once reader closes, retry succeeds in place and keeps both hard links synchronized.
+                require(writer.Save());
+                const auto afterOkA = fileId(linkA);
+                const auto afterOkB = fileId(linkB);
+                require(afterOkA.nNumberOfLinks == 2 &&
+                        afterOkA.nFileIndexHigh == afterOkB.nFileIndexHigh &&
+                        afterOkA.nFileIndexLow == afterOkB.nFileIndexLow);
+                AppSettings checkA, checkB;
+                checkA.Initialize(true);
+                checkA.path = linkA;
+                checkA.persistent = true;
+                checkB.Initialize(true);
+                checkB.path = linkB;
+                checkB.persistent = true;
+                require(checkA.Get(77010, -1) == 2 && checkB.Get(77010, -1) == 2);
+
+                // Concurrent multi-process mutations targeting both hard-linked aliases must serialize cleanly.
+                wchar_t selfExe[32768]{};
+                const DWORD exeLen = GetModuleFileNameW(nullptr, selfExe, _countof(selfExe));
+                require(exeLen > 0 && exeLen < _countof(selfExe));
+                std::vector<HANDLE> linkWorkers;
+                for (int w = 0; w < 4; ++w) {
+                    const auto& targetLink = (w % 2 == 0) ? linkA : linkB;
+                    std::wstring cmd = L"\"" + std::wstring(selfExe) + L"\" --ini-merge-worker \"" +
+                                       targetLink.wstring() + L"\" " + std::to_wstring(w) + L" 15";
+                    STARTUPINFOW si{sizeof(si)};
+                    PROCESS_INFORMATION pi{};
+                    require(CreateProcessW(selfExe, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                                           nullptr, &si, &pi) != FALSE);
+                    CloseHandle(pi.hThread);
+                    linkWorkers.push_back(pi.hProcess);
+                }
+                for (HANDLE proc : linkWorkers) {
+                    require(WaitForSingleObject(proc, 30000) == WAIT_OBJECT_0);
+                    DWORD code = 1;
+                    require(GetExitCodeProcess(proc, &code) && code == 0);
+                    CloseHandle(proc);
+                }
+                const auto afterConcurrentA = fileId(linkA);
+                const auto afterConcurrentB = fileId(linkB);
+                require(afterConcurrentA.nNumberOfLinks == 2 &&
+                        afterConcurrentA.nFileIndexHigh == afterConcurrentB.nFileIndexHigh &&
+                        afterConcurrentA.nFileIndexLow == afterConcurrentB.nFileIndexLow);
+                AppSettings verifyLinkA, verifyLinkB;
+                verifyLinkA.Initialize(true);
+                verifyLinkA.path = linkA;
+                verifyLinkA.persistent = true;
+                verifyLinkB.Initialize(true);
+                verifyLinkB.path = linkB;
+                verifyLinkB.persistent = true;
+                for (int w = 0; w < 4; ++w) {
+                    const auto key = L"W" + std::to_wstring(w) + L".Key";
+                    const auto tempKey = L"W" + std::to_wstring(w) + L".Temp";
+                    require(verifyLinkA.ReadString(L"Workers", key.c_str()) == L"val-14");
+                    require(verifyLinkB.ReadString(L"Workers", key.c_str()) == L"val-14");
+                    require(!verifyLinkA.HasKey(L"Workers", tempKey.c_str()));
+                    require(!verifyLinkB.HasKey(L"Workers", tempKey.c_str()));
+                    require(verifyLinkA.Get(61000u + static_cast<UINT>(w), -1) == 14);
+                    require(verifyLinkB.Get(61000u + static_cast<UINT>(w), -1) == 14);
+                }
+            }
+        }
+        // DeleteKey deletes every case-insensitive occurrence of a duplicate key within and across sections.
+        {
+            const auto dupPath = directory / L"duplicate-keys.ini";
+            {
+                const std::wstring content =
+                    L"[S]\r\nK=first\r\nOther=stay\r\nk=second\r\nK=third\r\n[S]\r\nk=fourth\r\n";
+                HANDLE h = CreateFileW(dupPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                       FILE_ATTRIBUTE_NORMAL, nullptr);
+                require(h != INVALID_HANDLE_VALUE);
+                const WORD bom = 0xFEFF;
+                DWORD written = 0;
+                require(WriteFile(h, &bom, sizeof(bom), &written, nullptr) &&
+                        WriteFile(h, content.data(), static_cast<DWORD>(content.size() * sizeof(wchar_t)), &written,
+                                  nullptr));
+                CloseHandle(h);
+            }
+            AppSettings dupInst;
+            dupInst.Initialize(true);
+            dupInst.path = dupPath;
+            dupInst.persistent = true;
+            require(dupInst.ReadRawString(L"S", L"K") == L"first");
+            dupInst.DeleteKey(L"S", L"k");
+            require(!dupInst.HasKey(L"S", L"K"));
+            require(dupInst.Save());
+
+            AppSettings reload;
+            reload.Initialize(true);
+            reload.path = dupPath;
+            reload.persistent = true;
+            require(!reload.HasKey(L"S", L"K"));
+            require(reload.ReadRawString(L"S", L"Other") == L"stay");
+            const auto rawDup = files::Read(dupPath);
+            require(rawDup.utf8.find("first") == std::string::npos);
+            require(rawDup.utf8.find("second") == std::string::npos);
+            require(rawDup.utf8.find("third") == std::string::npos);
+            require(rawDup.utf8.find("fourth") == std::string::npos);
+            require(rawDup.utf8.find("Other=stay") != std::string::npos);
+        }
         if(GetEnvironmentVariableW(L"MULTIPAD4_SETTINGS_BENCHMARK",nullptr,0)){
         std::ofstream perf(directory/L"settings-pairs.csv");perf<<"case,mode,sample,milliseconds\n";
         for(int sample=0;sample<5;++sample){

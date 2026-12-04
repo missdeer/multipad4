@@ -1,8 +1,10 @@
 #include "EditorDialogs.h"
 #include "StyleManager.h"
+#include "AppSettings.h"
 #include "resource.h"
 #include <array>
 #include <climits>
+#include <set>
 #include <sstream>
 namespace {
 struct Context {
@@ -14,7 +16,9 @@ int Scheme(const EditorDocument& d) {
 }
 int globalTabWidth = 4, globalIndentWidth = 4;
 bool globalSpaces = false;
+bool tabsDirty = false;
 std::map<int, std::array<int, 3>> schemeTabs;
+std::set<int> removedSchemeTabs;
 std::wstring Text(HWND window, int id) {
     auto control = GetDlgItem(window, id);
     int n = GetWindowTextLengthW(control);
@@ -176,10 +180,13 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
             globalTabWidth = values[0];
             globalIndentWidth = values[1];
             globalSpaces = Checked(window, IDC_GLOBAL_TAB_AS_SPACE);
-            if (Checked(window, IDC_SCHEME_USE_GLOBAL_TAB))
-                schemeTabs.erase(Scheme(d));
-            else
+            tabsDirty = true;
+            if (Checked(window, IDC_SCHEME_USE_GLOBAL_TAB)) {
+                if (schemeTabs.erase(Scheme(d)) > 0) removedSchemeTabs.insert(Scheme(d));
+            } else {
+                removedSchemeTabs.erase(Scheme(d));
                 schemeTabs[Scheme(d)] = {values[2], values[3], Checked(window, IDC_SCHEME_TAB_AS_SPACE) ? 1 : 0};
+            }
             d.style.useSchemeTabs = Checked(window, IDC_FILE_USE_SCHEME_TAB);
             d.style.tabsOverride = false;
             d.style.detectIndentation = Checked(window, IDC_DETECT_INDENTATION);
@@ -311,43 +318,56 @@ INT_PTR ShowStyleSettingsDialog(HWND owner, EditorDocument& document, UINT resou
     return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(resource), owner, Procedure,
                            reinterpret_cast<LPARAM>(&context));
 }
-void LoadStyleDialogPreferences(const std::filesystem::path& path) {
-    globalTabWidth = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Tabs", L"Width", 4, path.c_str())), 1, 256);
-    globalIndentWidth =
-        std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Tabs", L"Indent", 4, path.c_str())), 0, 256);
-    globalSpaces = GetPrivateProfileIntW(L"Tabs", L"Spaces", 0, path.c_str()) != 0;
+void LoadStyleDialogPreferences(const AppSettings& settings) {
+    globalTabWidth = std::clamp(settings.ReadInt(L"Tabs", L"Width", 4), 1, 256);
+    globalIndentWidth = std::clamp(settings.ReadInt(L"Tabs", L"Indent", 4), 0, 256);
+    globalSpaces = settings.ReadInt(L"Tabs", L"Spaces", 0) != 0;
     schemeTabs.clear();
+    removedSchemeTabs.clear();
+    tabsDirty = false;
     for (int scheme = 0; scheme < 128; ++scheme) {
         auto section = L"Tabs.Scheme." + std::to_wstring(scheme);
-        if (GetPrivateProfileIntW(section.c_str(), L"Override", 0, path.c_str()))
-            schemeTabs[scheme] = {
-                std::clamp(static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"Width", 4, path.c_str())), 1, 256),
-                std::clamp(static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"Indent", 4, path.c_str())), 0,
-                           256),
-                GetPrivateProfileIntW(section.c_str(), L"Spaces", 1, path.c_str()) ? 1 : 0};
+        if (settings.HasSection(section.c_str()) && settings.ReadInt(section.c_str(), L"Override", 0))
+            schemeTabs[scheme] = {std::clamp(settings.ReadInt(section.c_str(), L"Width", 4), 1, 256),
+                                  std::clamp(settings.ReadInt(section.c_str(), L"Indent", 4), 0, 256),
+                                  settings.ReadInt(section.c_str(), L"Spaces", 1) ? 1 : 0};
     }
 }
-void WriteStyleDialogPreferencesChecked(const std::filesystem::path& path) {
-    auto write = [&](const wchar_t* section, const wchar_t* key, const wchar_t* value, const wchar_t* file) {
-        if (!WritePrivateProfileStringW(section, key, value, file))
-            throw std::runtime_error("Cannot write tab settings.");
-    };
-    auto tab = std::to_wstring(globalTabWidth), indent = std::to_wstring(globalIndentWidth);
-    write(L"Tabs", L"Width", tab.c_str(), path.c_str());
-    write(L"Tabs", L"Indent", indent.c_str(), path.c_str());
-    write(L"Tabs", L"Spaces", globalSpaces ? L"1" : L"0", path.c_str());
-    for (int scheme = 0; scheme < 128; ++scheme) {
-        auto section = L"Tabs.Scheme." + std::to_wstring(scheme);
-        write(section.c_str(), nullptr, nullptr, path.c_str());
+void LoadStyleDialogPreferences(const std::filesystem::path& path) {
+    AppSettings settings;
+    settings.Initialize(true);
+    settings.path = path;
+    settings.persistent = true;
+    LoadStyleDialogPreferences(settings);
+}
+void StageStyleDialogPreferences(AppSettings& settings, bool onlyIfDirty) {
+    if (onlyIfDirty && !tabsDirty) return;
+    settings.WriteRawString(L"Tabs", L"Width", std::to_wstring(globalTabWidth));
+    settings.WriteRawString(L"Tabs", L"Indent", std::to_wstring(globalIndentWidth));
+    settings.WriteRawString(L"Tabs", L"Spaces", globalSpaces ? L"1" : L"0");
+    for (int scheme : removedSchemeTabs) {
+        if (!schemeTabs.contains(scheme)) {
+            auto section = L"Tabs.Scheme." + std::to_wstring(scheme);
+            settings.DeleteSection(section.c_str());
+        }
     }
     for (auto& [scheme, values] : schemeTabs) {
-        auto section = L"Tabs.Scheme." + std::to_wstring(scheme), width = std::to_wstring(values[0]),
-             size = std::to_wstring(values[1]);
-        write(section.c_str(), L"Override", L"1", path.c_str());
-        write(section.c_str(), L"Width", width.c_str(), path.c_str());
-        write(section.c_str(), L"Indent", size.c_str(), path.c_str());
-        write(section.c_str(), L"Spaces", values[2] ? L"1" : L"0", path.c_str());
+        auto section = L"Tabs.Scheme." + std::to_wstring(scheme);
+        settings.WriteRawString(section.c_str(), L"Override", L"1");
+        settings.WriteRawString(section.c_str(), L"Width", std::to_wstring(values[0]));
+        settings.WriteRawString(section.c_str(), L"Indent", std::to_wstring(values[1]));
+        settings.WriteRawString(section.c_str(), L"Spaces", values[2] ? L"1" : L"0");
     }
+    removedSchemeTabs.clear();
+    tabsDirty = false;
+}
+void WriteStyleDialogPreferencesChecked(const std::filesystem::path& path) {
+    AppSettings settings;
+    settings.Initialize(true);
+    settings.path = path;
+    settings.persistent = true;
+    StageStyleDialogPreferences(settings, false);
+    if (!settings.Save()) throw std::runtime_error("Cannot write tab settings.");
 }
 
 // Original EditSetWrapStartIndent/Mode and Notepad4::SetWrapVisualFlags mappings.
@@ -402,5 +422,8 @@ void ApplyDocumentWrapSettings(EditorDocument& d) {
 }
 
 void SetDefaultTabsAsSpaces(bool spaces) {
-    globalSpaces = spaces;
+    if (globalSpaces != spaces) {
+        globalSpaces = spaces;
+        tabsDirty = true;
+    }
 }

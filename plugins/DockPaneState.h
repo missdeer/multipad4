@@ -1,9 +1,10 @@
 #pragma once
+#include "../src/IniStore.h"
 #include <algorithm>
-#include <filesystem>
-#include <sstream>
-#include <locale>
 #include <cmath>
+#include <filesystem>
+#include <locale>
+#include <sstream>
 
 // Persist values, never the framework's HWNDs (which belong to one process).
 namespace pluginLayout {
@@ -19,13 +20,11 @@ inline std::filesystem::path ConfigPath(HWND host, const wchar_t* filename) {
 }
 inline std::wstring Read(const std::filesystem::path& path, const wchar_t* section) {
     if (path.empty()) return {};
-    wchar_t value[1024]{};
-    GetPrivateProfileStringW(section, L"DockLayout", L"", value, _countof(value), path.c_str());
-    return value;
+    ini::IniDocument doc;
+    if (ini::IniDocument::LoadFromFile(path, doc) != ini::IniDocument::LoadStatus::Loaded) return {};
+    return doc.GetRaw(section, L"DockLayout");
 }
-template <class Pane>
-bool Save(const std::filesystem::path& path, const wchar_t* section, const Pane& pane, bool visible) {
-    if (path.empty()) return true;
+template <class Pane> std::wstring FormatLayout(const Pane& pane, bool visible) {
     const auto state = pane.Placement();
     const bool docked = state.side != PaneSide::Floating;
     const int side = docked ? (3 - static_cast<int>(state.side)) : 0;
@@ -36,19 +35,17 @@ bool Save(const std::filesystem::path& path, const wchar_t* section, const Pane&
         << L' ' << state.floating.top << L' ' << state.floating.right << L' ' << state.floating.bottom << L' ' << side
         << L' ' << state.bar << L' ' << state.position << L' ' << state.width << L' ' << state.height << L' '
         << state.index;
-    HANDLE file =
-        CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file != INVALID_HANDLE_VALUE) {
-        const WORD bom = 0xFEFF;
-        DWORD written = 0;
-        WriteFile(file, &bom, sizeof(bom), &written, nullptr);
-        CloseHandle(file);
-    }
-    return WritePrivateProfileStringW(section, L"DockLayout", out.str().c_str(), path.c_str()) != FALSE;
+    return out.str();
 }
 template <class Pane>
-bool Restore(const std::filesystem::path& path, const wchar_t* section, Pane& pane, HWND owner, bool& visible) {
-    std::wistringstream input(Read(path, section));
+bool Save(const std::filesystem::path& path, const wchar_t* section, const Pane& pane, bool visible) {
+    if (path.empty()) return true;
+    ini::PendingChanges changes;
+    changes.SetRaw(section, L"DockLayout", FormatLayout(pane, visible));
+    return ini::IniStore::CommitMutations(path, changes);
+}
+template <class Pane> bool RestoreFromValue(const std::wstring& rawLayout, Pane& pane, HWND owner, bool& visible) {
+    std::wistringstream input(rawLayout);
     input.imbue(std::locale::classic());
     DockPlacement state{};
     int version = 0, show = 0, docked = 0, dpi = 0, side = 0;
@@ -85,5 +82,9 @@ bool Restore(const std::filesystem::path& path, const wchar_t* section, Pane& pa
     if (!pane.Place(state)) return false;
     visible = show != 0;
     return true;
+}
+template <class Pane>
+bool Restore(const std::filesystem::path& path, const wchar_t* section, Pane& pane, HWND owner, bool& visible) {
+    return RestoreFromValue(Read(path, section), pane, owner, visible);
 }
 } // namespace pluginLayout

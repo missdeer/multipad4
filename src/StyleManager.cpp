@@ -2,6 +2,7 @@
 #include "SimdGraphics.h"
 #include "SimdText.h"
 #include "StyleManager.h"
+#include "AppSettings.h"
 #include "ConfigurationXml.h"
 #include "ThemeDialog.h"
 #include <chrono>
@@ -26,6 +27,8 @@ constexpr size_t Count = std::tuple_size_v<std::remove_cvref_t<decltype(Language
 int defaultScheme = 1;
 bool autoSelectScheme = true;
 std::vector<int> favoriteSchemes;
+bool stylePreferencesDirty = false;
+bool customColorsDirty = false;
 bool FavoriteContains(int id) {
     return std::find(favoriteSchemes.begin(), favoriteSchemes.end(), id) != favoriteSchemes.end();
 }
@@ -1541,12 +1544,14 @@ INT_PTR CALLBACK SchemeProcedure(HWND window, UINT message, WPARAM w, LPARAM l) 
                 for (auto item = TreeView_GetRoot(tree); item; item = TreeView_GetNextSibling(tree, item))
                     if (TreeView_GetCheckState(tree, item) && favoriteSchemes.size() < 31)
                         favoriteSchemes.push_back(static_cast<int>(TreeGetItemData(tree, item)));
+                stylePreferencesDirty = true;
                 EndDialog(window, IDOK);
                 return TRUE;
             }
             c->document.style.scheme = c->scheme;
             autoSelectScheme = IsDlgButtonChecked(window, IDC_AUTOSELECT) != 0;
             if (IsDlgButtonChecked(window, IDC_DEFAULTSCHEME)) defaultScheme = c->scheme;
+            stylePreferencesDirty = true;
             ConfigureDocumentStyle(c->document);
             EndDialog(window, IDOK);
             return TRUE;
@@ -1914,7 +1919,10 @@ void HandleStyleNotification(EditorDocument& d, const SCNotification& n) {
             choose.rgbResult = d.style.calltipColor & 0xFFFFFF;
             choose.lpCustColors = customColors;
             choose.Flags = CC_FULLOPEN | CC_RGBINIT;
+            COLORREF beforeColors[16]{};
+            std::memcpy(beforeColors, customColors, sizeof(customColors));
             if (ChooseColorW(&choose)) {
+                if (std::memcmp(beforeColors, customColors, sizeof(customColors)) != 0) customColorsDirty = true;
                 unsigned r = GetRValue(choose.rgbResult), g = GetGValue(choose.rgbResult),
                          b = GetBValue(choose.rgbResult), alpha = d.style.calltipColor >> 24;
                 bool hasAlpha = d.style.calltipHex.size() == 4 || d.style.calltipHex.size() == 8;
@@ -2127,45 +2135,35 @@ void HandleStyleNotification(EditorDocument& d, const SCNotification& n) {
         MessageBeep(MB_ICONERROR);
     }
 }
-void LoadStyleDialogPreferences(const std::filesystem::path&);
-void LoadStylePreferences(const std::filesystem::path& path) {
-    SetConfigurationUserDirectory(path.parent_path());
+void LoadStyleDialogPreferences(const AppSettings&);
+void LoadStylePreferences(const AppSettings& settings) {
+    SetConfigurationUserDirectory(settings.path.parent_path());
     ReloadLanguageConfiguration();
-    LoadThemePreferences(path);
+    LoadThemePreferences(settings);
     for (unsigned i = 0; i < 16; ++i) {
         wchar_t key[4]{};
         swprintf_s(key, L"%02u", i + 1);
-        wchar_t color[32]{};
-        GetPrivateProfileStringW(L"Custom Colors", key, L"#FFFFFF", color, 32, path.c_str());
+        auto color = settings.ReadRawString(L"Custom Colors", key, L"#FFFFFF");
         unsigned value = 0xFFFFFF;
-        swscanf_s(color, L"#%x", &value);
+        swscanf_s(color.c_str(), L"#%x", &value);
         customColors[i] = RGB((value >> 16) & 255, (value >> 8) & 255, value & 255);
     }
     defaultScheme =
-        std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Style Preferences", L"DefaultScheme", 1, path.c_str())), 1,
-                   static_cast<int>(Count) - 1);
-    autoSelectScheme = GetPrivateProfileIntW(L"Style Preferences", L"AutoSelect", 1, path.c_str()) != 0;
+        std::clamp(settings.ReadInt(L"Style Preferences", L"DefaultScheme", 1), 1, static_cast<int>(Count) - 1);
+    autoSelectScheme = settings.ReadInt(L"Style Preferences", L"AutoSelect", 1) != 0;
     favoriteSchemes.clear();
-    wchar_t favorites[1024]{};
-    GetPrivateProfileStringW(L"Style Preferences", L"Favorites", L"", favorites, 1024, path.c_str());
+    auto favorites = settings.ReadRawString(L"Style Preferences", L"Favorites", L"");
     std::wistringstream list(favorites);
     int favorite = 0;
     while (list >> favorite)
         if (favorite > 0 && favorite < static_cast<int>(Count) && !FavoriteContains(favorite) &&
             favoriteSchemes.size() < 31)
             favoriteSchemes.push_back(favorite);
-    auto readStable = [&](const std::wstring& section, const std::wstring& key) -> std::optional<std::wstring> {
-        wchar_t value[32768]{};
-        constexpr wchar_t missing[] = L"{MultiPad4-missing-configuration-field}";
-        GetPrivateProfileStringW(section.c_str(), key.c_str(), missing, value, 32768, path.c_str());
-        if (value == std::wstring(missing)) return {};
-        return std::wstring(value);
-    };
-    if (auto stable = readStable(L"Language Preferences", L"Default")) {
+    if (auto stable = settings.TryReadRawString(L"Language Preferences", L"Default")) {
         int index = LanguageIndex(ConfigurationUtf8(*stable));
         if (index > 0) defaultScheme = index;
     }
-    if (auto stable = readStable(L"Language Preferences", L"Favorites")) {
+    if (auto stable = settings.TryReadRawString(L"Language Preferences", L"Favorites")) {
         favoriteSchemes.clear();
         std::wistringstream stableList(*stable);
         std::wstring id;
@@ -2174,57 +2172,57 @@ void LoadStylePreferences(const std::filesystem::path& path) {
             if (index > 0 && !FavoriteContains(index) && favoriteSchemes.size() < 31) favoriteSchemes.push_back(index);
         }
     }
-    LoadStyleDialogPreferences(path);
+    LoadStyleDialogPreferences(settings);
+    stylePreferencesDirty = false;
+    customColorsDirty = false;
 }
-void WriteStyleDialogPreferencesChecked(const std::filesystem::path&);
-namespace {
-void EnsureUnicodeProfile(const std::filesystem::path& path) {
-    std::error_code error;
-    if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), error);
-    if (error) throw std::runtime_error("Cannot create style settings directory: " + error.message());
-    HANDLE file =
-        CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
-        if (GetLastError() != ERROR_FILE_EXISTS) throw std::runtime_error("Cannot create style settings file.");
-        return;
+void LoadStylePreferences(const std::filesystem::path& path) {
+    AppSettings settings;
+    settings.Initialize(true);
+    settings.path = path;
+    settings.persistent = true;
+    LoadStylePreferences(settings);
+}
+void StageStyleDialogPreferences(AppSettings&, bool onlyIfDirty);
+void SaveStylePreferences(AppSettings& settings, bool onlyIfDirty) {
+    SaveThemePreferences(settings, onlyIfDirty);
+    if (!onlyIfDirty || customColorsDirty) {
+        for (unsigned i = 0; i < 16; ++i) {
+            wchar_t key[4]{};
+            swprintf_s(key, L"%02u", i + 1);
+            wchar_t color[16]{};
+            swprintf_s(color, L"#%02X%02X%02X", GetRValue(customColors[i]), GetGValue(customColors[i]),
+                       GetBValue(customColors[i]));
+            settings.WriteRawString(L"Custom Colors", key, color);
+        }
+        customColorsDirty = false;
     }
-    WORD bom = 0xFEFF;
-    DWORD written = 0;
-    bool ok = WriteFile(file, &bom, sizeof(bom), &written, nullptr) && written == sizeof(bom);
-    CloseHandle(file);
-    if (!ok) throw std::runtime_error("Cannot initialize UTF-16 style settings file.");
+    if (!onlyIfDirty || stylePreferencesDirty) {
+        auto scheme = std::to_wstring(defaultScheme);
+        std::wstring favorites;
+        for (int favorite : favoriteSchemes) {
+            favorites += std::to_wstring(favorite) + L" ";
+        }
+        settings.WriteRawString(L"Style Preferences", L"Favorites", favorites);
+        settings.WriteRawString(L"Style Preferences", L"DefaultScheme", scheme);
+        settings.WriteRawString(L"Style Preferences", L"AutoSelect", autoSelectScheme ? L"1" : L"0");
+        settings.WriteRawString(L"Language Preferences", L"Default",
+                                ConfigurationWide(lexerCatalog[defaultScheme]->id));
+        std::wstring stableFavorites;
+        for (int index : favoriteSchemes)
+            stableFavorites += ConfigurationWide(lexerCatalog[index]->id) + L" ";
+        settings.WriteRawString(L"Language Preferences", L"Favorites", stableFavorites);
+        stylePreferencesDirty = false;
+    }
+    StageStyleDialogPreferences(settings, onlyIfDirty);
 }
-void WriteStyleProfile(const wchar_t* section, const wchar_t* key, const wchar_t* value, const wchar_t* path) {
-    if (!WritePrivateProfileStringW(section, key, value, path))
-        throw std::runtime_error("Cannot write style settings.");
-}
-} // namespace
 void SaveStylePreferences(const std::filesystem::path& path) {
-    EnsureUnicodeProfile(path);
-    SaveThemePreferences(path);
-    for (unsigned i = 0; i < 16; ++i) {
-        wchar_t key[4]{};
-        swprintf_s(key, L"%02u", i + 1);
-        wchar_t color[16]{};
-        swprintf_s(color, L"#%02X%02X%02X", GetRValue(customColors[i]), GetGValue(customColors[i]),
-                   GetBValue(customColors[i]));
-        WriteStyleProfile(L"Custom Colors", key, color, path.c_str());
-    }
-    auto scheme = std::to_wstring(defaultScheme);
-    std::wstring favorites;
-    for (int favorite : favoriteSchemes) {
-        favorites += std::to_wstring(favorite) + L" ";
-    }
-    WriteStyleProfile(L"Style Preferences", L"Favorites", favorites.c_str(), path.c_str());
-    WriteStyleProfile(L"Style Preferences", L"DefaultScheme", scheme.c_str(), path.c_str());
-    WriteStyleProfile(L"Style Preferences", L"AutoSelect", autoSelectScheme ? L"1" : L"0", path.c_str());
-    WriteStyleProfile(L"Language Preferences", L"Default", ConfigurationWide(lexerCatalog[defaultScheme]->id).c_str(),
-                      path.c_str());
-    std::wstring stableFavorites;
-    for (int index : favoriteSchemes)
-        stableFavorites += ConfigurationWide(lexerCatalog[index]->id) + L" ";
-    WriteStyleProfile(L"Language Preferences", L"Favorites", stableFavorites.c_str(), path.c_str());
-    WriteStyleDialogPreferencesChecked(path);
+    AppSettings settings;
+    settings.Initialize(true);
+    settings.path = path;
+    settings.persistent = true;
+    SaveStylePreferences(settings, false);
+    if (!settings.Save()) throw std::runtime_error("Cannot write style settings.");
 }
 
 void DetectDocumentIndentation(EditorDocument& d) {

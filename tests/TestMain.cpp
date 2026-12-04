@@ -54,6 +54,28 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
         try {TestAppUpdate(args[2]);}catch(const std::exception& error){fprintf(stderr,"%s\n",error.what());return 1;}
         return 0;
     }
+    if (count == 5 && wcscmp(args[1], L"--ini-merge-worker") == 0) {
+        try {
+            const std::filesystem::path target = args[2];
+            const std::wstring workerId = args[3];
+            const int iterations = _wtoi(args[4]);
+            for (int iter = 0; iter < iterations; ++iter) {
+                AppSettings s;
+                s.Initialize(true);
+                s.path = target;
+                s.persistent = true;
+                s.WriteString(L"Workers", (L"W" + workerId + L".Key").c_str(), L"val-" + std::to_wstring(iter));
+                s.WriteString(L"Workers", (L"W" + workerId + L".Temp").c_str(), L"temp");
+                s.Set(61000u + static_cast<UINT>(_wtoi(workerId.c_str())), iter);
+                if (!s.Save()) return 2;
+                s.DeleteKey(L"Workers", (L"W" + workerId + L".Temp").c_str());
+                if (!s.Save()) return 3;
+            }
+            return 0;
+        } catch (...) {
+            return 4;
+        }
+    }
     bool pluginTest = count == 2 && wcscmp(args[1], L"--plugin-test") == 0;
     bool ordinaryTest = count == 2 && (wcscmp(args[1], L"--ordinary-search-test") == 0 || wcscmp(args[1], L"--ascii-search-test") == 0);
     bool ordinaryBenchmark = count == 3 && wcscmp(args[1], L"--ordinary-search-benchmark") == 0;

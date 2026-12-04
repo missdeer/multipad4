@@ -342,6 +342,23 @@ inline void RunConfigurationFeatureTests(MainFrame& frame,const std::filesystem:
     wchar_t ignored[32]{};
     GetPrivateProfileStringW(L"Language Styles.cpp",L"cpp.number",L"",ignored,_countof(ignored),preferences.c_str());
     require(wcscmp(ignored,L"fore:#010203")==0&&files::Read(darkProfile).utf8==darkIni);
+    // Concurrent update to another section survives SaveStylePreferences on the same profile.
+    {
+        AppSettings external;
+        external.Initialize(true);
+        external.path = preferences;
+        external.persistent = true;
+        external.WriteRawString(L"Tabs.Scheme.99", L"Override", L"1");
+        external.WriteRawString(L"Tabs.Scheme.99", L"Width", L"3");
+        require(external.Save());
+        SaveStylePreferences(preferences);
+        AppSettings check;
+        check.Initialize(true);
+        check.path = preferences;
+        check.persistent = true;
+        require(check.ReadInt(L"Tabs.Scheme.99", L"Width", 0) == 3);
+        require(check.ReadRawString(L"Language Styles.cpp", L"cpp.number") == L"fore:#010203");
+    }
     EditorDocument future;ApplyDefaultDocumentTheme(future);require(future.style.theme&&future.style.theme->extensions.at("cpp")==L"multipad_style_test");
     first->style.theme=editedTheme;
 

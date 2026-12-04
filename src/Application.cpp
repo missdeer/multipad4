@@ -60,9 +60,8 @@ HWND FindReusableWindow(const AppSettings& settings) {
 }
 
 void ApplyThreadUILanguage(const AppSettings& settings, bool isolated) {
-    SetThreadUILanguage(isolated
-                            ? MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US)
-                            : LanguageForCommand(settings.Get(IDM_LANG_USER_DEFAULT, IDM_LANG_USER_DEFAULT)));
+    SetThreadUILanguage(isolated ? MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US)
+                                 : LanguageForCommand(settings.Get(IDM_LANG_USER_DEFAULT, IDM_LANG_USER_DEFAULT)));
 }
 
 void FinishPluginMaintenance(const PluginMaintenance& task) {
@@ -136,8 +135,7 @@ int RunApplication(HINSTANCE instance, int show, const ApplicationStartup& start
             if (!reused && !updateRestart && options.reuseWindow != 0) {
                 const bool singleInstance =
                     options.singleFileInstance || settings.Get(IDM_VIEW_SINGLEFILEINSTANCE, 1) != 0;
-                const bool reuse =
-                    options.reuseWindow > 0 || singleInstance || settings.Get(IDM_VIEW_REUSEWINDOW) != 0;
+                const bool reuse = options.reuseWindow > 0 || singleInstance || settings.Get(IDM_VIEW_REUSEWINDOW) != 0;
                 if (reuse) {
                     if (HWND existing = FindReusableWindow(settings)) {
                         auto text = std::filesystem::current_path().wstring() + L"\n" + GetCommandLineW();
@@ -196,8 +194,8 @@ int RunApplication(HINSTANCE instance, int show, const ApplicationStartup& start
         frame.settings = std::move(settings);
         ApplyThreadUILanguage(frame.settings, startup.isolated);
         SetConfigurationUserDirectory(frame.settings.path.parent_path());
-        if (frame.settings.persistent) LoadStylePreferences(frame.settings.path.c_str());
-        if (frame.settings.persistent) LoadEditPreferences(frame.settings.path);
+        if (frame.settings.persistent) LoadStylePreferences(frame.settings);
+        if (frame.settings.persistent) LoadEditPreferences(frame.settings);
         frame.appUpdater.enabled =
             MULTIPAD4_UPDATE_ASSET[0] && frame.settings.persistent && !options.print && !options.help;
         if (updateRestart) frame.appUpdater.nextCheck = std::chrono::steady_clock::now() + std::chrono::hours(24);
