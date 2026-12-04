@@ -4,7 +4,7 @@ class MainFrame;
 CommandState FrameCommandState(MainFrame& frame, UINT id);
 bool ExecuteFrameCommand(MainFrame& frame, UINT id);
 void InitializeFramePreferences(MainFrame& frame);
-void ApplyDocumentPreferences(MainFrame& frame, EditorDocument& document);
+void ApplyDocumentPreferences(MainFrame& frame, EditorDocument& document, bool configure = true);
 void RememberDocumentPreferences(MainFrame& frame, EditorDocument& document, UINT command);
 void SaveFramePreferences(MainFrame& frame);
 void UpdateToolbarImages(MainFrame& frame);

@@ -1,6 +1,7 @@
 #include "Printing.h"
 #include <stdexcept>
 #include "AppSettings.h"
+#include "StyleManager.h"
 #include "resource.h"
 #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
 #include "../tests/hooks/Printing.cpp.01.inc"
@@ -203,6 +204,11 @@ bool PrintDocument(HWND owner, const EditorDocument& document, AppSettings* sett
         throw std::runtime_error("Cannot start print job.");
     }
     const int dpiX = GetDeviceCaps(dc, LOGPIXELSX), dpiY = GetDeviceCaps(dc, LOGPIXELSY);
+    if (!document.LargeFile() && document.hwnd) {
+        const LRESULT endStyled = document.Send(SCI_GETENDSTYLED);
+        const LRESULT length = document.Send(SCI_GETLENGTH);
+        if (endStyled < length) document.Send(SCI_COLOURISE, endStyled, -1);
+    }
     const int offsetX = GetDeviceCaps(dc, PHYSICALOFFSETX), offsetY = GetDeviceCaps(dc, PHYSICALOFFSETY);
     const int pageWidth = GetDeviceCaps(dc, PHYSICALWIDTH), pageHeight = GetDeviceCaps(dc, PHYSICALHEIGHT);
     RECT margin = setup.rtMargin;

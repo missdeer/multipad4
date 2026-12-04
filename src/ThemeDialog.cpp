@@ -940,76 +940,86 @@ void ApplyThemeEditorElements(EditorDocument& document) {
     static const std::map<std::string, StylePatch> noTheme;
     const auto& styles = configuration && configuration->theme ? configuration->theme->styles : noTheme;
     const auto& semanticStyles = configuration ? configuration->semanticStyles : document.style.semanticOverrides;
-    auto mergeLegacy = [&](StylePatch& patch, const std::wstring& text) {
-        std::wistringstream fields(text);
-        std::wstring field;
-        while (std::getline(fields, field, L';')) {
-            field.erase(0, field.find_first_not_of(L" \t"));
-            auto colon = field.find(L':');
-            auto key = field.substr(0, colon);
-            auto value = colon == std::wstring::npos ? L"" : field.substr(colon + 1);
-            while (!value.empty() && iswspace(value.front()))
-                value.erase(value.begin());
-            while (!value.empty() && iswspace(value.back()))
-                value.pop_back();
-            if (key == L"fore" || key == L"back") {
-                auto& color = key == L"fore" ? patch.foreground : patch.background;
-                auto& clear = key == L"fore" ? patch.clearForeground : patch.clearBackground;
-                if (value == L"inherit") {
-                    color.reset();
-                    clear = true;
-                } else {
-                    unsigned parsed = 0;
-                    if (swscanf_s(value.c_str(), L"#%x", &parsed) == 1) {
-                        color = parsed;
-                        clear = false;
-                    }
-                }
-            } else if (key == L"font")
-                patch.font = value == L"$(Code)"
-                                 ? (document.style.codeFont.empty() ? document.style.font : document.style.codeFont)
-                             : value == L"$(Text)"
-                                 ? (document.style.textFont.empty() ? document.style.font : document.style.textFont)
-                                 : value;
-            else if (key == L"size") {
-                int size = _wtoi(value.c_str());
-                if (!value.empty() && (value[0] == L'+' || value[0] == L'-'))
-                    size += static_cast<int>(document.Send(SCI_STYLEGETSIZE, STYLE_DEFAULT));
-                patch.size = std::clamp(size, 0, 512);
-            } else if (key == L"bold" || key == L"italic" || key == L"underline") {
-                unsigned bit = key == L"bold" ? 1 : key == L"italic" ? 2 : 4;
-                auto flags = patch.decorations.value_or(0);
-                patch.decorations = value == L"0" ? flags & ~bit : flags | bit;
-            }
+    const auto& globalStyles = configuration ? configuration->catalog[0]->Styles : LanguageCatalog()[0]->Styles;
+    const bool hasDocOverrides = !document.style.overrides.empty();
+    const bool hasSemanticOverrides = !semanticStyles.empty();
+    auto mergeParsed = [&](StylePatch& patch, const ParsedStyle& parsed) {
+        if (parsed.empty) return;
+        if (parsed.foreground) {
+            patch.foreground = *parsed.foreground;
+            patch.clearForeground = false;
+        } else if (parsed.clearForeground) {
+            patch.foreground.reset();
+            patch.clearForeground = true;
+        }
+        if (parsed.background) {
+            patch.background = *parsed.background;
+            patch.clearBackground = false;
+        } else if (parsed.clearBackground) {
+            patch.background.reset();
+            patch.clearBackground = true;
+        }
+        switch (parsed.fontRef) {
+        case ParsedStyle::FontRef::Code:
+            patch.font = document.style.codeFont.empty() ? document.style.font : document.style.codeFont;
+            break;
+        case ParsedStyle::FontRef::Text:
+            patch.font = document.style.textFont.empty() ? document.style.font : document.style.textFont;
+            break;
+        case ParsedStyle::FontRef::Inherit:
+            patch.font = std::wstring{};
+            break;
+        case ParsedStyle::FontRef::Literal:
+            if (parsed.font) patch.font = *parsed.font;
+            break;
+        case ParsedStyle::FontRef::None:
+            break;
+        }
+        if (parsed.size) {
+            int size = static_cast<int>(*parsed.size);
+            if (parsed.sizeRelative) size += static_cast<int>(document.Send(SCI_STYLEGETSIZE, STYLE_DEFAULT));
+            patch.size = std::clamp(size, 0, 512);
+        }
+        if (parsed.bold || parsed.italic || parsed.underline) {
+            unsigned flags = patch.decorations.value_or(0);
+            if (parsed.bold) flags = *parsed.bold ? (flags | 1u) : (flags & ~1u);
+            if (parsed.italic) flags = *parsed.italic ? (flags | 2u) : (flags & ~2u);
+            if (parsed.underline) flags = *parsed.underline ? (flags | 4u) : (flags & ~4u);
+            patch.decorations = flags;
         }
     };
     auto effective = [&](const char* id, int index) {
         StylePatch patch;
         auto found = styles.find(id);
         if (found != styles.end()) patch = found->second;
-        if (index >= 0) {
+        if (index >= 0 && (hasDocOverrides || hasSemanticOverrides)) {
             StylePatch legacy;
             legacy.decorations = patch.decorations;
-            auto text = DocumentGlobalStyleOverrides(document, static_cast<unsigned>(index));
-            auto group = ConfigurationUtf8(LanguageCatalog()[0]->Styles[index].id);
-            if (group != id) {
-                auto value = semanticStyles.find(group);
-                if (value != semanticStyles.end()) text += L"; " + value->second;
+            if (hasDocOverrides) {
+                const auto text = DocumentGlobalStyleOverrides(document, static_cast<unsigned>(index));
+                if (!text.empty()) mergeParsed(legacy, ParseLegacyStyle(text));
             }
-            mergeLegacy(legacy, text);
-            if (std::string(id) == "editor.selection") {
+            if (hasSemanticOverrides) {
+                const auto& group = globalStyles[static_cast<size_t>(index)].utf8Id;
+                if (group != id) {
+                    const auto value = semanticStyles.find(group);
+                    if (value != semanticStyles.end() && !value->second.empty())
+                        mergeParsed(legacy, ParseLegacyStyle(value->second));
+                }
+            }
+            const std::string_view idView(id);
+            if (idView == "editor.selection") {
                 legacy.foreground.reset();
                 legacy.clearForeground = false;
-            } else if (std::string(id) == "editor.selection.additional") {
+            } else if (idView == "editor.selection.additional") {
                 legacy.background = legacy.foreground;
                 legacy.clearBackground = legacy.clearForeground;
                 legacy.foreground.reset();
                 legacy.clearForeground = false;
-            } else if (std::string(id) == "global.foldingmarker") {
+            } else if (idView == "global.foldingmarker") {
                 std::swap(legacy.foreground, legacy.background);
                 std::swap(legacy.clearForeground, legacy.clearBackground);
-            } else if (std::string(id) == "global.currentline" && document.style.lineHighlight == 2 &&
-                       legacy.foreground)
+            } else if (idView == "global.currentline" && document.style.lineHighlight == 2 && legacy.foreground)
                 legacy.background = legacy.foreground;
             if (legacy.foreground || legacy.clearForeground) {
                 patch.foreground = legacy.foreground;
@@ -1023,8 +1033,11 @@ void ApplyThemeEditorElements(EditorDocument& document) {
             if (legacy.size) patch.size = legacy.size;
             if (legacy.decorations) patch.decorations = legacy.decorations;
         }
-        auto local = semanticStyles.find(id);
-        if (local != semanticStyles.end()) mergeLegacy(patch, local->second);
+        if (hasSemanticOverrides) {
+            auto local = semanticStyles.find(id);
+            if (local != semanticStyles.end() && !local->second.empty())
+                mergeParsed(patch, ParseLegacyStyle(local->second));
+        }
         return patch;
     };
     auto element = [&](const char* name, int index, unsigned target, bool background) {

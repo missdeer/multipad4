@@ -4,7 +4,7 @@ class MainFrame;
 CommandState FileCommandState(MainFrame& frame, UINT id);
 bool ExecuteFileCommand(MainFrame& frame, UINT id);
 void ApplyFileVariables(EditorDocument& document);
-void RestoreFileVariables(EditorDocument& document);
+void RestoreFileVariables(EditorDocument& document, bool configure = true);
 bool LoadLargeFileForFrame(MainFrame& frame, EditorDocument& document, const std::filesystem::path& path,
                            std::optional<files::Encoding> forced = {}, bool encodingTags = true);
 files::Text ReadFileForFrame(MainFrame& frame, const std::filesystem::path& path);

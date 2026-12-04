@@ -20,7 +20,9 @@
 #include "LexerCatalog.h"
 #include <set>
 #include <cwctype>
+#include <mutex>
 #include <sstream>
+#include <unordered_map>
 namespace {
 COLORREF customColors[16]{};
 constexpr size_t Count = std::tuple_size_v<std::remove_cvref_t<decltype(LanguageCatalog())>>;
@@ -306,39 +308,238 @@ int ActualScheme(const EditorDocument& d) {
     return d.style.resolvedScheme > 0 && d.style.resolvedScheme < static_cast<int>(Count) ? d.style.resolvedScheme
                                                                                           : ResolveScheme(d);
 }
-std::wstring ResolveStyleValue(const EditorDocument& d, const LanguageDefinition& lexer, unsigned index) {
-    std::wstring value = lexer.Styles[index].pszDefault;
-    auto id = ConfigurationUtf8(lexer.Styles[index].id);
-    value += L"; " + ThemeStyleValue(*DefaultTheme(d.style.paletteDark), id);
-    if (d.style.theme) value += L"; " + ThemeStyleValue(*d.style.theme, id);
-    auto local = d.style.overrides.find((static_cast<unsigned>(lexer.rid) << 8) | index);
-    if (local != d.style.overrides.end()) value += L"; " + local->second;
-    auto semantic = d.style.semanticOverrides.find(id);
-    if (semantic != d.style.semanticOverrides.end()) value += L"; " + semantic->second;
-    return value;
-}
-std::wstring Value(const EditorDocument& d, const LanguageDefinition& lexer, unsigned index) {
-    if (d.style.configuration) {
-        auto found = d.style.configuration->styleValues.find({lexer.id, index});
-        if (found != d.style.configuration->styleValues.end()) return found->second;
-    }
-    return ResolveStyleValue(d, lexer, index);
-}
 std::wstring UserStyleValue(const EditorDocument& d, const LanguageDefinition& language, unsigned index) {
     auto local = d.style.overrides.find((static_cast<unsigned>(language.rid) << 8) | index);
     return local != d.style.overrides.end() ? local->second : std::wstring{};
 }
-unsigned StyleProperty(const std::wstring& value, const wchar_t* name, unsigned fallback) {
-    auto at = value.rfind(name);
-    if (at == std::wstring::npos) return fallback;
-    auto* first = value.c_str() + at + wcslen(name);
-    if (wcsncmp(first, L"inherit", 7) == 0) return fallback;
-    if (*first == '#') {
-        unsigned color = 0;
-        if (swscanf_s(first, L"#%x", &color) == 1) return RGB((color >> 16) & 255, (color >> 8) & 255, color & 255);
-        return fallback;
+struct StyleDefaultValues {
+    LRESULT fore = 0;
+    LRESULT back = 0;
+    LRESULT size = 11;
+    std::string defaultFontUtf8;
+    std::string docFontUtf8;
+    std::string codeFontUtf8;
+    std::string textFontUtf8;
+    std::wstring lastLiteralFontWide;
+    std::string lastLiteralFontUtf8;
+};
+const std::string& UserDefaultFontLocaleUtf8() {
+    static const std::string locale = []() {
+        wchar_t buffer[LOCALE_NAME_MAX_LENGTH]{};
+        GetUserDefaultLocaleName(buffer, LOCALE_NAME_MAX_LENGTH);
+        return files::ToUtf8(buffer);
+    }();
+    return locale;
+}
+void MergeDocumentOverrides(const EditorDocument& d, const LanguageDefinition& lexer, unsigned index,
+                            ParsedStyle& out) {
+    if (!d.style.overrides.empty()) {
+        if (const auto local = d.style.overrides.find((static_cast<unsigned>(lexer.rid) << 8) | index);
+            local != d.style.overrides.end()) {
+            out.MergeFrom(ParseLegacyStyle(local->second));
+        }
     }
-    return static_cast<unsigned>(wcstoul(first, nullptr, 10));
+    if (!d.style.semanticOverrides.empty()) {
+        if (const auto semantic = d.style.semanticOverrides.find(lexer.Styles[index].utf8Id);
+            semantic != d.style.semanticOverrides.end()) {
+            out.MergeFrom(ParseLegacyStyle(semantic->second));
+        }
+    }
+}
+ParsedStyle ResolveDocumentParsedStyle(const EditorDocument& d, const LanguageDefinition& lexer, unsigned index,
+                                       const ThemeDefinition& defaultTheme) {
+    ParsedStyle out = lexer.Styles[index].defaultParsed;
+    const auto& id = lexer.Styles[index].utf8Id;
+    ResolveThemeStylePatch(defaultTheme, id, out);
+    if (d.style.theme) ResolveThemeStylePatch(*d.style.theme, id, out);
+    MergeDocumentOverrides(d, lexer, index, out);
+    return out;
+}
+void ApplyParsedStyle(EditorDocument& d, unsigned style, const ParsedStyle& parsed, StyleDefaultValues* defaults) {
+    if (parsed.empty) return;
+    if (parsed.clearForeground) {
+        d.Send(SCI_STYLESETFORE, style, defaults ? defaults->fore : d.Send(SCI_STYLEGETFORE, STYLE_DEFAULT));
+    } else if (parsed.foreground) {
+        const uint32_t c = *parsed.foreground;
+        d.Send(SCI_STYLESETFORE, style, RGB((c >> 16) & 255, (c >> 8) & 255, c & 255));
+    }
+    if (parsed.clearBackground) {
+        d.Send(SCI_STYLESETBACK, style, defaults ? defaults->back : d.Send(SCI_STYLEGETBACK, STYLE_DEFAULT));
+    } else if (parsed.background) {
+        const uint32_t c = *parsed.background;
+        d.Send(SCI_STYLESETBACK, style, RGB((c >> 16) & 255, (c >> 8) & 255, c & 255));
+    }
+    if (parsed.fontRef != ParsedStyle::FontRef::None) {
+        const std::string* face = nullptr;
+        std::string inheritedFace;
+        switch (parsed.fontRef) {
+        case ParsedStyle::FontRef::Literal:
+            if (parsed.font && !parsed.font->empty()) {
+                if (defaults && defaults->lastLiteralFontWide == *parsed.font) {
+                    face = &defaults->lastLiteralFontUtf8;
+                } else {
+                    inheritedFace = files::ToUtf8(*parsed.font);
+                    if (defaults) {
+                        defaults->lastLiteralFontWide = *parsed.font;
+                        defaults->lastLiteralFontUtf8 = inheritedFace;
+                        face = &defaults->lastLiteralFontUtf8;
+                    } else {
+                        face = &inheritedFace;
+                    }
+                }
+            }
+            break;
+        case ParsedStyle::FontRef::Code:
+            if (defaults)
+                face = &defaults->codeFontUtf8;
+            else {
+                inheritedFace = files::ToUtf8(d.style.codeFont.empty() ? d.style.font : d.style.codeFont);
+                face = &inheritedFace;
+            }
+            break;
+        case ParsedStyle::FontRef::Text:
+            if (defaults)
+                face = &defaults->textFontUtf8;
+            else {
+                inheritedFace = files::ToUtf8(d.style.textFont.empty() ? d.style.font : d.style.textFont);
+                face = &inheritedFace;
+            }
+            break;
+        case ParsedStyle::FontRef::Inherit:
+            if (style == STYLE_DEFAULT) {
+                if (defaults)
+                    face = &defaults->docFontUtf8;
+                else {
+                    inheritedFace = files::ToUtf8(d.style.font);
+                    face = &inheritedFace;
+                }
+            } else if (defaults) {
+                face = &defaults->defaultFontUtf8;
+            } else {
+                char inherited[256]{};
+                d.Send(SCI_STYLEGETFONT, STYLE_DEFAULT, reinterpret_cast<LPARAM>(inherited));
+                inheritedFace = inherited;
+                face = &inheritedFace;
+            }
+            break;
+        case ParsedStyle::FontRef::None:
+            break;
+        }
+        if (face) {
+            if (face->empty() && style != STYLE_DEFAULT) {
+                if (defaults) {
+                    face = &defaults->defaultFontUtf8;
+                } else {
+                    char inherited[256]{};
+                    d.Send(SCI_STYLEGETFONT, STYLE_DEFAULT, reinterpret_cast<LPARAM>(inherited));
+                    inheritedFace = inherited;
+                    face = &inheritedFace;
+                }
+            }
+            d.Send(SCI_STYLESETFONT, style, reinterpret_cast<LPARAM>(face->c_str()));
+        }
+    }
+    if (parsed.size) {
+        double size = *parsed.size;
+        const double defaultSize =
+            static_cast<double>(defaults ? defaults->size : d.Send(SCI_STYLEGETSIZE, STYLE_DEFAULT));
+        if (size == 0.0) size = defaultSize;
+        if (parsed.sizeRelative) size += defaultSize;
+        d.Send(SCI_STYLESETSIZEFRACTIONAL, style, static_cast<int>(std::clamp(size, 2.0, 512.0) * 100));
+    }
+    if (parsed.bold) d.Send(SCI_STYLESETBOLD, style, *parsed.bold);
+    if (parsed.italic) d.Send(SCI_STYLESETITALIC, style, *parsed.italic);
+    if (parsed.underline) d.Send(SCI_STYLESETUNDERLINE, style, *parsed.underline);
+    if (parsed.strikeout) d.Send(SCI_STYLESETSTRIKE, style, TRUE);
+    if (parsed.overline) d.Send(SCI_STYLESETOVERLINE, style, TRUE);
+    if (parsed.eolfilled) d.Send(SCI_STYLESETEOLFILLED, style, TRUE);
+    if (parsed.charset) d.Send(SCI_STYLESETCHARACTERSET, style, *parsed.charset);
+    if (parsed.textCase)
+        d.Send(SCI_STYLESETCASE, style,
+               *parsed.textCase == 1   ? SC_CASE_UPPER
+               : *parsed.textCase == 2 ? SC_CASE_LOWER
+                                       : SC_CASE_MIXED);
+    if (parsed.weight) d.Send(SCI_STYLESETWEIGHT, style, *parsed.weight);
+}
+unsigned ParsedForeColor(const ParsedStyle& s, unsigned fallback) noexcept {
+    if (s.clearForeground || !s.foreground) return fallback;
+    const uint32_t c = *s.foreground;
+    return RGB((c >> 16) & 255, (c >> 8) & 255, c & 255);
+}
+unsigned ParsedBackColor(const ParsedStyle& s, unsigned fallback) noexcept {
+    if (s.clearBackground || !s.background) return fallback;
+    const uint32_t c = *s.background;
+    return RGB((c >> 16) & 255, (c >> 8) & 255, c & 255);
+}
+unsigned ParsedIntSize(const ParsedStyle& s, unsigned fallback) noexcept {
+    if (!s.size || *s.size < 0.0) return fallback;
+    return static_cast<unsigned>(*s.size);
+}
+uint64_t HashThemeAndFonts(uint64_t themeVersion,
+                           const std::tuple<std::wstring, std::wstring, std::wstring, int, int, int, int>& fonts) {
+    auto hashWide = [&](const std::wstring& value) {
+        for (wchar_t character : value) {
+            themeVersion ^= static_cast<uint16_t>(character);
+            themeVersion *= 1099511628211ULL;
+        }
+    };
+    hashWide(std::get<0>(fonts) + std::get<1>(fonts) + std::get<2>(fonts) + std::to_wstring(std::get<3>(fonts)) +
+             std::to_wstring(std::get<4>(fonts)) + std::to_wstring(std::get<5>(fonts)) +
+             std::to_wstring(std::get<6>(fonts)));
+    return themeVersion;
+}
+std::shared_ptr<const ConfigurationSnapshot>
+SharedDocumentConfiguration(const std::shared_ptr<const ConfigurationSnapshot>& base,
+                            const std::shared_ptr<const ThemeDefinition>& theme, bool paletteDark,
+                            const std::tuple<std::wstring, std::wstring, std::wstring, int, int, int, int>& fonts) {
+    struct SharedDocEntry {
+        std::weak_ptr<const ConfigurationSnapshot> baseWeak;
+        std::weak_ptr<const ThemeDefinition> themeWeak;
+        uint64_t baseVersion = 0;
+        uint64_t themeVersion = 0;
+        bool hasTheme = false;
+        bool paletteDark = false;
+        std::tuple<std::wstring, std::wstring, std::wstring, int, int, int, int> fonts;
+        std::shared_ptr<const ConfigurationSnapshot> result;
+    };
+    static std::mutex mutex;
+    static std::vector<SharedDocEntry> entries;
+    const bool hasTheme = static_cast<bool>(theme);
+    const uint64_t themeVer = theme ? theme->version : DefaultTheme(paletteDark)->version;
+    {
+        std::lock_guard lock(mutex);
+        std::erase_if(entries, [](const SharedDocEntry& e) {
+            return e.baseWeak.expired() || (e.hasTheme && e.themeWeak.expired());
+        });
+        for (const auto& entry : entries) {
+            if (entry.baseWeak.lock() == base && entry.baseVersion == base->version && entry.hasTheme == hasTheme &&
+                (!hasTheme || entry.themeWeak.lock() == theme) && entry.themeVersion == themeVer &&
+                entry.paletteDark == paletteDark && entry.fonts == fonts) {
+                return entry.result;
+            }
+        }
+    }
+    auto candidate = theme ? SharedThemedConfiguration(base, theme) : base;
+    auto snapshot = std::make_shared<ConfigurationSnapshot>(*candidate);
+    snapshot->version = NextConfigurationVersion();
+    snapshot->theme = theme;
+    snapshot->themeVersion = HashThemeAndFonts(themeVer, fonts);
+    {
+        std::lock_guard lock(mutex);
+        std::erase_if(entries, [](const SharedDocEntry& e) {
+            return e.baseWeak.expired() || (e.hasTheme && e.themeWeak.expired());
+        });
+        for (const auto& entry : entries) {
+            if (entry.baseWeak.lock() == base && entry.baseVersion == base->version && entry.hasTheme == hasTheme &&
+                (!hasTheme || entry.themeWeak.lock() == theme) && entry.themeVersion == themeVer &&
+                entry.paletteDark == paletteDark && entry.fonts == fonts) {
+                return entry.result;
+            }
+        }
+        if (entries.size() >= 8) entries.erase(entries.begin());
+        entries.push_back({base, theme, base->version, themeVer, hasTheme, paletteDark, fonts, snapshot});
+    }
+    return snapshot;
 }
 void UpdateBlockHighlight(EditorDocument& d, LRESULT pos) {
     if (!d.style.highlightBlock || d.LargeFile()) {
@@ -390,90 +591,23 @@ void HighlightCurrentLine(EditorDocument& d) {
         d.Send(SCI_RESETELEMENTCOLOUR, SC_ELEMENT_CARET_LINE_BACK);
         return;
     }
-    auto value = Value(d, *lexerCatalog[0], 9);
-    bool outline = d.style.lineHighlight == 2;
-    auto color = StyleProperty(value, outline ? L"fore:" : L"back:", outline ? RGB(194, 192, 195) : RGB(255, 255, 0));
-    int frame = outline ? std::max(1, MulDiv(static_cast<int>(StyleProperty(value, L"size:", 2)),
-                                             GetDpiForWindow(d.hwnd) * static_cast<int>(d.Send(SCI_GETZOOM)), 96 * 100))
-                        : 0;
+    const auto style = ResolveDocumentParsedStyle(d, *lexerCatalog[0], 9, *DefaultTheme(d.style.paletteDark));
+    const bool outline = d.style.lineHighlight == 2;
+    const auto color = outline ? ParsedForeColor(style, RGB(194, 192, 195)) : ParsedBackColor(style, RGB(255, 255, 0));
+    const int frame =
+        outline ? std::max(1, MulDiv(static_cast<int>(ParsedIntSize(style, 2)),
+                                     GetDpiForWindow(d.hwnd) * static_cast<int>(d.Send(SCI_GETZOOM)), 96 * 100))
+                : 0;
     d.Send(SCI_SETCARETLINEFRAME, frame);
     d.Send(SCI_SETCARETLINELAYER, SC_LAYER_UNDER_TEXT);
-    auto alpha = std::min(StyleProperty(value, outline ? L"outline:" : L"alpha:", 255), 255u);
+    const auto alpha = std::min(outline ? style.outline.value_or(255u) : style.alpha.value_or(255u), 255u);
     d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET_LINE_BACK, (color & 0xFFFFFF) | (alpha << 24));
-}
-void ApplyStyle(EditorDocument& d, unsigned style, const std::wstring& value) {
-    std::wistringstream fields(value);
-    std::wstring entry;
-    while (std::getline(fields, entry, L';')) {
-        entry.erase(0, entry.find_first_not_of(L" \t"));
-        auto colon = entry.find(L':');
-        auto key = entry.substr(0, colon);
-        auto val = colon == std::wstring::npos ? L"" : entry.substr(colon + 1);
-        while (!key.empty() && iswspace(key.back()))
-            key.pop_back();
-        while (!val.empty() && iswspace(val.front()))
-            val.erase(val.begin());
-        while (!val.empty() && iswspace(val.back()))
-            val.pop_back();
-        if (key == L"fore" || key == L"back") {
-            unsigned color = 0;
-            if (val == L"inherit") {
-                d.Send(key == L"fore" ? SCI_STYLESETFORE : SCI_STYLESETBACK, style,
-                       d.Send(key == L"fore" ? SCI_STYLEGETFORE : SCI_STYLEGETBACK, STYLE_DEFAULT));
-            } else if (swscanf_s(val.c_str(), L"#%x", &color) == 1) {
-                auto rgb = RGB((color >> 16) & 255, (color >> 8) & 255, color & 255);
-                d.Send(key == L"fore" ? SCI_STYLESETFORE : SCI_STYLESETBACK, style, rgb);
-            }
-        } else if (key == L"font") {
-            while (!val.empty() && iswspace(val.front()))
-                val.erase(val.begin());
-            while (!val.empty() && iswspace(val.back()))
-                val.pop_back();
-            if (val == L"$(Code)")
-                val = d.style.codeFont.empty() ? d.style.font : d.style.codeFont;
-            else if (val == L"$(Text)")
-                val = d.style.textFont.empty() ? d.style.font : d.style.textFont;
-            if (val.empty()) {
-                if (style == STYLE_DEFAULT)
-                    val = d.style.font;
-                else {
-                    char inherited[256]{};
-                    d.Send(SCI_STYLEGETFONT, STYLE_DEFAULT, reinterpret_cast<LPARAM>(inherited));
-                    val = files::FromUtf8(inherited);
-                }
-            }
-            if (val.find(L"$(") == std::wstring::npos) {
-                auto face = files::ToUtf8(val);
-                d.Send(SCI_STYLESETFONT, style, reinterpret_cast<LPARAM>(face.c_str()));
-            }
-        } else if (key == L"size") {
-            double size = wcstod(val.c_str(), nullptr);
-            if (size == 0) size = static_cast<double>(d.Send(SCI_STYLEGETSIZE, STYLE_DEFAULT));
-            if (val.starts_with(L'+') || val.starts_with(L'-')) size += d.Send(SCI_STYLEGETSIZE, STYLE_DEFAULT);
-            d.Send(SCI_STYLESETSIZEFRACTIONAL, style, static_cast<int>(std::clamp(size, 2.0, 512.0) * 100));
-        } else if (key == L"bold")
-            d.Send(SCI_STYLESETBOLD, style, val != L"0");
-        else if (key == L"italic")
-            d.Send(SCI_STYLESETITALIC, style, val != L"0");
-        else if (key == L"underline")
-            d.Send(SCI_STYLESETUNDERLINE, style, val != L"0");
-        else if (key == L"strikeout")
-            d.Send(SCI_STYLESETSTRIKE, style, TRUE);
-        else if (key == L"overline")
-            d.Send(SCI_STYLESETOVERLINE, style, TRUE);
-        else if (key == L"eolfilled")
-            d.Send(SCI_STYLESETEOLFILLED, style, TRUE);
-        else if (key == L"charset")
-            d.Send(SCI_STYLESETCHARACTERSET, style, wcstol(val.c_str(), nullptr, 10));
-        else if (key == L"case")
-            d.Send(SCI_STYLESETCASE, style, val == L"u" ? SC_CASE_UPPER : val == L"l" ? SC_CASE_LOWER : SC_CASE_MIXED);
-        else if (key == L"weight")
-            d.Send(SCI_STYLESETWEIGHT, style, wcstol(val.c_str(), nullptr, 10));
-    }
 }
 int SchemeForCommand(UINT id) {
     if (id < IDM_LEXER_TEXTFILE || id >= IDM_LEXER_LEXER_COUNT) return 0;
-    const auto& commands = CurrentConfiguration()->commandLanguages;
+    const auto snapshot = CurrentConfiguration();
+    if (!snapshot || !snapshot->commandLanguages) return 0;
+    const auto& commands = *snapshot->commandLanguages;
     auto found = commands.find(static_cast<int>(id));
     return found == commands.end() ? 0 : found->second;
 }
@@ -540,6 +674,7 @@ int StyleCategory(const LanguageDefinition& lexer, int style) {
     return 0;
 }
 void GotoBlock(EditorDocument& d, int menu) {
+    EnsureDocumentStyleConfigured(d, true);
     const LRESULT iCurPos = d.Send(SCI_GETCURRENTPOS);
     const LRESULT iCurLine = d.Send(SCI_LINEFROMPOSITION, iCurPos);
 
@@ -950,15 +1085,12 @@ const LanguageDefinition& DocumentLanguage(const EditorDocument& document, const
 }
 const char* const* DocumentCompletionExtraKeywords(const EditorDocument& document) {
     auto snapshot = document.style.configuration ? document.style.configuration : CurrentConfiguration();
-    auto found = snapshot->dialectPointers.find(document.style.resolvedDialect);
-    return found == snapshot->dialectPointers.end() ? nullptr : found->second.data();
+    if (!snapshot || !snapshot->dialects) return nullptr;
+    auto found = snapshot->dialects->pointers.find(document.style.resolvedDialect);
+    return found == snapshot->dialects->pointers.end() ? nullptr : found->second.data();
 }
 std::wstring DocumentGlobalStyleOverrides(const EditorDocument& document, unsigned index) {
-    if (document.style.configuration) {
-        auto found = document.style.configuration->userStyleValues.find({"global", index});
-        if (found != document.style.configuration->userStyleValues.end()) return found->second;
-    }
-    return UserStyleValue(document, Language("global"), index);
+    return UserStyleValue(document, *lexerCatalog[0], index);
 }
 bool SelectDocumentScheme(EditorDocument& document, const std::wstring& name) {
     for (size_t i = 1; i < Count; ++i) {
@@ -1023,11 +1155,24 @@ void ClearBlockHighlight(EditorDocument& d) {
 void ApplyStyleTabSettings(EditorDocument&, int, int, int, bool, bool);
 void SetDocumentEdgeMode(EditorDocument& d, int mode) {
     d.Send(SCI_SETEDGEMODE, mode);
-    const auto value = Value(d, *lexerCatalog[0], 12);
+    const auto style = ResolveDocumentParsedStyle(d, *lexerCatalog[0], 12, *DefaultTheme(d.style.paletteDark));
     const bool line = (mode == EDGE_NONE ? d.edgeMode : mode) == EDGE_LINE;
-    d.Send(SCI_SETEDGECOLOUR, StyleProperty(value, line ? L"fore:" : L"back:", GetSysColor(COLOR_3DLIGHT)));
+    d.Send(SCI_SETEDGECOLOUR, line ? ParsedForeColor(style, GetSysColor(COLOR_3DLIGHT))
+                                   : ParsedBackColor(style, GetSysColor(COLOR_3DLIGHT)));
+}
+void MarkDocumentStylePending(EditorDocument& d) {
+    d.style.pendingConfigure = true;
+}
+void EnsureDocumentStyleConfigured(EditorDocument& d, bool forceFullColourise) {
+    if (d.style.pendingConfigure) ConfigureDocumentStyle(d);
+    if (forceFullColourise && !d.LargeFile() && d.hwnd) {
+        const LRESULT endStyled = d.Send(SCI_GETENDSTYLED);
+        const LRESULT length = d.Send(SCI_GETLENGTH);
+        if (endStyled < length) d.Send(SCI_COLOURISE, endStyled, -1);
+    }
 }
 void ConfigureDocumentStyle(EditorDocument& d) {
+    d.style.pendingConfigure = false;
     d.style.fontKind = std::clamp(d.style.fontKind, -1, 1);
     d.style.paletteDark = d.style.dark;
     if (d.style.theme) {
@@ -1039,6 +1184,7 @@ void ConfigureDocumentStyle(EditorDocument& d) {
         }
     }
     const auto base = CurrentConfiguration();
+    const auto defaultTheme = DefaultTheme(d.style.paletteDark);
     d.style.lineHighlight = std::clamp(d.style.lineHighlight, 0, 2);
     d.style.wrapMode = std::clamp(d.style.wrapMode, 1, 4);
     d.style.wrapIndent = std::clamp(d.style.wrapIndent, 0, 7);
@@ -1058,52 +1204,41 @@ void ConfigureDocumentStyle(EditorDocument& d) {
                  cached->overrides == d.style.overrides && cached->semanticOverrides == d.style.semanticOverrides;
     std::shared_ptr<const ConfigurationSnapshot> effectiveSnapshot = d.style.configuration;
     if (!reuse) {
-        auto candidate = d.style.theme ? ConfigurationWithTheme(base, *d.style.theme) : base;
-        auto snapshot = std::make_shared<ConfigurationSnapshot>(*candidate);
-        for (auto& [command, words] : snapshot->dialectWords) {
-            auto& pointers = snapshot->dialectPointers[command];
-            for (size_t index = 0; index < 4; ++index) {
-                const auto& value = words[index];
-                pointers[index] = value ? value->c_str() : nullptr;
+        if (d.style.overrides.empty() && d.style.semanticOverrides.empty()) {
+            effectiveSnapshot = SharedDocumentConfiguration(base, d.style.theme, d.style.paletteDark, fonts);
+        } else {
+            // Validate all user/semantic overrides before publishing snapshot or mutating Scintilla state.
+            for (const auto& [key, val] : d.style.overrides) {
+                (void)key;
+                ValidateLegacyStyle(val);
             }
-        }
-        snapshot->version = NextConfigurationVersion();
-        snapshot->theme = d.style.theme;
-        snapshot->semanticStyles = d.style.semanticOverrides;
-        std::set<std::string> sources{"global", snapshot->catalog[selected]->id};
-        auto resource = snapshot->catalog[selected]->rid;
-        if (resource == NP2LEX_HTML || resource == NP2LEX_XML || resource == NP2LEX_MARKDOWN || resource == NP2LEX_PHP)
-            for (const char* id : {"html", "javascript", "css", "vbscript", "php"})
-                sources.insert(id);
-        for (auto language : snapshot->catalog)
-            if (sources.contains(language->id))
-                for (unsigned index = 0; index < language->iStyleCount; ++index) {
-                    auto value = ResolveStyleValue(d, *language, index);
-                    ValidateLegacyStyle(value);
-                    snapshot->styleValues[{language->id, index}] = std::move(value);
-                    snapshot->userStyleValues[{language->id, index}] = UserStyleValue(d, *language, index);
+            for (const auto& [id, val] : d.style.semanticOverrides) {
+                (void)id;
+                ValidateLegacyStyle(val);
+            }
+            auto candidate = d.style.theme ? SharedThemedConfiguration(base, d.style.theme) : base;
+            auto snapshot = std::make_shared<ConfigurationSnapshot>(*candidate);
+            snapshot->version = NextConfigurationVersion();
+            snapshot->theme = d.style.theme;
+            snapshot->semanticStyles = d.style.semanticOverrides;
+            uint64_t versionHash = d.style.theme ? d.style.theme->version : defaultTheme->version;
+            auto hashWide = [&](const std::wstring& value) {
+                for (wchar_t character : value) {
+                    versionHash ^= static_cast<uint16_t>(character);
+                    versionHash *= 1099511628211ULL;
                 }
-        for (const auto& [id, value] : snapshot->semanticStyles)
-            ValidateLegacyStyle(value);
-        snapshot->themeVersion = d.style.theme ? d.style.theme->version : DefaultTheme(d.style.paletteDark)->version;
-        auto hash = [&](const std::wstring& value) {
-            for (wchar_t character : value) {
-                snapshot->themeVersion ^= static_cast<uint16_t>(character);
-                snapshot->themeVersion *= 1099511628211ULL;
+            };
+            for (const auto& [key, value] : d.style.overrides) {
+                hashWide(std::to_wstring(key));
+                hashWide(value);
             }
-        };
-        for (const auto& [key, value] : snapshot->styleValues) {
-            hash(ConfigurationWide(key.first) + std::to_wstring(key.second));
-            hash(value);
+            for (const auto& [id, value] : snapshot->semanticStyles) {
+                hashWide(ConfigurationWide(id));
+                hashWide(value);
+            }
+            snapshot->themeVersion = HashThemeAndFonts(versionHash, fonts);
+            effectiveSnapshot = std::move(snapshot);
         }
-        for (const auto& [id, value] : snapshot->semanticStyles) {
-            hash(ConfigurationWide(id));
-            hash(value);
-        }
-        hash(d.style.font + d.style.codeFont + d.style.textFont + std::to_wstring(d.style.fontSize) +
-             std::to_wstring(d.style.codeFontSize) + std::to_wstring(d.style.textFontSize) +
-             std::to_wstring(d.style.fontKind));
-        effectiveSnapshot = std::move(snapshot);
     }
     // All validation and merging precedes publication and editor mutations.
     d.style.completionPending = false;
@@ -1164,153 +1299,189 @@ void ConfigureDocumentStyle(EditorDocument& d) {
     d.style.appliedRules = lexer.rulesVersion;
     d.style.appliedLexer = lexer.iLexer;
     d.Send(SCI_STYLERESETDEFAULT);
-    bool codeFont = d.style.fontKind < 0 ? lexer.bUseDefaultCodeStyle : d.style.fontKind == 0;
+    const bool codeFont = d.style.fontKind < 0 ? lexer.bUseDefaultCodeStyle : d.style.fontKind == 0;
     const auto& chosenFont = codeFont ? d.style.codeFont : d.style.textFont;
-    auto font = files::ToUtf8(chosenFont.empty() ? d.style.font : chosenFont);
-    d.Send(SCI_STYLESETFONT, STYLE_DEFAULT, reinterpret_cast<LPARAM>(font.c_str()));
+    StyleDefaultValues defaults;
+    defaults.docFontUtf8 = files::ToUtf8(d.style.font);
+    defaults.codeFontUtf8 = d.style.codeFont.empty() ? defaults.docFontUtf8 : files::ToUtf8(d.style.codeFont);
+    defaults.textFontUtf8 = d.style.textFont.empty() ? defaults.docFontUtf8 : files::ToUtf8(d.style.textFont);
+    const std::string& initialFontUtf8 =
+        chosenFont.empty() ? defaults.docFontUtf8 : (codeFont ? defaults.codeFontUtf8 : defaults.textFontUtf8);
+    d.Send(SCI_STYLESETFONT, STYLE_DEFAULT, reinterpret_cast<LPARAM>(initialFontUtf8.c_str()));
     d.Send(SCI_STYLESETSIZE, STYLE_DEFAULT,
            chosenFont.empty() ? d.style.fontSize : (codeFont ? d.style.codeFontSize : d.style.textFontSize));
-    wchar_t locale[LOCALE_NAME_MAX_LENGTH]{};
-    GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH);
-    auto fontLocale = files::ToUtf8(locale);
-    d.Send(SCI_SETFONTLOCALE, 0, reinterpret_cast<LPARAM>(fontLocale.c_str()));
+    d.Send(SCI_SETFONTLOCALE, 0, reinterpret_cast<LPARAM>(UserDefaultFontLocaleUtf8().c_str()));
     d.Send(SCI_STYLESETFORE, STYLE_DEFAULT, d.style.paletteDark ? RGB(220, 220, 220) : GetSysColor(COLOR_WINDOWTEXT));
     d.Send(SCI_STYLESETBACK, STYLE_DEFAULT, d.style.paletteDark ? RGB(30, 30, 30) : GetSysColor(COLOR_WINDOW));
     unsigned rootIndex = d.style.fontKind < 0 ? (lexer.bUseDefaultCodeStyle ? 0 : 1) : d.style.fontKind;
-    const auto& global = *lexerCatalog[0];
-    ApplyStyle(d, STYLE_DEFAULT, ThemeStyleValue(*DefaultTheme(d.style.paletteDark), "editor.default"));
-    ApplyStyle(d, STYLE_DEFAULT, global.Styles[rootIndex].pszDefault);
-    ApplyStyle(d, STYLE_DEFAULT, lexer.Styles[0].pszDefault);
-    auto rootTheme = [&](const ThemeDefinition& theme) {
-        ApplyStyle(d, STYLE_DEFAULT, ThemeStyleValue(theme, ConfigurationUtf8(global.Styles[rootIndex].id)));
-        ApplyStyle(d, STYLE_DEFAULT, ThemeStyleValue(theme, ConfigurationUtf8(lexer.Styles[0].id)));
+    const auto& global = *d.style.configuration->catalog[0];
+    auto applyRootTheme = [&](const ThemeDefinition& theme) {
+        ParsedStyle gPatch, lPatch;
+        ResolveThemeStylePatch(theme, global.Styles[rootIndex].utf8Id, gPatch);
+        ApplyParsedStyle(d, STYLE_DEFAULT, gPatch, nullptr);
+        ResolveThemeStylePatch(theme, lexer.Styles[0].utf8Id, lPatch);
+        ApplyParsedStyle(d, STYLE_DEFAULT, lPatch, nullptr);
     };
-    rootTheme(*DefaultTheme(d.style.paletteDark));
-    if (d.style.theme) {
-        ApplyStyle(d, STYLE_DEFAULT, ThemeStyleValue(*d.style.theme, "editor.default"));
-        rootTheme(*d.style.theme);
+    {
+        ParsedStyle editorDefault;
+        ResolveThemeStylePatch(*defaultTheme, "editor.default", editorDefault);
+        ApplyParsedStyle(d, STYLE_DEFAULT, editorDefault, nullptr);
     }
-    auto rootOverrides = [&](const LanguageDefinition& language, unsigned index) {
-        auto found = d.style.configuration->userStyleValues.find({language.id, index});
-        if (found != d.style.configuration->userStyleValues.end()) ApplyStyle(d, STYLE_DEFAULT, found->second);
-        auto semantic = d.style.configuration->semanticStyles.find(ConfigurationUtf8(language.Styles[index].id));
-        if (semantic != d.style.configuration->semanticStyles.end()) ApplyStyle(d, STYLE_DEFAULT, semantic->second);
-    };
-    rootOverrides(global, rootIndex);
-    rootOverrides(lexer, 0);
+    ApplyParsedStyle(d, STYLE_DEFAULT, global.Styles[rootIndex].defaultParsed, nullptr);
+    ApplyParsedStyle(d, STYLE_DEFAULT, lexer.Styles[0].defaultParsed, nullptr);
+    applyRootTheme(*defaultTheme);
+    if (d.style.theme) {
+        ParsedStyle editorOverride;
+        ResolveThemeStylePatch(*d.style.theme, "editor.default", editorOverride);
+        ApplyParsedStyle(d, STYLE_DEFAULT, editorOverride, nullptr);
+        applyRootTheme(*d.style.theme);
+    }
+    if (!d.style.overrides.empty() || !d.style.semanticOverrides.empty()) {
+        ParsedStyle rootOverrides;
+        MergeDocumentOverrides(d, global, rootIndex, rootOverrides);
+        MergeDocumentOverrides(d, lexer, 0, rootOverrides);
+        ApplyParsedStyle(d, STYLE_DEFAULT, rootOverrides, nullptr);
+    }
     if (!chosenFont.empty()) {
-        auto face = files::ToUtf8(chosenFont);
+        const std::string& face = codeFont ? defaults.codeFontUtf8 : defaults.textFontUtf8;
         d.Send(SCI_STYLESETFONT, STYLE_DEFAULT, reinterpret_cast<LPARAM>(face.c_str()));
         d.Send(SCI_STYLESETSIZE, STYLE_DEFAULT, codeFont ? d.style.codeFontSize : d.style.textFontSize);
     }
     d.Send(SCI_STYLECLEARALL);
+    defaults.fore = d.Send(SCI_STYLEGETFORE, STYLE_DEFAULT);
+    defaults.back = d.Send(SCI_STYLEGETBACK, STYLE_DEFAULT);
+    defaults.size = d.Send(SCI_STYLEGETSIZE, STYLE_DEFAULT);
+    {
+        char inherited[256]{};
+        d.Send(SCI_STYLEGETFONT, STYLE_DEFAULT, reinterpret_cast<LPARAM>(inherited));
+        defaults.defaultFontUtf8 = inherited;
+    }
+    auto resolveGlobalStyle = [&](unsigned index) {
+        return ResolveDocumentParsedStyle(d, global, index, *defaultTheme);
+    };
     for (unsigned index : {2u, 5u, 6u, 16u, 19u, 20u})
-        ApplyStyle(d, lexerCatalog[0]->Styles[index].iStyle, Value(d, *lexerCatalog[0], index));
+        ApplyParsedStyle(d, global.Styles[index].iStyle, resolveGlobalStyle(index), &defaults);
     auto applyAll = [&](const LanguageDefinition& styles, unsigned offset, unsigned limit = 0) {
         for (unsigned i = 1; i < styles.iStyleCount; ++i) {
             auto packed = styles.Styles[i].iStyle;
-            const auto value = Value(d, styles, i);
+            const auto resolved = ResolveDocumentParsedStyle(d, styles, i, *defaultTheme);
             const unsigned first = (packed & 255) + offset;
-            ApplyStyle(d, first, value);
+            ApplyParsedStyle(d, first, resolved, &defaults);
             if (packed > 255) d.Send(SCI_COPYSTYLES, first | (offset << 8), packed >> 8);
             if (limit && styles.Styles[i].iStyle == limit) break;
         }
     };
     applyAll(lexer, 0);
-    ApplyStyle(d, STYLE_LINK, Value(d, *lexerCatalog[0], 21));
+    ApplyParsedStyle(d, STYLE_LINK, resolveGlobalStyle(21), &defaults);
     d.Send(SCI_STYLESETUNDERLINE, STYLE_LINK, TRUE);
     d.Send(SCI_STYLESETHOTSPOT, STYLE_LINK, TRUE);
     if (lexer.rid == NP2LEX_HTML || lexer.rid == NP2LEX_XML || lexer.rid == NP2LEX_MARKDOWN ||
         lexer.rid == NP2LEX_PHP) {
         if (lexer.rid != NP2LEX_MARKDOWN) {
-            applyAll(Language("javascript"), SCE_STYLE_OFFSET_JS);
-            applyAll(Language("css"), SCE_STYLE_OFFSET_CSS);
+            applyAll(DocumentLanguage(d, "javascript"), SCE_STYLE_OFFSET_JS);
+            applyAll(DocumentLanguage(d, "css"), SCE_STYLE_OFFSET_CSS);
         }
-        if (lexer.rid == NP2LEX_MARKDOWN || lexer.rid == NP2LEX_PHP) applyAll(Language("html"), 0, SCE_H_QUESTION);
+        if (lexer.rid == NP2LEX_MARKDOWN || lexer.rid == NP2LEX_PHP)
+            applyAll(DocumentLanguage(d, "html"), 0, SCE_H_QUESTION);
     }
+    const bool hasDocOverrides = !d.style.overrides.empty() || !d.style.semanticOverrides.empty();
     auto applyCategories = [&](const LanguageDefinition& language, unsigned offset = 0) {
         for (const auto& category : language.categories) {
             unsigned target = category.nativeStyle + offset;
-            ApplyStyle(d, target, ThemeStyleValue(*DefaultTheme(d.style.paletteDark), category.id));
-            if (d.style.theme) ApplyStyle(d, target, ThemeStyleValue(*d.style.theme, category.id));
-            for (unsigned i = 0; i < language.iStyleCount; ++i)
-                if (ConfigurationUtf8(language.Styles[i].id) == category.group) {
-                    auto user = d.style.configuration->userStyleValues.find({language.id, i});
-                    if (user != d.style.configuration->userStyleValues.end()) ApplyStyle(d, target, user->second);
-                    auto semantic = d.style.configuration->semanticStyles.find(category.group);
-                    if (semantic != d.style.configuration->semanticStyles.end())
-                        ApplyStyle(d, target, semantic->second);
-                    break;
+            ParsedStyle catStyle;
+            ResolveThemeStylePatch(*defaultTheme, category.id, catStyle);
+            if (d.style.theme) ResolveThemeStylePatch(*d.style.theme, category.id, catStyle);
+            if (hasDocOverrides) {
+                for (unsigned i = 0; i < language.iStyleCount; ++i) {
+                    if (language.Styles[i].utf8Id == category.group) {
+                        if (!d.style.overrides.empty()) {
+                            if (const auto user =
+                                    d.style.overrides.find((static_cast<unsigned>(language.rid) << 8) | i);
+                                user != d.style.overrides.end()) {
+                                catStyle.MergeFrom(ParseLegacyStyle(user->second));
+                            }
+                        }
+                        if (!d.style.semanticOverrides.empty()) {
+                            if (const auto semantic = d.style.semanticOverrides.find(category.group);
+                                semantic != d.style.semanticOverrides.end()) {
+                                catStyle.MergeFrom(ParseLegacyStyle(semantic->second));
+                            }
+                        }
+                        break;
+                    }
                 }
-            auto local = d.style.configuration->semanticStyles.find(category.id);
-            if (local != d.style.configuration->semanticStyles.end()) ApplyStyle(d, target, local->second);
+                if (!d.style.semanticOverrides.empty()) {
+                    if (const auto local = d.style.semanticOverrides.find(category.id);
+                        local != d.style.semanticOverrides.end()) {
+                        catStyle.MergeFrom(ParseLegacyStyle(local->second));
+                    }
+                }
+            }
+            ApplyParsedStyle(d, target, catStyle, &defaults);
         }
     };
     applyCategories(lexer);
     if (lexer.rid == NP2LEX_HTML || lexer.rid == NP2LEX_XML || lexer.rid == NP2LEX_PHP) {
-        applyCategories(Language("javascript"), SCE_STYLE_OFFSET_JS);
-        applyCategories(Language("css"), SCE_STYLE_OFFSET_CSS);
+        applyCategories(DocumentLanguage(d, "javascript"), SCE_STYLE_OFFSET_JS);
+        applyCategories(DocumentLanguage(d, "css"), SCE_STYLE_OFFSET_CSS);
     }
-    auto property = [&](unsigned index, const wchar_t* name, unsigned fallback) {
-        const auto value = Value(d, *lexerCatalog[0], index);
-        const auto at = value.rfind(name);
-        if (at == std::wstring::npos) return fallback;
-        const auto first = value.c_str() + at + wcslen(name);
-        if (wcsncmp(first, L"inherit", 7) == 0) return fallback;
-        if (*first == '#') {
-            unsigned color = 0;
-            if (swscanf_s(first, L"#%x", &color) == 1)
-                return static_cast<unsigned>(RGB((color >> 16) & 255, (color >> 8) & 255, color & 255));
-        }
-        return static_cast<unsigned>(wcstoul(first, nullptr, 10));
-    };
-    for (auto item : {std::pair{SC_ELEMENT_WHITE_SPACE, L"fore:"}, std::pair{SC_ELEMENT_WHITE_SPACE_BACK, L"back:"}}) {
-        auto color = property(8, item.second, 0x1000000);
-        if (color == 0x1000000)
-            d.Send(SCI_RESETELEMENTCOLOUR, item.first);
+    const auto g7 = resolveGlobalStyle(7);
+    const auto g8 = resolveGlobalStyle(8);
+    const auto g10 = resolveGlobalStyle(10);
+    const auto g11 = resolveGlobalStyle(11);
+    const auto g13 = resolveGlobalStyle(13);
+    const auto g15 = resolveGlobalStyle(15);
+    const auto g18 = resolveGlobalStyle(18);
+    const auto g19 = resolveGlobalStyle(19);
+    {
+        const unsigned wsFore = ParsedForeColor(g8, 0x1000000);
+        if (wsFore == 0x1000000)
+            d.Send(SCI_RESETELEMENTCOLOUR, SC_ELEMENT_WHITE_SPACE);
         else
-            d.Send(SCI_SETELEMENTCOLOUR, item.first,
-                   color |
-                       (std::min(item.first == SC_ELEMENT_WHITE_SPACE_BACK ? 255u : property(8, L"alpha:", 255), 255u)
-                        << 24));
+            d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_WHITE_SPACE,
+                   wsFore | (std::min(g8.alpha.value_or(255u), 255u) << 24));
+        const unsigned wsBack = ParsedBackColor(g8, 0x1000000);
+        if (wsBack == 0x1000000)
+            d.Send(SCI_RESETELEMENTCOLOUR, SC_ELEMENT_WHITE_SPACE_BACK);
+        else
+            d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_WHITE_SPACE_BACK, wsBack | (255u << 24));
     }
     d.Send(SCI_SETSELECTIONLAYER, SC_LAYER_OVER_TEXT);
-    auto selectionColor = property(7, L"back:", GetSysColor(COLOR_HIGHLIGHT));
-    auto selectionAlpha = std::min(property(7, L"alpha:", 95), 255u);
+    const auto selectionColor = ParsedBackColor(g7, GetSysColor(COLOR_HIGHLIGHT));
+    const auto selectionAlpha = std::min(g7.alpha.value_or(95u), 255u);
     d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_LIST_SELECTED_BACK, selectionColor);
     d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_SELECTION_BACK, selectionColor | (selectionAlpha << 24));
-    auto additionalColor =
-        property(7, L"fore:", selectionColor) | (std::min(property(7, L"outline:", selectionAlpha), 255u) << 24);
+    const auto additionalColor =
+        ParsedForeColor(g7, selectionColor) | (std::min(g7.outline.value_or(selectionAlpha), 255u) << 24);
     for (int target : {SC_ELEMENT_SELECTION_ADDITIONAL_BACK, SC_ELEMENT_SELECTION_SECONDARY_BACK,
                        SC_ELEMENT_SELECTION_INACTIVE_BACK})
         d.Send(SCI_SETELEMENTCOLOUR, target, additionalColor);
-    d.Send(SCI_SETSELEOLFILLED, Value(d, *lexerCatalog[0], 7).find(L"eolfilled") != std::wstring::npos);
-    d.Send(SCI_SETEOLSELECTEDWIDTH, property(7, L"size:", 100));
-    auto caret = property(10, L"fore:", GetSysColor(COLOR_WINDOWTEXT));
-    auto background = static_cast<COLORREF>(d.Send(SCI_STYLEGETBACK, STYLE_DEFAULT));
-    if (!simd::VerifyContrast(caret, background))
-        caret = static_cast<COLORREF>(d.Send(SCI_STYLEGETFORE, STYLE_DEFAULT));
+    d.Send(SCI_SETSELEOLFILLED, g7.eolfilled);
+    d.Send(SCI_SETEOLSELECTEDWIDTH, ParsedIntSize(g7, 100));
+    auto caret = ParsedForeColor(g10, GetSysColor(COLOR_WINDOWTEXT));
+    const auto background = static_cast<COLORREF>(defaults.back);
+    if (!simd::VerifyContrast(caret, background)) caret = static_cast<COLORREF>(defaults.fore);
     d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET, caret | 0xff000000U);
-    auto additionalCaret = property(10, L"back:", caret);
+    auto additionalCaret = ParsedBackColor(g10, caret);
     if (!simd::VerifyContrast(additionalCaret, background)) additionalCaret = caret;
     d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_CARET_ADDITIONAL, additionalCaret | 0xff000000U);
-    d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_LIST, d.Send(SCI_STYLEGETFORE, STYLE_DEFAULT));
+    d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_LIST, defaults.fore);
     d.Send(SCI_SETELEMENTCOLOUR, SC_ELEMENT_LIST_BACK, background);
+    const auto imeFore = ParsedForeColor(g11, RGB(0x10, 0x80, 0x10));
     for (int indicator = INDICATOR_IME; indicator <= INDICATOR_IME_MAX; ++indicator)
-        d.Send(SCI_INDICSETFORE, indicator, property(11, L"fore:", RGB(0x10, 0x80, 0x10)));
-    d.Send(SCI_SETWHITESPACESIZE, std::clamp(property(8, L"size:", 2), 1u, 16u));
+        d.Send(SCI_INDICSETFORE, indicator, imeFore);
+    d.Send(SCI_SETWHITESPACESIZE, std::clamp(ParsedIntSize(g8, 2), 1u, 16u));
     SetDocumentEdgeMode(d, static_cast<int>(d.Send(SCI_GETEDGEMODE)));
-    auto spacing = std::clamp(property(13, L"size:", 2), 0u, 32u);
+    const auto spacing = std::clamp(ParsedIntSize(g13, 2), 0u, 32u);
     d.Send(SCI_SETEXTRAASCENT, spacing / 2);
     d.Send(SCI_SETEXTRADESCENT, spacing - spacing / 2);
     for (auto indicator : {std::pair{9, 3u}, std::pair{10, 4u}, std::pair{8, 17u}}) {
+        const auto indStyle = resolveGlobalStyle(indicator.second);
         d.Send(SCI_INDICSETSTYLE, indicator.first, INDIC_ROUNDBOX);
-        d.Send(
-            SCI_INDICSETFORE, indicator.first,
-            property(indicator.second, L"fore:", indicator.first == 8 ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0, 0, 0)));
-        d.Send(SCI_INDICSETALPHA, indicator.first,
-               property(indicator.second, L"alpha:", indicator.first == 8 ? 25 : 30));
-        d.Send(SCI_INDICSETOUTLINEALPHA, indicator.first, property(indicator.second, L"outline:", 50));
+        d.Send(SCI_INDICSETFORE, indicator.first,
+               ParsedForeColor(indStyle, indicator.first == 8 ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0, 0, 0)));
+        d.Send(SCI_INDICSETALPHA, indicator.first, indStyle.alpha.value_or(indicator.first == 8 ? 25u : 30u));
+        d.Send(SCI_INDICSETOUTLINEALPHA, indicator.first, indStyle.outline.value_or(50u));
     }
     d.Send(SCI_INDICSETSTYLE, 11, INDIC_STRAIGHTBOX);
     d.Send(SCI_INDICSETFORE, 11, RGB(80, 120, 200));
@@ -1318,7 +1489,7 @@ void ConfigureDocumentStyle(EditorDocument& d) {
     d.style.highlightBlockStyled = true;
     d.Send(SCI_BRACEHIGHLIGHTINDICATOR, TRUE, 9);
     d.Send(SCI_BRACEBADLIGHTINDICATOR, TRUE, 10);
-    auto bookmark = property(18, L"fore:", RGB(0x40, 0x80, 0x40)) | 0xff000000u;
+    const auto bookmark = ParsedForeColor(g18, RGB(0x40, 0x80, 0x40)) | 0xff000000u;
     d.Send(SCI_MARKERDEFINE, 0, SC_MARK_VERTICALBOOKMARK);
     d.Send(SCI_MARKERSETFORETRANSLUCENT, 0, bookmark);
     d.Send(SCI_MARKERSETBACKTRANSLUCENT, 0, bookmark);
@@ -1333,28 +1504,29 @@ void ConfigureDocumentStyle(EditorDocument& d) {
            (!d.LargeFile() && (d.Send(SCI_GETCHANGEHISTORY) & SC_CHANGE_HISTORY_MARKERS))
                ? MulDiv(8, GetDpiForWindow(d.hwnd), 96)
                : 0);
+    const auto lineNumberBack = static_cast<unsigned>(d.Send(SCI_STYLEGETBACK, STYLE_LINENUMBER)) | 0xFF000000u;
+    const auto historyFore = ParsedForeColor(g19, RGB(0, 128, 0)) | 0xFF000000u;
+    const auto historyBack = ParsedBackColor(g19, RGB(0, 128, 255)) | 0xFF000000u;
     for (int marker = SC_MARKNUM_HISTORY_REVERTED_TO_ORIGIN; marker <= SC_MARKNUM_HISTORY_REVERTED_TO_MODIFIED;
          ++marker) {
-        const auto color = property(19, marker <= SC_MARKNUM_HISTORY_SAVED ? L"fore:" : L"back:",
-                                    marker <= SC_MARKNUM_HISTORY_SAVED ? RGB(0, 128, 0) : RGB(0, 128, 255)) |
-                           0xFF000000u;
+        const auto color = marker <= SC_MARKNUM_HISTORY_SAVED ? historyFore : historyBack;
         d.Send(SCI_MARKERSETFORETRANSLUCENT, marker, color);
         d.Send(SCI_MARKERSETBACKTRANSLUCENT, marker,
-               (marker == SC_MARKNUM_HISTORY_SAVED || marker == SC_MARKNUM_HISTORY_MODIFIED)
-                   ? color
-                   : static_cast<unsigned>(d.Send(SCI_STYLEGETBACK, STYLE_LINENUMBER)) | 0xFF000000u);
+               (marker == SC_MARKNUM_HISTORY_SAVED || marker == SC_MARKNUM_HISTORY_MODIFIED) ? color : lineNumberBack);
     }
     const int folderShapes[] = {
         SC_MARK_BOXPLUSCONNECTED, SC_MARK_BOXMINUSCONNECTED, SC_MARK_TCORNER, SC_MARK_LCORNER, SC_MARK_VLINE,
         SC_MARK_BOXPLUS,          SC_MARK_BOXMINUS};
+    const auto folderFore =
+        ParsedBackColor(g15, d.style.paletteDark ? RGB(80, 80, 80) : RGB(173, 216, 230)) | 0xFF000000u;
+    const auto folderBack = ParsedForeColor(g15, RGB(128, 128, 255)) | 0xFF000000u;
     for (int marker = SC_MARKNUM_FOLDEREND; marker <= SC_MARKNUM_FOLDEROPEN; ++marker) {
         d.Send(SCI_MARKERDEFINE, marker, folderShapes[marker - SC_MARKNUM_FOLDEREND]);
-        d.Send(SCI_MARKERSETFORETRANSLUCENT, marker,
-               property(15, L"back:", d.style.paletteDark ? RGB(80, 80, 80) : RGB(173, 216, 230)) | 0xFF000000u);
-        d.Send(SCI_MARKERSETBACKTRANSLUCENT, marker, property(15, L"fore:", RGB(128, 128, 255)) | 0xFF000000u);
+        d.Send(SCI_MARKERSETFORETRANSLUCENT, marker, folderFore);
+        d.Send(SCI_MARKERSETBACKTRANSLUCENT, marker, folderBack);
     }
-    d.Send(SCI_SETFOLDMARGINCOLOUR, TRUE, d.Send(SCI_STYLEGETBACK, STYLE_DEFAULT));
-    d.Send(SCI_SETFOLDMARGINHICOLOUR, TRUE, d.Send(SCI_STYLEGETBACK, STYLE_DEFAULT));
+    d.Send(SCI_SETFOLDMARGINCOLOUR, TRUE, defaults.back);
+    d.Send(SCI_SETFOLDMARGINHICOLOUR, TRUE, defaults.back);
     d.Send(SCI_SETAUTOMATICFOLD, SC_AUTOMATICFOLD_SHOW | SC_AUTOMATICFOLD_CHANGE);
     d.Send(SCI_AUTOCSETIGNORECASE, d.style.completionIgnoreCase);
     d.Send(SCI_AUTOCSETMAXHEIGHT, CompletionOption(d, IDC_AUTOC_VISIBLE_ITEM_COUNT, 16));
@@ -1368,8 +1540,23 @@ void ConfigureDocumentStyle(EditorDocument& d) {
     d.Send(SCI_SETMOUSEDWELLTIME, 500);
     ApplyThemeEditorElements(d);
     if (!d.LargeFile()) {
-        auto start = rulesChanged ? 0 : d.Send(SCI_GETENDSTYLED);
-        if (rulesChanged || start < d.Send(SCI_GETLENGTH)) d.Send(SCI_COLOURISE, start, -1);
+        const LRESULT length = d.Send(SCI_GETLENGTH);
+        const bool deferOffscreen = length > 64 * 1024;
+        d.Send(SCI_SETIDLESTYLING, deferOffscreen ? SC_IDLESTYLING_AFTERVISIBLE : SC_IDLESTYLING_NONE);
+        const LRESULT start = rulesChanged ? 0 : d.Send(SCI_GETENDSTYLED);
+        if (rulesChanged || start < length) {
+            if (!deferOffscreen) {
+                d.Send(SCI_COLOURISE, start, -1);
+            } else {
+                const LRESULT firstLine = d.Send(SCI_GETFIRSTVISIBLELINE);
+                const LRESULT docFirst = d.Send(SCI_DOCLINEFROMVISIBLE, firstLine);
+                const LRESULT linesOnScreen = std::max<LRESULT>(1, d.Send(SCI_LINESONSCREEN));
+                const LRESULT lineCount = d.Send(SCI_GETLINECOUNT);
+                const LRESULT endLine = std::min(lineCount, docFirst + linesOnScreen + 128);
+                const LRESULT targetPos = endLine >= lineCount ? length : d.Send(SCI_POSITIONFROMLINE, endLine);
+                if (start < targetPos) d.Send(SCI_COLOURISE, start, targetPos);
+            }
+        }
     }
     if (!d.style.highlightBlock || d.LargeFile() || rulesChanged)
         ClearBlockHighlight(d);
@@ -1761,13 +1948,16 @@ bool ExecuteStyleCommand(HWND owner, EditorDocument& d, UINT id) {
                (d.style.folding && !d.LargeFile()) ? MulDiv(16, GetDpiForWindow(d.hwnd), 96) : 0);
         break;
     case IDM_VIEW_FOLD_ALL:
+        EnsureDocumentStyleConfigured(d, true);
         d.Send(SCI_FOLDALL, SC_FOLDACTION_TOGGLE | SC_FOLDACTION_CONTRACT_EVERY_LEVEL);
         break;
     case IDM_VIEW_FOLD_DEFAULT:
+        EnsureDocumentStyleConfigured(d, true);
         ToggleFoldLevels(d, 0, true);
         break;
     case IDM_VIEW_FOLD_CURRENT_LEVEL:
     case IDM_VIEW_FOLD_CURRENT_BLOCK: {
+        EnsureDocumentStyleConfigured(d, true);
         auto line = d.Send(SCI_LINEFROMPOSITION, d.Send(SCI_GETCURRENTPOS));
         if (!(d.Send(SCI_GETFOLDLEVEL, line) & SC_FOLDLEVELHEADERFLAG)) line = d.Send(SCI_GETFOLDPARENT, line);
         if (line < 0) break;

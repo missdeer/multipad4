@@ -156,7 +156,7 @@ std::wstring EditorDocument::LinkTargetAt(LRESULT position) const {
     if (target.starts_with(L"www.")) return L"https://" + target;
     return {};
 }
-bool EditorDocument::Create(HWND parent) {
+bool EditorDocument::Create(HWND parent, bool configure) {
     hwnd = CreateWindowExW(0, L"Scintilla", L"", WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0, 0, 0, 0, parent,
                            nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!hwnd) return false;
@@ -192,7 +192,7 @@ bool EditorDocument::Create(HWND parent) {
     Send(SCI_SETSCROLLWIDTHTRACKING, TRUE);
     Send(SCI_SETSCROLLWIDTH, 1);
     Send(SCI_SETEOLMODE, SC_EOL_CRLF);
-    ConfigureLexer();
+    if (configure) ConfigureLexer();
     return true;
 }
 void EditorDocument::Load(const files::Text& text, int additionalDocumentOptions) {

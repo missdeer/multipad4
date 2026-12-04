@@ -85,4 +85,5 @@ struct DocumentStyleState {
     std::weak_ptr<const ThemeDefinition> completionTheme;
     std::shared_ptr<CompletionKeywordCache> completionKeywords;
     std::map<unsigned, std::wstring> overrides;
+    bool pendingConfigure = false;
 };

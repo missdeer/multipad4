@@ -245,19 +245,22 @@ LRESULT MainFrame::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
     plugins.Initialize(*this);
     return 0;
 }
-EditorDocument* MainFrame::NewDocument() {
+EditorDocument* MainFrame::NewDocument(bool configure) {
     try {
         auto document = std::make_unique<EditorDocument>();
         wchar_t untitled[256]{};
         LoadStringW(GetModuleHandleW(nullptr), IDS_UNTITLED, untitled, _countof(untitled));
         document->untitled = std::wstring(untitled) + L" " + std::to_wstring(++untitledCount);
-        if (!document->Create(tabs)) {
+        if (!document->Create(tabs, false)) {
             MessageBox(UiText(IDS_UI_CANNOT_CREATE_THE_SCINTILLA_EDITOR), L"MultiPad4", MB_ICONERROR);
             return nullptr;
         }
-        ApplyDocumentPreferences(*this, *document);
+        ApplyDocumentPreferences(*this, *document, false);
         ApplyDefaultDocumentTheme(*document);
-        document->ConfigureLexer();
+        if (configure)
+            document->ConfigureLexer();
+        else
+            MarkDocumentStylePending(*document);
         document->encoding = static_cast<files::Encoding>(
             settings.Get(IDM_ENCODING_SETDEFAULT, static_cast<int>(files::Encoding::Ansi)));
         auto* raw = AddDocument(std::move(document));
@@ -292,8 +295,8 @@ bool MainFrame::Open(const std::filesystem::path& input, std::optional<files::En
 
         auto document = std::make_unique<EditorDocument>();
         document->path = path;
-        if (!document->Create(tabs)) throw std::runtime_error("Cannot create Scintilla editor.");
-        ApplyDocumentPreferences(*this, *document);
+        if (!document->Create(tabs, false)) throw std::runtime_error("Cannot create Scintilla editor.");
+        ApplyDocumentPreferences(*this, *document, false);
         if (!LoadLargeFileForFrame(*this, *document, path, forcedEncoding))
             document->Load(forcedEncoding ? files::ReadWithEncoding(path, *forcedEncoding)
                                           : ReadFileForFrame(*this, path));
@@ -360,7 +363,10 @@ bool MainFrame::SaveTo(EditorDocument& document, const std::filesystem::path& in
                 std::filesystem::equivalent(other->path, path, ec))
                 throw std::runtime_error("This file is already open in another tab.");
         }
-        if (!copy) plugins.Notify(NPPN_FILEBEFORESAVE, plugins.Buffer(&document));
+        if (!copy) {
+            EnsureDocumentStyleConfigured(document);
+            plugins.Notify(NPPN_FILEBEFORESAVE, plugins.Buffer(&document));
+        }
         if (document.FastView()) {
             document.fastView->Save(path, copy);
             if (!copy) {
@@ -411,8 +417,9 @@ bool MainFrame::Reload(EditorDocument& document) {
         auto position =
             document.FastView() ? static_cast<LRESULT>(document.fastView->Caret()) : document.Send(SCI_GETCURRENTPOS);
         if (!LoadLargeFileForFrame(*this, document, document.path)) document.Load(ReadFileForReload(*this, document));
-        RestoreFileVariables(document);
-        document.ConfigureLexer();
+        const bool hadFileVariables = document.fileVariables.active;
+        RestoreFileVariables(document, false);
+        if (hadFileVariables) document.ConfigureLexer();
         InitializeFileDocument(*this, document);
         RemoveDocumentRecovery(*this, document);
         if (document.FastView())
@@ -574,6 +581,7 @@ bool MainFrame::Relaunch(bool elevated, bool empty, bool closeCurrent) {
 }
 void MainFrame::Refresh() {
     auto* active = Active();
+    if (active && active->style.pendingConfigure) active->ConfigureLexer();
     plugins.Activated();
     searchDialog.SyncDocument();
     const bool structural = publishedStructure != tabStrip.structureRevision;
@@ -718,10 +726,14 @@ LRESULT MainFrame::OnCommand(WORD, WORD input, HWND, BOOL&) {
         }
         if (id == IDM_VIEW_SCHEME_CONFIG && d) {
             if (ShowThemeDialog(m_hWnd, *d) && ThemeScopeAll()) {
+                auto* active = Active();
                 for (auto& document : documents) {
                     if (document.get() == d) continue;
                     ApplyDefaultDocumentTheme(*document);
-                    document->ConfigureLexer();
+                    if (document.get() == active)
+                        document->ConfigureLexer();
+                    else
+                        MarkDocumentStylePending(*document);
                 }
             }
             Refresh();
@@ -731,8 +743,13 @@ LRESULT MainFrame::OnCommand(WORD, WORD input, HWND, BOOL&) {
             if (!ReloadLanguageConfiguration())
                 throw std::runtime_error(
                     "Language reload rejected; previous snapshot retained. See configuration diagnostics.");
-            for (auto& document : documents)
-                document->ConfigureLexer();
+            auto* active = Active();
+            for (auto& document : documents) {
+                if (document.get() == active || document.get() == d)
+                    document->ConfigureLexer();
+                else
+                    MarkDocumentStylePending(*document);
+            }
             Refresh();
             return 0;
         }
@@ -909,6 +926,15 @@ LRESULT MainFrame::OnClose(UINT, WPARAM, LPARAM, BOOL&) {
     plugins.Shutdown();
     searchDialog.Close();
     DestroyWindow();
+    return 0;
+}
+LRESULT MainFrame::OnTabActivated(UINT, WPARAM, LPARAM child, BOOL&) {
+    const auto window = reinterpret_cast<HWND>(child);
+    tabStrip.SyncSelection(window);
+    const int index = tabStrip.IndexOf(window);
+    if (auto* d = index >= 0 ? static_cast<EditorDocument*>(tabs.GetPageData(index)) : Active()) {
+        if (d->style.pendingConfigure) d->ConfigureLexer();
+    }
     return 0;
 }
 LRESULT MainFrame::OnDestroy(UINT, WPARAM, LPARAM, BOOL& handled) {

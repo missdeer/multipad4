@@ -107,7 +107,7 @@ struct EditorDocument {
     }
     bool Modified() const { return encodingDirty || (FastView() ? fastView->Modified() : Send(SCI_GETMODIFY) != 0); }
     std::wstring Title() const;
-    bool Create(HWND parent);
+    bool Create(HWND parent, bool configure = true);
     void Load(const files::Text& text, int additionalDocumentOptions = 0);
     void LoadFile(const std::filesystem::path& source, const files::ReadOptions& options = {},
                   std::optional<files::Encoding> forced = {});

@@ -2,6 +2,8 @@
 #include "../src/LanguageConfiguration.h"
 #include "../src/ConfigurationXml.h"
 #include "../src/ThemeDialog.h"
+#include "../src/FrameCommands.h"
+#include "../plugins/PluginApi.h"
 #include "LexerMetrics.h"
 #include "LexerBaselineTests.h"
 #include "StyleDialogTests.h"
@@ -427,4 +429,139 @@ inline void RunConfigurationFeatureTests(MainFrame& frame,const std::filesystem:
     first->style.theme=theme;ConfigureDocumentStyle(*first);first->Send(SCI_SETSEL,0,3);CaptureQAWindow(first->hwnd,L"theme-import");
     first->Send(SCI_SETZOOM,150);CaptureQAWindow(first->hwnd,L"theme-150-percent");first->Send(SCI_SETZOOM,100);
     qaArtifactDirectory.clear();first->Send(SCI_SETSAVEPOINT);second->Send(SCI_SETSAVEPOINT);lexerMetrics::enabled=false;
+
+    // P1-07: Generated defaults/theme equivalence, shared snapshots, deferred hidden tabs, viewport styling & XML fallback checks.
+    {
+        auto xmlSnapshot = DecodeEmbeddedLanguagesXmlForTest();
+        auto genSnapshot = CurrentConfiguration();
+        require(xmlSnapshot != nullptr && genSnapshot != nullptr);
+        require(xmlSnapshot->rulesVersion == genSnapshot->rulesVersion);
+        require(xmlSnapshot->commandLanguages && genSnapshot->commandLanguages &&
+                *xmlSnapshot->commandLanguages == *genSnapshot->commandLanguages);
+        require(xmlSnapshot->dialects && genSnapshot->dialects &&
+                xmlSnapshot->dialects->words == genSnapshot->dialects->words);
+        for (size_t i = 0; i < 90; ++i) {
+            const auto& a = *xmlSnapshot->languages[i];
+            const auto& b = *genSnapshot->languages[i];
+            require(a.id == b.id && a.defaultDialect == b.defaultDialect && a.defaultCommand == b.defaultCommand);
+            require(a.rulesVersion == b.rulesVersion && a.iLexer == b.iLexer && a.rid == b.rid);
+            require(a.lexerAttr == b.lexerAttr && a.keywordAttr == b.keywordAttr && a.keywordCount == b.keywordCount);
+            require(a.keywords == b.keywords && a.extraWords == b.extraWords && a.aliases == b.aliases);
+            require(a.Styles.size() == b.Styles.size() && a.categories.size() == b.categories.size() &&
+                    a.variants.size() == b.variants.size());
+            for (size_t s = 0; s < a.Styles.size(); ++s) {
+                require(a.Styles[s].iStyle == b.Styles[s].iStyle && a.Styles[s].rid == b.Styles[s].rid &&
+                        a.Styles[s].id == b.Styles[s].id && a.Styles[s].utf8Id == b.Styles[s].utf8Id &&
+                        a.Styles[s].name == b.Styles[s].name && a.Styles[s].value == b.Styles[s].value);
+            }
+        }
+        for (bool darkMode : {false, true}) {
+            const auto themePath = ConfigurationDirectory() / L"themes" / (darkMode ? L"dark.xml" : L"light.xml");
+            auto xmlTheme = DecodeEmbeddedThemeXmlForTest(darkMode, themePath);
+            auto loadedTheme = LoadTheme(themePath);
+            require(xmlTheme->name == loadedTheme->name && xmlTheme->version == loadedTheme->version);
+            require(xmlTheme->legacy == loadedTheme->legacy && xmlTheme->styles.size() == loadedTheme->styles.size());
+            require(xmlTheme->diagnostics.size() == loadedTheme->diagnostics.size());
+            for (const auto& [id, leg] : xmlTheme->legacy) {
+                (void)leg;
+                require(ThemeStyleValue(*xmlTheme, id) == ThemeStyleValue(*loadedTheme, id));
+            }
+        }
+
+        // Shared immutable ConfigurationSnapshot across tabs while local overrides stay isolated.
+        auto* tabA = frame.NewDocument();
+        auto* tabB = frame.NewDocument();
+        auto* tabC = frame.NewDocument();
+        require(tabA && tabB && tabC);
+        tabA->path = directory / L"shared_a.cpp";
+        tabB->path = directory / L"shared_b.cpp";
+        tabC->path = directory / L"shared_c.cpp";
+        tabA->Load({"int alpha = 1;\n"});
+        tabB->Load({"int beta = 2;\n"});
+        tabC->Load({"int gamma = 3;\n"});
+        tabA->style.theme = DefaultTheme(false);
+        tabB->style.theme = DefaultTheme(false);
+        tabC->style.theme = DefaultTheme(false);
+        ConfigureDocumentStyle(*tabA);
+        ConfigureDocumentStyle(*tabB);
+        ConfigureDocumentStyle(*tabC);
+        require(tabA->style.configuration == tabB->style.configuration);
+        tabB->style.semanticOverrides["cpp.number"] = L"fore:#123456";
+        ConfigureDocumentStyle(*tabB);
+        require(tabA->style.configuration != tabB->style.configuration);
+        tabB->style.semanticOverrides.clear();
+        ConfigureDocumentStyle(*tabB);
+        require(tabA->style.configuration == tabB->style.configuration);
+
+        // Defer hidden tabs on global style change; flush before activation, plugin read, and save.
+        const int idxC = frame.tabs.Position(tabC);
+        require(idxC >= 0);
+        frame.tabs.SetActivePage(idxC);
+        frame.Refresh();
+        tabC->style.dark = !tabC->style.dark;
+        RememberDocumentPreferences(frame, *tabC, IDM_VIEW_STYLE_THEME_DARK);
+        require(!tabC->style.pendingConfigure);
+        require(tabA->style.pendingConfigure && tabB->style.pendingConfigure);
+        require(tabB->Send(SCI_STYLEGETBACK, STYLE_DEFAULT) != tabC->Send(SCI_STYLEGETBACK, STYLE_DEFAULT));
+
+        const auto bufA = frame.plugins.Buffer(tabA);
+        require(bufA != 0);
+        const auto hwndA = reinterpret_cast<HWND>(frame.plugins.Message(MPM_GETBUFFEREDITORWINDOW, bufA, 0));
+        require(hwndA == tabA->hwnd);
+        require(!tabA->style.pendingConfigure);
+        require(tabA->Send(SCI_STYLEGETBACK, STYLE_DEFAULT) == tabC->Send(SCI_STYLEGETBACK, STYLE_DEFAULT));
+
+        const int idxB = frame.tabs.Position(tabB);
+        require(idxB >= 0 && tabB->style.pendingConfigure);
+        frame.tabs.SetActivePage(idxB);
+        frame.Refresh();
+        require(!tabB->style.pendingConfigure);
+        require(tabB->Send(SCI_STYLEGETBACK, STYLE_DEFAULT) == tabC->Send(SCI_STYLEGETBACK, STYLE_DEFAULT));
+
+        // Restore dark preference back to light for clean state, deferring hidden tabA, then flush on SaveTo.
+        tabB->style.dark = !tabB->style.dark;
+        RememberDocumentPreferences(frame, *tabB, IDM_VIEW_STYLE_THEME_DARK);
+        require(tabA->style.pendingConfigure);
+        require(frame.SaveTo(*tabA, directory / L"flushed_on_save.cpp"));
+        require(!tabA->style.pendingConfigure);
+
+        // Large-normal file viewport styling (>64 KiB) + explicit full colourise equivalence.
+        std::string bigCpp;
+        bigCpp.reserve(160 * 1024);
+        for (int line = 0; line < 4000; ++line)
+            bigCpp += "int var_" + std::to_string(line) + " = " + std::to_string(line) + "; // line\n";
+        tabC->Load({bigCpp});
+        ConfigureDocumentStyle(*tabC);
+        require(tabC->Send(SCI_GETIDLESTYLING) == SC_IDLESTYLING_AFTERVISIBLE);
+        require(tabC->Send(SCI_GETENDSTYLED) < tabC->Send(SCI_GETLENGTH));
+        EnsureDocumentStyleConfigured(*tabC, true);
+        require(tabC->Send(SCI_GETENDSTYLED) >= tabC->Send(SCI_GETLENGTH));
+
+        // External modified XML detection & invalid XML fallback.
+        {
+            auto originalBytes = files::Read(ConfigurationDirectory() / L"themes/light.xml", {false, false}).utf8;
+            auto pos = originalBytes.rfind("</theme>");
+            require(pos != std::string::npos);
+            originalBytes.insert(pos, "  <style id=\"cpp.number\" fg=\"13579B\"/>\n");
+            const auto customThemePath = write(L"modified_light.xml", originalBytes);
+            auto modifiedTheme = LoadTheme(customThemePath);
+            require(ThemeStyleValue(*modifiedTheme, "cpp.number").find(L"13579B") != std::wstring::npos);
+        }
+        const auto badLangXml = write(L"bad_lang.xml", "<languages version=\"1\"><broken");
+        const auto diagCountBefore = ConfigurationDiagnostics().size();
+        require(!ReloadLanguageConfiguration(badLangXml));
+        require(ConfigurationDiagnostics().size() > diagCountBefore);
+        require(CurrentConfiguration() == genSnapshot);
+
+        tabA->Send(SCI_SETSAVEPOINT);
+        tabB->Send(SCI_SETSAVEPOINT);
+        tabC->Send(SCI_SETSAVEPOINT);
+        const auto closeIfOpen = [&](EditorDocument* target) {
+            const int idx = frame.tabs.Position(target);
+            if (idx >= 0) frame.Close(idx, false);
+        };
+        closeIfOpen(tabC);
+        closeIfOpen(tabB);
+        closeIfOpen(tabA);
+    }
 }

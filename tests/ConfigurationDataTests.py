@@ -55,3 +55,23 @@ for file in themes:
     for style in theme.findall("style"):
         assert set(style.attrib) <= {"id", "fg", "bg", "font", "size", "decorations", "clear", "legacy", "inherit"}, file
 print("24 shipped themes use native schema v1")
+
+import tempfile
+import sys
+sys.path.insert(0, str(root / "tools"))
+import generate_default_config
+
+lang_path = root / "config/languages/default.xml"
+light_path = root / "config/themes/light.xml"
+dark_path = root / "config/themes/dark.xml"
+with tempfile.TemporaryDirectory() as tmpdir:
+    out_header = Path(tmpdir) / "GeneratedDefaultConfig.h"
+    generate_default_config.generate_header(lang_path, light_path, dark_path, out_header)
+    header_text = out_header.read_text(encoding="utf-8")
+    assert f"kLanguagesXmlSize = {len(lang_path.read_bytes())};" in header_text
+    assert f"kLightThemeXmlSize = {len(light_path.read_bytes())};" in header_text
+    assert f"kDarkThemeXmlSize = {len(dark_path.read_bytes())};" in header_text
+    assert "std::array<LangDef, 90> kLanguages" in header_text
+    assert "std::array<DialectDef, 4> kDialects" in header_text
+    assert "kLightTheme =" in header_text and "kDarkTheme =" in header_text
+print("Generated default config header matches shipped default/light/dark XML metadata")

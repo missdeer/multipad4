@@ -410,12 +410,17 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l) {
     }
     case MPM_GETBUFFEREDITORWINDOW: {
         auto* doc = Document(w);
-        return doc && !doc->FastView() ? reinterpret_cast<LRESULT>(doc->hwnd) : 0;
+        if (!doc || doc->FastView()) return 0;
+        EnsureDocumentStyleConfigured(*doc, true);
+        return reinterpret_cast<LRESULT>(doc->hwnd);
     }
     case MPM_GETEDITORWINDOW:
-        return d && !d->FastView() ? reinterpret_cast<LRESULT>(d->hwnd) : 0;
+        if (!d || d->FastView()) return 0;
+        EnsureDocumentStyleConfigured(*d, true);
+        return reinterpret_cast<LRESULT>(d->hwnd);
     case MPM_GETLEXERMETADATA: {
         if (!d || d->FastView() || !l) return FALSE;
+        EnsureDocumentStyleConfigured(*d);
         const auto* lexer = GetDocumentLexer(*d);
         *reinterpret_cast<MultiPadLexerMetadata*>(l) = {
             lexer->iLexer,        lexer->lexerAttr,      lexer->commentStyleMarker, lexer->escapeCharacterStyle,
@@ -541,10 +546,14 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l) {
     }
     case NPPM_GETCURRENTLANGTYPE:
         if (!l) return FALSE;
+        if (d) EnsureDocumentStyleConfigured(*d);
         *reinterpret_cast<int*>(l) = language(d);
         return TRUE;
-    case NPPM_GETBUFFERLANGTYPE:
-        return Document(w) ? language(Document(w)) : -1;
+    case NPPM_GETBUFFERLANGTYPE: {
+        auto* doc = Document(w);
+        if (doc) EnsureDocumentStyleConfigured(*doc);
+        return doc ? language(doc) : -1;
+    }
     case NPPM_SETCURRENTLANGTYPE:
     case NPPM_SETBUFFERLANGTYPE: {
         auto* doc = msg == NPPM_SETCURRENTLANGTYPE ? d : Document(w);
@@ -713,8 +722,10 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l) {
         return TRUE;
     }
     case NPPM_GETEDITORDEFAULTFOREGROUNDCOLOR:
+        if (d) EnsureDocumentStyleConfigured(*d);
         return d ? d->Send(SCI_STYLEGETFORE, STYLE_DEFAULT) : RGB(0, 0, 0);
     case NPPM_GETEDITORDEFAULTBACKGROUNDCOLOR:
+        if (d) EnsureDocumentStyleConfigured(*d);
         return d ? d->Send(SCI_STYLEGETBACK, STYLE_DEFAULT) : RGB(255, 255, 255);
     case NPPM_ISDARKMODEENABLED:
         return FALSE;

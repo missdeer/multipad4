@@ -11,6 +11,11 @@
 // Byte and line results from the actual document configuration path, including
 // dialect detection, keyword installation and per-document folding properties.
 inline std::string LexerDocumentBaseline(const EditorDocument& document) {
+    if (!document.LargeFile() && document.hwnd) {
+        const LRESULT endStyled = document.Send(SCI_GETENDSTYLED);
+        const LRESULT length = document.Send(SCI_GETLENGTH);
+        if (endStyled < length) document.Send(SCI_COLOURISE, endStyled, -1);
+    }
     std::ostringstream out;
     const auto* lexer = GetDocumentLexer(document);
     out << "language " << lexer->rid << " engine " << document.Send(SCI_GETLEXER)

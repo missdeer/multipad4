@@ -75,7 +75,7 @@ class MainFrame : public WinWindow {
     BOOL PreTranslateMessage(MSG* msg);
     void UpdateLayout(BOOL resizeBars = TRUE);
     EditorDocument* Active();
-    EditorDocument* NewDocument();
+    EditorDocument* NewDocument(bool configure = true);
     bool Open(const std::filesystem::path& path, std::optional<files::Encoding> forcedEncoding = std::nullopt);
     bool Save(EditorDocument& document, SaveMode mode = SaveMode::Normal, bool keepBackup = false);
     bool SaveTo(EditorDocument& document, const std::filesystem::path& path, bool copy = false,
@@ -130,10 +130,7 @@ class MainFrame : public WinWindow {
     LRESULT OnChanged(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnCloseTab(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnTabContextMenu(UINT, WPARAM, LPARAM, BOOL&);
-    LRESULT OnTabActivated(UINT, WPARAM, LPARAM child, BOOL&) {
-        tabStrip.SyncSelection(reinterpret_cast<HWND>(child));
-        return 0;
-    }
+    LRESULT OnTabActivated(UINT, WPARAM, LPARAM child, BOOL&);
     LRESULT OnDockLayout(UINT, WPARAM, LPARAM, BOOL&) {
         UpdateLayout();
         return 0;

@@ -727,12 +727,12 @@ void InitializeFramePreferences(MainFrame& frame) {
         frame.SetWindowPos(nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
     }
 }
-void ApplyDocumentPreferences(MainFrame& frame, EditorDocument& d) {
+void ApplyDocumentPreferences(MainFrame& frame, EditorDocument& d, bool configure) {
     d.style = frame.defaultStyle;
     d.style.useSchemeTabs = true;
     d.style.tabsOverride = false;
     d.style.appliedTabScheme = -1;
-    ConfigureDocumentStyle(d);
+    if (configure) ConfigureDocumentStyle(d);
     ApplyGlobalEditorOptions(frame, d);
     struct Preference {
         UINT id, get, set;
@@ -923,13 +923,18 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
     if (command == IDM_VIEW_WORDWRAPSETTINGS)
         frame.settings.Set(IDM_VIEW_WORDWRAP, static_cast<int>(d.Send(SCI_GETWRAPMODE)));
     if (command == IDM_VIEW_STYLE_THEME_DEFAULT || command == IDM_VIEW_STYLE_THEME_DARK) {
+        auto* active = frame.Active();
         for (auto& other : frame.documents) {
             other->style.dark = style.dark;
-            ConfigureDocumentStyle(*other);
+            if (other.get() == active || other.get() == &d)
+                ConfigureDocumentStyle(*other);
+            else
+                MarkDocumentStylePending(*other);
         }
     }
     if (command == IDM_VIEW_AUTOCOMPLETION_SETTINGS || command == IDM_VIEW_AUTOCOMPLETION_IGNORECASE ||
         command == IDM_SET_LATEX_INPUT_METHOD) {
+        auto* active = frame.Active();
         for (auto& other : frame.documents) {
             other->style.completion = style.completion;
             other->style.completionIgnoreCase = style.completionIgnoreCase;
@@ -937,10 +942,14 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
             other->style.latex = style.latex;
             other->style.completionFillups = style.completionFillups;
             other->style.completionOptions = style.completionOptions;
-            ConfigureDocumentStyle(*other);
+            if (other.get() == active || other.get() == &d)
+                ConfigureDocumentStyle(*other);
+            else
+                MarkDocumentStylePending(*other);
         }
     }
     if (command == IDM_VIEW_DEFAULT_CODE_FONT || command == IDM_VIEW_DEFAULT_TEXT_FONT) {
+        auto* active = frame.Active();
         for (auto& other : frame.documents) {
             other->style.font = style.font;
             other->style.fontSize = style.fontSize;
@@ -948,7 +957,10 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
             other->style.textFont = style.textFont;
             other->style.codeFontSize = style.codeFontSize;
             other->style.textFontSize = style.textFontSize;
-            ConfigureDocumentStyle(*other);
+            if (other.get() == active || other.get() == &d)
+                ConfigureDocumentStyle(*other);
+            else
+                MarkDocumentStylePending(*other);
         }
     }
     UINT getter = 0;

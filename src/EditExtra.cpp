@@ -204,6 +204,7 @@ bool ExecuteExtraEdit(EditorDocument& d, UINT id, const std::function<bool(bool)
         break;
     }
     case IDM_EDIT_SELECTLINE_BLOCK: {
+        EnsureDocumentStyleConfigured(d, true);
         auto caret = d.Send(SCI_GETCURRENTPOS), anchor = d.Send(SCI_GETANCHOR);
         auto line = d.Send(SCI_LINEFROMPOSITION, caret), start = line;
         auto level = d.Send(SCI_GETFOLDLEVEL, line);
