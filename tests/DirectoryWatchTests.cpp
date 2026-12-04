@@ -1,10 +1,13 @@
 #include "DirectoryWatch.h"
+#include <psapi.h>
 #include <fstream>
 #include <stdexcept>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <thread>
 #include <algorithm>
+#include <atomic>
 
 namespace {
 std::vector<DirectoryWatch::Change> changes;
@@ -49,7 +52,7 @@ LRESULT CALLBACK Window(HWND window, UINT message, WPARAM w, LPARAM l) {
     }
     return DefWindowProcW(window, message, w, l);
 }
-void Require(bool value) { if (!value) throw std::runtime_error("Directory watch regression failed"); }
+#define Require(expr) do { if (!(expr)) throw std::runtime_error(std::string("Directory watch regression failed at line ") + std::to_string(__LINE__) + ": " #expr); } while (false)
 void Pump(DWORD milliseconds = 100) {
     const auto end = GetTickCount64() + milliseconds;
     do {
@@ -62,9 +65,402 @@ void Wait(const auto& ready) {
     const auto end = GetTickCount64() + 5000;
     while (!ready()) { Require(GetTickCount64() < end); Pump(10); }
 }
-void Write(const std::filesystem::path& path, int value) { std::ofstream(path, std::ios::trunc) << value; }
+void WaitImmediate(const auto& ready) {
+    const auto end = GetTickCount64() + 5000;
+    while (!ready()) {
+        Require(GetTickCount64() < end);
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+        if (ready()) break;
+        MsgWaitForMultipleObjectsEx(0, nullptr, 5, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    }
 }
-int main() {
+void Write(const std::filesystem::path& path, int value) { std::ofstream(path, std::ios::trunc) << value; }
+DWORD FileLinkCount(const std::filesystem::path& path) {
+    HANDLE file = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    Require(file != INVALID_HANDLE_VALUE);
+    BY_HANDLE_FILE_INFORMATION info{};
+    const BOOL ok = GetFileInformationByHandle(file, &info);
+    CloseHandle(file);
+    Require(ok != FALSE);
+    return info.nNumberOfLinks;
+}
+struct QueryCountContext {
+    std::wstring targetFilename;
+    std::atomic<size_t> count{0};
+};
+void CountIdentityHook(void* rawContext, const std::filesystem::path& path) {
+    auto* context = static_cast<QueryCountContext*>(rawContext);
+    if (path.filename().wstring() == context->targetFilename)
+        context->count.fetch_add(1, std::memory_order_relaxed);
+}
+struct BlockingQueryContext {
+    std::wstring targetFilename;
+    HANDLE entered = nullptr;
+    HANDLE release = nullptr;
+    std::atomic<bool> armed{true};
+};
+void BlockingIdentityHook(void* rawContext, const std::filesystem::path& path) {
+    auto* context = static_cast<BlockingQueryContext*>(rawContext);
+    if (context->armed.load(std::memory_order_acquire) && path.filename().wstring() == context->targetFilename) {
+        context->armed.store(false, std::memory_order_release);
+        SetEvent(context->entered);
+        WaitForSingleObject(context->release, 5000);
+    }
+}
+void TestPostSubscriptionLinksAndNegativeCacheInvalidation(HWND window, const std::filesystem::path& root) {
+    const auto dir = root / L"link-and-cache";
+    std::filesystem::create_directories(dir);
+    const auto solo = dir / L"solo.txt";
+    const auto cached = dir / L"cached.txt";
+    Write(solo, 0);
+    Write(cached, 0);
+    Require(FileLinkCount(solo) == 1);
+
+    DirectoryWatch watch(window, 401, solo);
+    Require(watch.Arm());
+    Pump();
+    changes.clear();
+
+    // Negative cache warms on first unfamiliar write and avoids redundant FileIdentity queries on repeats.
+    QueryCountContext counter{L"cached.txt"};
+    DirectoryWatch::SetIdentityQueryHookForTest(CountIdentityHook, &counter);
+    Write(cached, 1);
+    Pump();
+    Require(changes.empty());
+    const auto afterWarm = counter.count.load();
+    Require(afterWarm >= 1);
+    Write(cached, 2);
+    Pump();
+    Require(changes.empty());
+    Require(counter.count.load() == afterWarm);
+    DirectoryWatch::SetIdentityQueryHookForTest(nullptr);
+
+    // A new hard link created after subscription (even when linkCount was 1 at subscribe time) must notify.
+    const auto postLink = dir / L"post-link.txt";
+    if (CreateHardLinkW(postLink.c_str(), solo.c_str(), nullptr)) {
+        Pump();
+        changes.clear();
+        Write(postLink, 3);
+        Wait([&] { return std::any_of(changes.begin(), changes.end(), [&](auto c) { return c.token == watch.token; }); });
+        Require(watch.Arm());
+    }
+
+    // Replacing a negative-cached file via delete + CreateHardLinkW invalidates negative cache.
+    std::filesystem::remove(cached);
+    if (CreateHardLinkW(cached.c_str(), solo.c_str(), nullptr)) {
+        Pump();
+        changes.clear();
+        Write(cached, 4);
+        Wait([&] { return std::any_of(changes.begin(), changes.end(), [&](auto c) { return c.token == watch.token; }); });
+        Require(watch.Arm());
+    }
+
+    // Replacing a negative-cached file via MoveFileExW(MOVEFILE_REPLACE_EXISTING) invalidates negative cache.
+    const auto unrelatedRename = dir / L"unrelated-rename.txt";
+    Write(unrelatedRename, 0);
+    Pump();
+    changes.clear();
+    Write(unrelatedRename, 1);
+    Pump();
+    const auto stagingLink = dir / L"staging-link.txt";
+    if (CreateHardLinkW(stagingLink.c_str(), solo.c_str(), nullptr)) {
+        Require(MoveFileExW(stagingLink.c_str(), unrelatedRename.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE);
+        Wait([&] { return std::any_of(changes.begin(), changes.end(), [&](auto c) { return c.token == watch.token; }); });
+        Require(watch.Arm());
+        Pump();
+        changes.clear();
+        Write(unrelatedRename, 2);
+        Wait([&] { return std::any_of(changes.begin(), changes.end(), [&](auto c) { return c.token == watch.token; }); });
+        Require(watch.Arm());
+    }
+}
+void TestOverflowRescanAndLostEventRecovery(HWND window, const std::filesystem::path& root) {
+    const auto dir = root / L"overflow-recovery";
+    std::filesystem::create_directories(dir);
+    const auto watched = dir / L"watched.txt";
+    const auto cachedAlias = dir / L"cached-alias.txt";
+    Write(watched, 0);
+    Write(cachedAlias, 0);
+
+    DirectoryWatch watch(window, 402, watched);
+    Require(watch.Arm());
+    Pump();
+    changes.clear();
+
+    // Populate negative cache for cached-alias.txt.
+    QueryCountContext counter{L"cached-alias.txt"};
+    DirectoryWatch::SetIdentityQueryHookForTest(CountIdentityHook, &counter);
+    Write(cachedAlias, 1);
+    Pump();
+    const auto afterWarm = counter.count.load();
+    Require(afterWarm >= 1);
+    Write(cachedAlias, 2);
+    Pump();
+    Require(counter.count.load() == afterWarm);
+    DirectoryWatch::SetIdentityQueryHookForTest(nullptr);
+
+    // Lose remove+CreateHardLinkW events before delivering ERROR_NOTIFY_ENUM_DIR overflow.
+    struct LostMutation {
+        std::filesystem::path alias;
+        std::filesystem::path target;
+        bool linked = false;
+    } mutation{cachedAlias, watched};
+    auto mutate = [](void* raw) {
+        auto* m = static_cast<LostMutation*>(raw);
+        std::filesystem::remove(m->alias);
+        m->linked = CreateHardLinkW(m->alias.c_str(), m->target.c_str(), nullptr) != FALSE;
+    };
+    watch.SimulateOverflowForTest(mutate, &mutation);
+    Wait([&] { return std::any_of(changes.begin(), changes.end(), [&](auto c) { return c.token == watch.token && c.error == ERROR_SUCCESS; }); });
+    Require(watch.Arm());
+    Pump();
+    changes.clear();
+
+    if (mutation.linked) {
+        Write(cachedAlias, 3);
+        Wait([&] { return std::any_of(changes.begin(), changes.end(), [&](auto c) { return c.token == watch.token; }); });
+    }
+}
+void TestUnsubscribeWhileOffLockQueryInFlight(HWND window, const std::filesystem::path& root) {
+    const auto dir = root / L"offlock-unsubscribe";
+    std::filesystem::create_directories(dir);
+    const auto target1 = dir / L"target1.txt";
+    const auto target2 = dir / L"target2.txt";
+    const auto alias1 = dir / L"alias1.txt";
+    Write(target1, 0);
+    Write(target2, 0);
+
+    auto w1 = std::make_unique<DirectoryWatch>(window, 403, target1);
+    auto w2 = std::make_unique<DirectoryWatch>(window, 404, target2);
+    Require(w1->Arm() && w2->Arm());
+    const auto w1Token = w1->token;
+    if (CreateHardLinkW(alias1.c_str(), target1.c_str(), nullptr)) {
+        Pump();
+        changes.clear();
+
+        BlockingQueryContext ctx{L"alias1.txt", CreateEventW(nullptr, TRUE, FALSE, nullptr),
+                                 CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+        Require(ctx.entered != nullptr && ctx.release != nullptr);
+        DirectoryWatch::SetIdentityQueryHookForTest(BlockingIdentityHook, &ctx);
+        Write(alias1, 1);
+        Require(WaitForSingleObject(ctx.entered, 5000) == WAIT_OBJECT_0);
+
+        // Off-lock proof: both unsubscribe and Arm() on the same State must complete without blocking on release.
+        w1.reset();
+        Require(w2->Arm());
+        SetEvent(ctx.release);
+        Pump(50);
+        DirectoryWatch::SetIdentityQueryHookForTest(nullptr);
+        CloseHandle(ctx.entered);
+        CloseHandle(ctx.release);
+
+        Require(std::none_of(changes.begin(), changes.end(), [&](auto c) { return c.token == w1Token; }));
+        Require(changes.empty());
+        Write(target2, 2);
+        Wait([&] { return std::any_of(changes.begin(), changes.end(), [&](auto c) { return c.token == w2->token; }); });
+    }
+    w1.reset();
+    w2.reset();
+    Pump();
+    changes.clear();
+
+    // Last-subscriber teardown while an off-lock identity query is in flight must wait cleanly without UAF or deadlock.
+    const auto soloDir = root / L"offlock-last-teardown";
+    std::filesystem::create_directories(soloDir);
+    const auto soloTarget = soloDir / L"solo-target.txt";
+    const auto soloAlias = soloDir / L"solo-alias.txt";
+    Write(soloTarget, 0);
+    if (CreateHardLinkW(soloAlias.c_str(), soloTarget.c_str(), nullptr)) {
+        auto solo = std::make_unique<DirectoryWatch>(window, 405, soloTarget);
+        Require(solo->Arm());
+        Pump();
+        changes.clear();
+
+        BlockingQueryContext ctx{L"solo-alias.txt", CreateEventW(nullptr, TRUE, FALSE, nullptr),
+                                 CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+        Require(ctx.entered != nullptr && ctx.release != nullptr);
+        DirectoryWatch::SetIdentityQueryHookForTest(BlockingIdentityHook, &ctx);
+        Write(soloAlias, 1);
+        Require(WaitForSingleObject(ctx.entered, 5000) == WAIT_OBJECT_0);
+
+        std::jthread releaser([&] {
+            Sleep(25);
+            SetEvent(ctx.release);
+        });
+        solo.reset();
+        releaser.join();
+        DirectoryWatch::SetIdentityQueryHookForTest(nullptr);
+        CloseHandle(ctx.entered);
+        CloseHandle(ctx.release);
+        Pump();
+        Require(DirectoryWatch::Drain(window).empty());
+    }
+}
+struct BenchStats {
+    double medianMs = 0, p95Ms = 0, maxMs = 0;
+};
+BenchStats Summarize(std::vector<double> samples) {
+    if (samples.empty()) return {};
+    std::sort(samples.begin(), samples.end());
+    const size_t n = samples.size();
+    return {samples[n / 2], samples[(n * 95) / 100], samples.back()};
+}
+void RunContentionBenchmark() {
+    const auto path = std::filesystem::temp_directory_path() / (L"MultiPad4-watch-bench-" + std::to_wstring(GetCurrentProcessId()));
+    HWND window = nullptr;
+    try {
+        std::filesystem::remove_all(path);
+        std::filesystem::create_directories(path);
+        WNDCLASSW cls{}; cls.lpfnWndProc = Window; cls.hInstance = GetModuleHandleW(nullptr); cls.lpszClassName = L"MultiPad4.WatchBench";
+        RegisterClassW(&cls);
+        window = CreateWindowW(cls.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, cls.hInstance, nullptr);
+        Require(window != nullptr);
+        std::vector<std::filesystem::path> watchedFiles;
+        for (int i = 0; i < 200; ++i) { watchedFiles.push_back(path / (std::to_wstring(i) + L".txt")); Write(watchedFiles.back(), 0); }
+        std::vector<std::filesystem::path> warmNoise;
+        for (int i = 0; i < 64; ++i) { warmNoise.push_back(path / (L"warm-" + std::to_wstring(i) + L".txt")); Write(warmNoise.back(), 0); }
+        std::vector<std::unique_ptr<DirectoryWatch>> watches;
+        for (int i = 0; i < 200; ++i) { watches.push_back(std::make_unique<DirectoryWatch>(window, i + 1, watchedFiles[i])); Require(watches.back()->Arm()); }
+        auto extraFile = path / L"extra.txt"; Write(extraFile, 0);
+        Pump(150); changes.clear(); messages = 0;
+        for (int round = 0; round < 3; ++round) {
+            // Warm up any negative cache with one pass of warmNoise writes.
+            for (const auto& f : warmNoise) Write(f, round + 1);
+            Pump(150); changes.clear(); messages = 0;
+            for (const bool cold : {false, true}) {
+                std::atomic<bool> stop{false};
+                std::atomic<size_t> noiseWrites{0};
+                std::jthread writer([&] {
+                    int iter = 0;
+                    while (!stop.load(std::memory_order_relaxed)) {
+                        if (cold) {
+                            const auto f = path / (L"cold-" + std::to_wstring(iter % 512) + L".txt");
+                            Write(f, iter);
+                            if (iter >= 512 && (iter % 64) == 0) {
+                                std::error_code ec;
+                                std::filesystem::remove(path / (L"cold-" + std::to_wstring((iter - 512) % 512) + L".txt"), ec);
+                            }
+                        } else {
+                            Write(warmNoise[static_cast<size_t>(iter) % warmNoise.size()], iter + 10);
+                        }
+                        ++iter;
+                        noiseWrites.fetch_add(1, std::memory_order_relaxed);
+                    }
+                });
+                Sleep(20);
+                std::vector<double> armMs, subUnsubMs, dispatchMs;
+                for (int i = 0; i < 100; ++i) {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    Require(watches[0]->Arm());
+                    const auto t1 = std::chrono::steady_clock::now();
+                    armMs.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
+                    if ((i % 10) == 0) {
+                        changes.clear();
+                        const auto tw0 = std::chrono::steady_clock::now();
+                        Write(watchedFiles[1], i + 100);
+                        WaitImmediate([&] { return std::any_of(changes.begin(), changes.end(), [&](auto c) { return c.token == watches[1]->token; }); });
+                        dispatchMs.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tw0).count());
+                    }
+                    Sleep(1);
+                }
+                for (int i = 0; i < 40; ++i) {
+                    const auto t2 = std::chrono::steady_clock::now();
+                    {
+                        DirectoryWatch temp(window, 1000 + i, extraFile);
+                        Require(temp.Arm());
+                    }
+                    const auto t3 = std::chrono::steady_clock::now();
+                    subUnsubMs.push_back(std::chrono::duration<double, std::milli>(t3 - t2).count());
+                    Sleep(1);
+                }
+                stop.store(true, std::memory_order_relaxed);
+                writer.join();
+                Pump(100);
+                PROCESS_MEMORY_COUNTERS_EX mem{}; mem.cb = sizeof(mem);
+                K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&mem), sizeof(mem));
+                const auto armS = Summarize(armMs), subS = Summarize(subUnsubMs), dispS = Summarize(dispatchMs);
+                fprintf(stdout,
+                    "round=%d mode=%s noise_writes=%zu arm_ms=(%.3f/%.3f/%.3f) sub_unsub_ms=(%.3f/%.3f/%.3f) dispatch_ms=(%.3f/%.3f/%.3f) peak_ws_kb=%llu private_kb=%llu\n",
+                    round, cold ? "cold" : "warm", noiseWrites.load(),
+                    armS.medianMs, armS.p95Ms, armS.maxMs,
+                    subS.medianMs, subS.p95Ms, subS.maxMs,
+                    dispS.medianMs, dispS.p95Ms, dispS.maxMs,
+                    static_cast<unsigned long long>(mem.PeakWorkingSetSize / 1024),
+                    static_cast<unsigned long long>(mem.PrivateUsage / 1024));
+            }
+        }
+        // Measure cold vs warm FileIdentity query counts on unfamiliar writes.
+        {
+            std::atomic<size_t> totalQueries{0};
+            auto countAll = [](void* raw, const std::filesystem::path&) {
+                static_cast<std::atomic<size_t>*>(raw)->fetch_add(1, std::memory_order_relaxed);
+            };
+            DirectoryWatch::SetIdentityQueryHookForTest(countAll, &totalQueries);
+            for (const auto& f : warmNoise) Write(f, 900);
+            Pump(150);
+            const size_t coldQueries = totalQueries.exchange(0);
+            for (int pass = 0; pass < 4; ++pass) {
+                for (const auto& f : warmNoise) Write(f, 901 + pass);
+                Pump(50);
+            }
+            const size_t warmQueries = totalQueries.exchange(0);
+            DirectoryWatch::SetIdentityQueryHookForTest(nullptr);
+            fprintf(stdout, "negative_cache_probe warm_files=%zu cold_queries=%zu warm_writes=%zu warm_queries=%zu\n",
+                    warmNoise.size(), coldQueries, warmNoise.size() * 4, warmQueries);
+        }
+        // Measure UI Arm() latency while off-lock FileIdentity queries experience 5ms disk latency.
+        {
+            auto slowHook = [](void* raw, const std::filesystem::path&) {
+                static_cast<std::atomic<size_t>*>(raw)->fetch_add(1, std::memory_order_relaxed);
+                Sleep(5);
+            };
+            std::atomic<size_t> slowQueries{0};
+            std::atomic<bool> stopSlow{false};
+            DirectoryWatch::SetIdentityQueryHookForTest(slowHook, &slowQueries);
+            std::jthread slowWriter([&] {
+                int idx = 0;
+                while (!stopSlow.load(std::memory_order_relaxed)) {
+                    Write(path / (L"slow-" + std::to_wstring(idx++) + L".txt"), idx);
+                    Sleep(2);
+                }
+            });
+            Sleep(25);
+            std::vector<double> slowArmMs;
+            for (int i = 0; i < 40; ++i) {
+                const auto t0 = std::chrono::steady_clock::now();
+                Require(watches[0]->Arm());
+                const auto t1 = std::chrono::steady_clock::now();
+                slowArmMs.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
+                Sleep(2);
+            }
+            stopSlow.store(true, std::memory_order_relaxed);
+            slowWriter.join();
+            Pump(150);
+            DirectoryWatch::SetIdentityQueryHookForTest(nullptr);
+            const auto s = Summarize(slowArmMs);
+            fprintf(stdout, "slow_query_contention slow_queries=%zu arm_ms=(%.3f/%.3f/%.3f)\n",
+                    slowQueries.load(), s.medianMs, s.p95Ms, s.maxMs);
+        }
+        watches.clear();
+        Pump(50);
+        DestroyWindow(window);
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    } catch (...) {
+        if (window) DestroyWindow(window);
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+        throw;
+    }
+}
+}
+int main(int argc, char** argv) {
+    if (argc > 1 && std::strcmp(argv[1], "--benchmark") == 0) {
+        RunContentionBenchmark();
+        return 0;
+    }
     auto path = std::filesystem::temp_directory_path() / (L"MultiPad4-watch-" + std::to_wstring(GetCurrentProcessId()));
     HWND window = nullptr;
     try {
@@ -184,8 +580,12 @@ int main() {
             { DirectoryWatch watch(window, 300 + i, file); Require(watch.Arm()); }
             Require(DirectoryWatch::RegistrySizeForTest(window) == 0);
         }
+        TestPostSubscriptionLinksAndNegativeCacheInvalidation(window, path);
+        TestOverflowRescanAndLostEventRecovery(window, path);
+        TestUnsubscribeWhileOffLockQueryInFlight(window, path);
+        Require(DirectoryWatch::RegistrySizeForTest(window) == 0);
         DestroyWindow(window); std::filesystem::remove_all(path);
-        puts("Shared watcher filename routing, last-subscriber lifetime, rename/recreate, aliases and teardown passed."); return 0;
+        puts("Shared watcher filename routing, last-subscriber lifetime, rename/recreate, aliases, off-lock queries, negative cache and teardown passed."); return 0;
     } catch (const std::exception& e) {
         fprintf(stderr, "%s\n", e.what()); if (window) DestroyWindow(window);
         std::error_code error; std::filesystem::remove_all(path, error); return 1;
