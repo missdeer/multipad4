@@ -189,6 +189,16 @@ inline void RunMappedSearchTests(MainFrame& frame, const std::filesystem::path& 
         document->search.regex = true; document->search.findText = L"(中😀) (one|two)"; document->search.replaceText = L"$2:$1";
         require(document->ReplaceAll() == 2 && content() == "one:中😀 two:中😀"); document->Send(SCI_UNDO);
     }
+    for (auto encoding :
+         {files::Encoding::Utf8, files::Encoding::Utf16LE, files::Encoding::Utf16BE, files::FromCodePage(54936)}) {
+        if (!IsValidCodePage(files::CodePage(encoding))) continue;
+        load("one one one", encoding);
+        document->search.findText = L"one";
+        document->search.replaceText = L"中😀";
+        require(document->ReplaceAll() == 3 && content() == "中😀 中😀 中😀");
+        document->Send(SCI_UNDO);
+        require(content() == "one one one");
+    }
     // Viewport coordinates survive supplementary characters, edits and retained mark groups.
     std::vector<files::Encoding> coordinateEncodings{files::Encoding::Utf16LEPlain, files::Encoding::Utf16BEPlain};
     for (auto page : {932u, 54936u}) if (IsValidCodePage(page)) coordinateEncodings.push_back(files::FromCodePage(page));

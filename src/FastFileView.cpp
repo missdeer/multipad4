@@ -828,6 +828,7 @@ ReplacementResult ReplaceSnapshot(std::shared_ptr<large::Document> branch, const
         std::unique_ptr<large::HitArchive> discovered;
         std::vector<large::SearchHit> page;
         size_t pageAt = 0, archiveAt = 0;
+        std::optional<std::string> literal;
         if (independent && options.workers != 1 && limit - start >= 64 * 1024 * 1024) {
             discovered = std::make_unique<large::HitArchive>();
             search.Enumerate(start, limit, *discovered);
@@ -845,7 +846,12 @@ ReplacementResult ReplaceSnapshot(std::shared_ptr<large::Document> branch, const
             } else
                 hit = search.Next(position, limit);
             if (!hit) break;
-            auto text = search.Native(search.Substitute(*hit, replacement, captures));
+            // Delay validation until a match exists; stateful code pages retain per-match conversion.
+            if (!literal && !captures && encoding <= files::Encoding::Utf16BEPlain)
+                literal = search.Native(replacement);
+            std::string expanded;
+            if (!literal) expanded = search.Native(search.Substitute(*hit, replacement, captures));
+            const std::string_view text = literal ? *literal : expanded;
             auto oldLength = hit->end - hit->start;
             auto target =
                 independent ? static_cast<large::Position>(static_cast<int64_t>(hit->start) + delta) : hit->start;
