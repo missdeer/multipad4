@@ -513,10 +513,31 @@ class MappedInput {
     unsigned long long begin = 0;
     size_t mapped = 0;
     std::string readBuffer;
+    unsigned long long bufferBegin = 0;
+    unsigned long long filePos = 0;
+    bool bufferValid = false;
     DWORD granularity = 65536;
     std::shared_ptr<std::mutex> fallbackMutex = std::make_shared<std::mutex>();
     DWORD sharing = FILE_SHARE_READ;
     bool privateFallback = true;
+
+    void ReadExact(char* destination, size_t count, unsigned long long offset) {
+        if (filePos != offset) {
+            LARGE_INTEGER position{};
+            position.QuadPart = offset;
+            if (!SetFilePointerEx(file, position, nullptr, FILE_BEGIN)) {
+                filePos = (std::numeric_limits<unsigned long long>::max)();
+                Fail("Cannot seek file.");
+            }
+            filePos = offset;
+        }
+        DWORD read = 0;
+        if (!ReadFile(file, destination, static_cast<DWORD>(count), &read, nullptr) || read != count) {
+            filePos = (std::numeric_limits<unsigned long long>::max)();
+            Fail("Cannot read complete file.");
+        }
+        filePos += read;
+    }
 
   public:
     unsigned long long size = 0;
@@ -575,6 +596,36 @@ class MappedInput {
     }
     MappedInput(const MappedInput&) = delete;
     MappedInput& operator=(const MappedInput&) = delete;
+    bool IsMapped() const noexcept { return mapping != nullptr; }
+    // Read small metadata without disturbing the active mapped window or buffered stream cache.
+    std::string ReadSideband(unsigned long long offset, size_t count) {
+        count = static_cast<size_t>((std::min)(size - offset, static_cast<unsigned long long>(count)));
+        if (!count) return {};
+        if (view && offset >= begin && offset + count <= begin + mapped) {
+            if (stats) stats->sourceBytes += count;
+            return std::string(view + static_cast<size_t>(offset - begin), count);
+        }
+        if (bufferValid && offset >= bufferBegin && offset + count <= bufferBegin + readBuffer.size()) {
+            if (stats) stats->sourceBytes += count;
+            return std::string(readBuffer.data() + static_cast<size_t>(offset - bufferBegin), count);
+        }
+        if (stats) stats->sourceBytes += count;
+        ReadTimer timer(stats ? &stats->copyOrReadMs : nullptr);
+        if (!privateFallback) {
+            privateFallback = true;
+            const auto reader = ReOpenFile(file, GENERIC_READ, sharing, FILE_FLAG_SEQUENTIAL_SCAN);
+            if (reader != INVALID_HANDLE_VALUE) {
+                CloseHandle(file);
+                file = reader;
+                filePos = 0;
+                fallbackMutex = std::make_shared<std::mutex>();
+            }
+        }
+        std::lock_guard guard(*fallbackMutex);
+        std::string result(count, '\0');
+        ReadExact(result.data(), count, offset);
+        return result;
+    }
     // The view expires on the next call. Consumers must finish synchronously.
     std::string_view View(unsigned long long offset, size_t count) {
         count = static_cast<size_t>((std::min)(size - offset, static_cast<unsigned long long>(count)));
@@ -587,8 +638,10 @@ class MappedInput {
                 if (view) UnmapViewOfFile(view);
                 view = nullptr;
                 begin = offset / granularity * granularity;
-                size_t wanted = static_cast<size_t>((std::min)(size - begin, 64ULL * 1024 * 1024));
                 const size_t required = static_cast<size_t>(offset - begin) + count;
+                size_t wanted =
+                    static_cast<size_t>((std::min)(size - begin, (std::max)(static_cast<unsigned long long>(required),
+                                                                            512ULL * 1024 * 1024)));
                 while (wanted >= required) {
                     view = static_cast<const char*>(MapViewOfFile(
                         mapping, FILE_MAP_READ, static_cast<DWORD>(begin >> 32), static_cast<DWORD>(begin), wanted));
@@ -610,21 +663,42 @@ class MappedInput {
             if (reader != INVALID_HANDLE_VALUE) {
                 CloseHandle(file);
                 file = reader;
+                filePos = 0;
                 fallbackMutex = std::make_shared<std::mutex>();
-                privateFallback = true;
             }
         }
         std::lock_guard guard(*fallbackMutex);
 #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
 #include "../tests/hooks/FileIO.cpp.03.inc"
 #endif
-        LARGE_INTEGER position{};
-        position.QuadPart = offset;
-        if (!SetFilePointerEx(file, position, nullptr, FILE_BEGIN)) Fail("Cannot seek file.");
+        const unsigned long long bufferEnd = bufferValid ? bufferBegin + readBuffer.size() : 0;
+        if (bufferValid && offset >= bufferBegin && offset + count <= bufferEnd)
+            return std::string_view(readBuffer.data() + static_cast<size_t>(offset - bufferBegin), count);
+        if (bufferValid && offset >= bufferBegin && offset < bufferEnd && offset + count > bufferEnd) {
+            const size_t totalNeeded = static_cast<size_t>(offset - bufferBegin) + count;
+            if (totalNeeded <= ConversionChunk + SampleLookahead) {
+                const size_t oldSize = readBuffer.size();
+                const size_t missing = static_cast<size_t>(offset + count - bufferEnd);
+                bufferValid = false;
+                readBuffer.resize(totalNeeded);
+                ReadExact(readBuffer.data() + oldSize, missing, bufferEnd);
+                bufferValid = true;
+                return std::string_view(readBuffer.data() + static_cast<size_t>(offset - bufferBegin), count);
+            }
+            const size_t keep = static_cast<size_t>(bufferEnd - offset);
+            bufferValid = false;
+            std::memmove(readBuffer.data(), readBuffer.data() + static_cast<size_t>(offset - bufferBegin), keep);
+            bufferBegin = offset;
+            readBuffer.resize(count);
+            ReadExact(readBuffer.data() + keep, count - keep, bufferEnd);
+            bufferValid = true;
+            return readBuffer;
+        }
+        bufferValid = false;
         readBuffer.resize(count);
-        DWORD read = 0;
-        if (!ReadFile(file, readBuffer.data(), static_cast<DWORD>(count), &read, nullptr) || read != count)
-            Fail("Cannot read complete file.");
+        ReadExact(readBuffer.data(), count, offset);
+        bufferBegin = offset;
+        bufferValid = true;
         return readBuffer;
     }
     std::string Read(unsigned long long offset, size_t count) {
@@ -726,27 +800,30 @@ void MappedFile::Visit(unsigned long long offset, size_t count, const std::funct
 }
 namespace {
 Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const ReadOptions& options,
-                        std::optional<Encoding> forced, ReadStats* stats, long long probeStart) {
-    const auto sample = forced ? std::string{} : input.Read(0, 1024 * 1024 + SampleLookahead);
+                        std::optional<Encoding> forced, ReadStats* stats, long long probeStart,
+                        const std::function<void()>& rollbackCandidate = {}) {
+    std::string_view sampleView;
     size_t validatedSample = 0;
     Encoding encoding = forced.value_or(Encoding::Utf8);
     bool declared = false;
     if (!forced) {
-        if (sample.starts_with("\xFF\xFE"))
+        sampleView = input.View(0, 1024 * 1024 + SampleLookahead);
+        if (sampleView.starts_with("\xFF\xFE"))
             encoding = Encoding::Utf16LE;
-        else if (sample.starts_with("\xFE\xFF"))
+        else if (sampleView.starts_with("\xFE\xFF"))
             encoding = Encoding::Utf16BE;
-        else if (sample.starts_with("\xEF\xBB\xBF"))
+        else if (sampleView.starts_with("\xEF\xBB\xBF"))
             encoding = Encoding::Utf8Bom;
         else {
             if (options.fileVariables) {
-                auto firstAndLast = sample.substr(0, 512);
-                if (input.size > 512) {
+                std::string firstAndLast(sampleView.substr(0, 512));
+                if (input.size > 512 && !filevars::Recognized(firstAndLast)) {
                     const auto tail = (std::max)(512ULL, input.size - (std::min)(input.size, 512ULL));
-                    const auto available =
-                        tail < sample.size() ? (std::min)(size_t(512), sample.size() - static_cast<size_t>(tail)) : 0;
-                    if (available) firstAndLast += sample.substr(static_cast<size_t>(tail), available);
-                    if (available < 512) firstAndLast += input.Read(tail + available, 512 - available);
+                    const auto available = tail < sampleView.size()
+                                               ? (std::min)(size_t(512), sampleView.size() - static_cast<size_t>(tail))
+                                               : 0;
+                    if (available) firstAndLast += sampleView.substr(static_cast<size_t>(tail), available);
+                    if (available < 512) firstAndLast += input.ReadSideband(tail + available, 512 - available);
                 }
                 const auto region = filevars::Region(firstAndLast);
                 int enabled = 1;
@@ -765,10 +842,10 @@ Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const 
                 auto detection = options;
                 detection.fileVariables = false;
                 encoding = DetectUsing(
-                               sample, detection,
+                               sampleView, detection,
                                [&](Encoding candidate) {
-                                   const auto count = ChunkEnd(sample, candidate, sample.size() == input.size);
-                                   auto bytes = std::string_view(sample).substr(0, count);
+                                   const auto count = ChunkEnd(sampleView, candidate, sampleView.size() == input.size);
+                                   auto bytes = sampleView.substr(0, count);
                                    if (candidate == Encoding::Utf8 || candidate == Encoding::Utf8Bom) {
                                        ReadTimer timer(stats ? &stats->validationMs : nullptr);
                                        if (stats) stats->validationBytes += bytes.size();
@@ -798,31 +875,67 @@ Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const 
         if (stats) stats->deliveredBytes += text.size();
         consume(text);
     };
-    // A sample cannot prove UTF-8 validity. Validate the entire byte stream
-    // before delivering data so late legacy bytes cannot leave a mixed buffer.
+    bool sampleStillValid = !forced;
+    // A sample cannot prove UTF-8 validity. Unless the caller provides a transactional
+    // rollback boundary, validate the entire stream before delivering data so late
+    // legacy bytes cannot leave a mixed buffer.
     bool validatedUtf8 = false;
     if (!forced && !declared && (encoding == Encoding::Utf8 || encoding == Encoding::Utf8Bom)) {
-        validatedUtf8 = true;
+        if (encoding == Encoding::Utf8Bom && validatedSample == 0 && !sampleView.empty()) {
+            const auto count = ChunkEnd(sampleView, encoding, sampleView.size() == input.size);
+            auto text = sampleView.substr(0, count);
+            if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
+            if (!validUtf8(text)) Fail("Invalid UTF-8.");
+            validatedSample = count;
+        }
+        validatedUtf8 = !rollbackCandidate;
+        if (rollbackCandidate && validatedSample > 0) {
+            if (options.cancel && options.cancel->load(std::memory_order_relaxed)) Fail("File read cancelled.");
+            auto text = sampleView.substr(0, validatedSample);
+            if (encoding == Encoding::Utf8Bom && text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
+            deliver(text);
+            sampleStillValid = false;
+        }
+        bool fellBack = false;
         for (unsigned long long offset = validatedSample; offset < input.size;) {
             if (options.cancel && options.cancel->load(std::memory_order_relaxed)) Fail("File read cancelled.");
+            sampleStillValid = false;
             auto bytes = input.View(offset, ConversionChunk + SampleLookahead);
             auto count = ChunkEnd(bytes, encoding, offset + bytes.size() == input.size);
             auto text = bytes.substr(0, count);
             if (!offset && text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
             if (!validUtf8(text)) {
-                if (encoding == Encoding::Utf8Bom) Fail("Invalid UTF-8.");
+                if (encoding == Encoding::Utf8Bom || options.fallback == Encoding::Utf8 ||
+                    options.fallback == Encoding::Utf8Bom)
+                    Fail("Invalid UTF-8.");
+                if (rollbackCandidate) rollbackCandidate();
                 validatedUtf8 = false;
                 encoding = options.fallback;
+                fellBack = true;
                 break;
             }
+            if (rollbackCandidate) deliver(text);
             offset += count;
         }
+        if (rollbackCandidate && !fellBack) return encoding;
     }
+    const unsigned finalPage = CodePage(encoding);
+    const bool streamingStateful =
+        finalPage == CP_UTF7 || finalPage == 50220 || finalPage == 50221 || finalPage == 50222;
     for (unsigned long long offset = 0; offset < input.size;) {
         if (options.cancel && options.cancel->load(std::memory_order_relaxed)) Fail("File read cancelled.");
-        auto bytes = input.View(offset, ConversionChunk + SampleLookahead);
-        auto count = ChunkEnd(bytes, encoding, offset + bytes.size() == input.size);
-        bytes = bytes.substr(0, count);
+        std::string_view bytes;
+        size_t count = 0;
+        if (!offset && sampleStillValid && (!streamingStateful || sampleView.size() == input.size)) {
+            count = ChunkEnd(sampleView, encoding, sampleView.size() == input.size);
+            bytes = sampleView.substr(0, count);
+            sampleStillValid = false;
+        } else {
+            sampleStillValid = false;
+            bytes = input.View(offset, ConversionChunk + SampleLookahead);
+            count = ChunkEnd(bytes, encoding, offset + bytes.size() == input.size);
+            bytes = bytes.substr(0, count);
+        }
         if (encoding == Encoding::Utf8 || encoding == Encoding::Utf8Bom) {
             std::string_view text(bytes);
             if (!offset && text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
@@ -843,13 +956,13 @@ Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const 
 }
 } // namespace
 Encoding ReadChunks(const std::filesystem::path& path, const ChunkConsumer& consume, const ReadOptions& options,
-                    std::optional<Encoding> forced, ReadStats* stats) {
+                    std::optional<Encoding> forced, ReadStats* stats, const std::function<void()>& rollbackCandidate) {
     if (stats) *stats = {};
     ReadFaults faults(stats);
     ReadTimer total(stats ? &stats->totalMs : nullptr);
     const auto probeStart = stats ? ReadClock() : 0;
     MappedInput input(path, stats, options.backend);
-    return ReadChunksImpl(input, consume, options, forced, stats, probeStart);
+    return ReadChunksImpl(input, consume, options, forced, stats, probeStart, rollbackCandidate);
 }
 Encoding ReadChunks(MappedFile& file, const ChunkConsumer& consume, const ReadOptions& options,
                     std::optional<Encoding> forced, ReadStats* stats) {

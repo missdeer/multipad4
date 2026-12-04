@@ -57,9 +57,55 @@ int wmain(int argc, wchar_t** argv) {
         {
             std::string invalidBom = "\xEF\xBB\xBF" + std::string(17 * 1024 * 1024, 'a'); invalidBom.back() = '\xFF';
             { std::ofstream out(path, std::ios::binary); out.write(invalidBom.data(), invalidBom.size()); }
-            size_t delivered = 0; bool rejected = false;
-            try { files::ReadChunks(path, [&](auto value) { delivered += value.size(); }); } catch (const std::runtime_error&) { rejected = true; }
-            Require(rejected && delivered == 0, "Automatic UTF8 BOM delivered bytes before full validation");
+            for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped}) {
+                files::ReadOptions options; options.backend = backend;
+                size_t delivered = 0; bool rejected = false;
+                try { files::ReadChunks(path, [&](auto value) { delivered += value.size(); }, options); } catch (const std::runtime_error&) { rejected = true; }
+                Require(rejected && delivered == 0, "Automatic UTF8 BOM delivered bytes before full validation");
+            }
+        }
+        {
+            std::string invalidAutoUtf8 = std::string(17 * 1024 * 1024, 'a'); invalidAutoUtf8.back() = '\xFF';
+            { std::ofstream out(path, std::ios::binary); out.write(invalidAutoUtf8.data(), invalidAutoUtf8.size()); }
+            for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped}) {
+                files::ReadOptions options{true, true, files::Encoding::Utf8, backend};
+                size_t delivered = 0; bool rejected = false;
+                try { files::ReadChunks(path, [&](auto value) { delivered += value.size(); }, options); } catch (const std::runtime_error&) { rejected = true; }
+                Require(rejected && delivered == 0, "Public ReadChunks delivered bytes before trailing auto-UTF8 failure");
+            }
+        }
+        {
+            const std::string bomPayload = "\xEF\xBB\xBF" + std::string(2 * 1024 * 1024, 'b') + "中文😀";
+            { std::ofstream out(path, std::ios::binary); out.write(bomPayload.data(), bomPayload.size()); }
+            for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped}) {
+                files::ReadOptions options; options.backend = backend;
+                files::ReadStats stats; std::string actual;
+                const auto enc = files::ReadChunks(path, [&](std::string_view bytes) { actual += bytes; }, options, {}, &stats);
+                Require(enc == files::Encoding::Utf8Bom && actual == bomPayload.substr(3), "UTF-8 BOM streaming changed payload");
+                Require(stats.validationBytes == bomPayload.size() - 3 && stats.decodedBytes == 0, "UTF-8 BOM validation repeated");
+            }
+            const std::string smallSample = "small auto utf8 中文😀";
+            { std::ofstream out(path, std::ios::binary); out.write(smallSample.data(), smallSample.size()); }
+            for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped}) {
+                files::ReadOptions options; options.backend = backend;
+                files::ReadStats stats; std::string actual;
+                const auto enc = files::ReadChunks(path, [&](std::string_view bytes) { actual += bytes; }, options, {}, &stats);
+                Require(enc == files::Encoding::Utf8 && actual == smallSample, "Small sample ReadChunks mismatch");
+                Require(stats.sourceBytes == smallSample.size(), "Small sample ReadChunks re-read file");
+            }
+            if (IsValidCodePage(CP_UTF7)) {
+                const auto utf7 = files::FromCodePage(CP_UTF7);
+                const std::string utf7Body = "# encoding: utf-7\n" + std::string(2 * 1024 * 1024, 'z') + "αβγ";
+                files::WriteAtomic(path, {utf7Body, utf7});
+                std::string actual;
+                const auto enc = files::ReadChunks(path, [&](std::string_view bytes) { actual += bytes; });
+                Require(enc == utf7 && actual == utf7Body, "Stateful UTF-7 <=16 MiB modeline stream failed");
+                const std::string utf7Large = "# encoding: utf-7\n" + std::string(17 * 1024 * 1024, 'z');
+                files::WriteAtomic(path, {utf7Large, utf7});
+                bool rejected = false;
+                try { files::ReadChunks(path, [&](std::string_view) {}); } catch (const std::runtime_error&) { rejected = true; }
+                Require(rejected, "Streaming load unexpectedly accepted stateful UTF-7 >16 MiB");
+            }
         }
         // Exercise UTF-8 characters across both worker partitions and I/O blocks.
         auto parallelText = std::string(16 * 1024 * 1024 + 37, 'a');
