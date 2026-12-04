@@ -282,8 +282,11 @@ void PumpDocumentBackup(MainFrame& frame) {
 #endif
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
     size_t captured = 0;
+    const auto rawGap = d.Send(SCI_GETGAPPOSITION);
+    const size_t gap = rawGap > 0 ? (std::min)(static_cast<size_t>(rawGap), task->length) : 0;
     while (task->offset < task->length) {
-        const auto count = (std::min)(task->captureBytes, task->length - task->offset);
+        size_t count = (std::min)(task->captureBytes, task->length - task->offset);
+        if (task->offset < gap && task->offset + count > gap) count = gap - task->offset;
         const auto started = std::chrono::steady_clock::now();
         const auto* bytes = reinterpret_cast<const char*>(d.Send(SCI_GETRANGEPOINTER, task->offset, count));
         if (!bytes) {

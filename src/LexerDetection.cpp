@@ -321,23 +321,22 @@ int DetectDocumentCSVDelimiter(const EditorDocument& d) {
     if (endPos <= 0) return 0;
     int table[64]{};
     int offset = 0;
-    for (LRESULT start = 0; start < endPos;) {
-        const auto end = (std::min)(endPos, start + 64 * 1024);
-        const auto* ptr = reinterpret_cast<const char*>(d.Send(SCI_GETRANGEPOINTER, start, end - start));
-        const char* limit = ptr + (end - start);
+    const auto segments = d.Segments(0, static_cast<size_t>(endPos));
+    for (const std::string_view segment : {segments.first, segments.second}) {
+        const char* ptr = segment.data();
+        const char* limit = ptr + segment.size();
         while (ptr < limit) {
             const auto ch = static_cast<uint8_t>(*ptr++);
             constexpr uint64_t interesting = (UINT64_C(1) << '\r') | (UINT64_C(1) << '\n') | (UINT64_C(1) << '\t') |
                                              (UINT64_C(1) << ',') | (UINT64_C(1) << ';');
             if (ch == '|' || (ch <= ';' && (interesting & (UINT64_C(1) << ch)))) {
-                // Both halves of CRLF select row two, including a split at the chunk boundary.
+                // Both halves of CRLF select row two, including a split at the segment boundary.
                 if (ch == '\r' || ch == '\n')
                     offset = 32;
                 else
                     ++table[offset + (ch & 31)];
             }
         }
-        start = end;
     }
     uint32_t mask = 0;
     for (unsigned char ch : {'\t', ',', '|', ';'})

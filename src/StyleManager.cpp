@@ -2227,9 +2227,9 @@ void SaveStylePreferences(const std::filesystem::path& path) {
 
 void DetectDocumentIndentation(EditorDocument& d) {
     if (!d.style.detectIndentation) return;
-    auto length = (std::min)(static_cast<size_t>(d.Send(SCI_GETLENGTH)), size_t(1024 * 1024));
-    auto sample = d.Range(0, length);
-    const int width = simd::DetectIndentation(sample);
+    const auto length = (std::min)(static_cast<size_t>(d.Send(SCI_GETLENGTH)), size_t(1024 * 1024));
+    const auto segments = d.Segments(0, length);
+    const int width = simd::DetectIndentation(segments.first, segments.second);
     if (!width) return;
     const bool spaces = width <= 8;
     d.Send(SCI_SETUSETABS, !spaces);

@@ -47,6 +47,18 @@ inline void RunStatusStatisticsTests(MainFrame& frame, const wchar_t* benchmark 
         d->Send(SCI_SETSEL, i % 1000, i % 1000); d->statusStatistics.Update(*d); check(GetTickCount64() < deadline);
     }
     d->Send(SCI_INSERTTEXT, 0, reinterpret_cast<LPARAM>("中\t")); verify();
+    // Gap-spanning segmented StatusStatistics checks (gap inside line, across 16 KiB block, and inside UTF-8).
+    {
+        const std::string gapLine =
+            std::string(16380, 'a') + "\t\xF0\x9F" + "X" + "\x98\x80\t中\t" + std::string(20000, 'b') + "\r\n";
+        d->Load({gapLine});
+        d->Send(SCI_DELETERANGE, 16383, 1); // Leaves SCI_GETGAPPOSITION == 16383 inside "😀".
+        const auto gapPos = d->Send(SCI_GETGAPPOSITION);
+        check(gapPos == 16383);
+        d->Send(SCI_SETSEL, 100, d->Send(SCI_GETLINEENDPOSITION, 0) - 5);
+        verify();
+        check(d->Send(SCI_GETGAPPOSITION) == gapPos);
+    }
     if (benchmark) {
         using Clock = std::chrono::steady_clock;
         std::ofstream out{std::filesystem::path(benchmark)};

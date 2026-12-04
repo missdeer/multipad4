@@ -572,9 +572,11 @@ void SaveSessionSnapshot(MainFrame& frame, const std::filesystem::path& path, Ex
             consume({reinterpret_cast<const char*>(title.data()), title.size() * sizeof(wchar_t)});
             if (kind == EditedMappedTab)
                 document.fastView->Model().Write(consume);
-            else
-                for (uint64_t offset = 0; offset < size; offset += SessionChunk)
-                    consume(document.Range(static_cast<size_t>(offset), SessionChunk));
+            else if (kind == EditedTab && size) {
+                const auto segments = document.Segments(0, static_cast<size_t>(size));
+                consume(segments.first);
+                if (!segments.second.empty()) consume(segments.second);
+            }
         }
     });
 }

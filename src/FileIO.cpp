@@ -143,6 +143,19 @@ void DbcsLeadTable::Bind(unsigned page) {
                     break;
                 }
             }
+            if (exact) {
+                char roundTrip[128]{};
+                BOOL usedDefault = FALSE;
+                const bool unicodePage = page == CP_UTF8 || page == CP_UTF7 || page == CodePageGb18030;
+                const DWORD flags = page == CP_UTF8 ? WC_ERR_INVALID_CHARS : unicodePage ? 0 : WC_NO_BEST_FIT_CHARS;
+                auto* used = unicodePage ? nullptr : &usedDefault;
+                int len = WideCharToMultiByte(page, flags, wide, 128, roundTrip, 128, nullptr, used);
+                if (!len && GetLastError() == ERROR_INVALID_FLAGS) {
+                    usedDefault = FALSE;
+                    len = WideCharToMultiByte(page, 0, wide, 128, roundTrip, 128, nullptr, used);
+                }
+                exact = (len == 128 && !usedDefault && std::memcmp(roundTrip, ascii, 128) == 0);
+            }
             isAsciiCompatible = exact;
         }
     }
@@ -1074,17 +1087,15 @@ size_t CountUtf16CodeUnits(std::string_view utf8) noexcept {
     }
     return units;
 }
-std::string EncodeImpl(const Text& text, bool allowLoss) {
-    Validate(text.utf8);
+std::string EncodeFullBuffer(std::string_view utf8, Encoding encoding, bool allowLoss) {
     std::string bytes;
-    if (text.encoding == Encoding::Utf8Bom) bytes = "\xEF\xBB\xBF";
-    bool utf16 = text.encoding == Encoding::Utf16LE || text.encoding == Encoding::Utf16BE ||
-                 text.encoding == Encoding::Utf16LEPlain || text.encoding == Encoding::Utf16BEPlain;
+    if (encoding == Encoding::Utf8Bom) bytes = "\xEF\xBB\xBF";
+    bool utf16 = encoding == Encoding::Utf16LE || encoding == Encoding::Utf16BE || encoding == Encoding::Utf16LEPlain ||
+                 encoding == Encoding::Utf16BEPlain;
     if (utf16) {
-        bool le = text.encoding == Encoding::Utf16LE || text.encoding == Encoding::Utf16LEPlain;
-        if (text.encoding == Encoding::Utf16LE || text.encoding == Encoding::Utf16BE)
-            bytes = le ? "\xFF\xFE" : "\xFE\xFF";
-        const auto wide = FromUtf8(text.utf8);
+        bool le = encoding == Encoding::Utf16LE || encoding == Encoding::Utf16LEPlain;
+        if (encoding == Encoding::Utf16LE || encoding == Encoding::Utf16BE) bytes = le ? "\xFF\xFE" : "\xFE\xFF";
+        const auto wide = FromUtf8(std::string(utf8));
         const auto prefix = bytes.size();
         bytes.resize(prefix + wide.size() * 2);
         for (size_t i = 0; i < wide.size(); ++i) {
@@ -1092,19 +1103,19 @@ std::string EncodeImpl(const Text& text, bool allowLoss) {
             bytes[prefix + i * 2] = static_cast<char>(le ? c & 255 : c >> 8);
             bytes[prefix + i * 2 + 1] = static_cast<char>(le ? c >> 8 : c & 255);
         }
-    } else if (text.encoding == Encoding::Utf8 || text.encoding == Encoding::Utf8Bom)
-        bytes += text.utf8;
+    } else if (encoding == Encoding::Utf8 || encoding == Encoding::Utf8Bom)
+        bytes += utf8;
     else {
-        auto wide = FromUtf8(text.utf8);
+        auto wide = FromUtf8(std::string(utf8));
         if (wide.empty()) return {};
-        auto page = CodePage(text.encoding);
+        auto page = CodePage(encoding);
         for (size_t start = 0; start < wide.size();) {
             auto end = (std::min)(wide.size(), start + ConversionChunk);
             if (end < wide.size() && wide[end - 1] >= 0xD800 && wide[end - 1] <= 0xDBFF) --end;
             BOOL usedDefault = FALSE;
-            const bool unicodePage = page == CP_UTF8 || page == CP_UTF7 || page == 54936;
-            DWORD flags = page == CP_UTF8 ? WC_ERR_INVALID_CHARS : unicodePage ? 0 : WC_NO_BEST_FIT_CHARS;
-            auto* used = unicodePage ? nullptr : &usedDefault;
+            const bool noBestFit = page != CP_UTF8 && page != CodePageGb18030 && !IsStatefulCodePage(page);
+            DWORD flags = page == CP_UTF8 ? WC_ERR_INVALID_CHARS : noBestFit ? WC_NO_BEST_FIT_CHARS : 0;
+            auto* used = noBestFit ? &usedDefault : nullptr;
             auto count = static_cast<int>(end - start);
             int length = WideCharToMultiByte(page, flags, wide.data() + start, count, nullptr, 0, nullptr, used);
             if (!length && GetLastError() == ERROR_INVALID_FLAGS) {
@@ -1121,10 +1132,23 @@ std::string EncodeImpl(const Text& text, bool allowLoss) {
                 Fail("Encoding conversion failed; original retained.");
             start = end;
         }
-        if (!allowLoss && Decode(bytes, text.encoding).utf8 != text.utf8)
+        if (!allowLoss && Decode(bytes, encoding).utf8 != utf8)
             Fail("Encoding conversion would lose information; original retained.");
     }
     return bytes;
+}
+std::string EncodeImpl(const Text& text, bool allowLoss) {
+    Validate(text.utf8);
+    if (!allowLoss && text.encoding != Encoding::Utf8 && text.encoding != Encoding::Utf8Bom &&
+        !IsStatefulCodePage(CodePage(text.encoding))) {
+        std::string bytes;
+        const bool utf16 = text.encoding == Encoding::Utf16LE || text.encoding == Encoding::Utf16BE ||
+                           text.encoding == Encoding::Utf16LEPlain || text.encoding == Encoding::Utf16BEPlain;
+        bytes.reserve(utf16 ? text.utf8.size() * 2 + 2 : text.utf8.size());
+        EncodeChunks(std::string_view(text.utf8), text.encoding, [&](std::string_view chunk) { bytes.append(chunk); });
+        return bytes;
+    }
+    return EncodeFullBuffer(text.utf8, text.encoding, allowLoss);
 }
 } // namespace
 std::string Encode(const Text& text) {
@@ -1219,13 +1243,164 @@ std::string EncodeLossy(const Text& text) {
     return EncodeImpl(text, true);
 }
 void EncodeChunks(const Text& text, const ChunkConsumer& consume) {
-    if (text.encoding == Encoding::Utf8 || text.encoding == Encoding::Utf8Bom) {
-        Validate(text.utf8);
-        if (text.encoding == Encoding::Utf8Bom) consume("\xEF\xBB\xBF");
-        consume(text.utf8);
-    } else {
-        const auto bytes = Encode(text);
+    EncodeChunks(std::string_view(text.utf8), text.encoding, consume);
+}
+void EncodeChunks(std::string_view utf8, Encoding encoding, const ChunkConsumer& consume) {
+    if (encoding == Encoding::Utf8 || encoding == Encoding::Utf8Bom) {
+        Validate(utf8);
+        if (encoding == Encoding::Utf8Bom) consume("\xEF\xBB\xBF");
+        consume(utf8);
+        return;
+    }
+    const bool utf16 = encoding == Encoding::Utf16LE || encoding == Encoding::Utf16BE ||
+                       encoding == Encoding::Utf16LEPlain || encoding == Encoding::Utf16BEPlain;
+    if (utf16) {
+        Validate(utf8);
+        const bool le = encoding == Encoding::Utf16LE || encoding == Encoding::Utf16LEPlain;
+        if (encoding == Encoding::Utf16LE || encoding == Encoding::Utf16BE) consume(le ? "\xFF\xFE" : "\xFE\xFF");
+        if (utf8.empty()) return;
+        constexpr size_t SmallChunk = 4096;
+        constexpr size_t LargeChunk = 32768;
+        wchar_t stackWide[SmallChunk];
+        std::vector<wchar_t> heapWide;
+        wchar_t* wideBuf = stackWide;
+        size_t chunkBytes = SmallChunk;
+        if (utf8.size() > SmallChunk) {
+            chunkBytes = (std::min)(utf8.size(), LargeChunk);
+            heapWide.resize(chunkBytes);
+            wideBuf = heapWide.data();
+        }
+        for (size_t offset = 0; offset < utf8.size();) {
+            size_t end = (std::min)(utf8.size(), offset + chunkBytes);
+            if (end < utf8.size()) {
+                while (end > offset && (static_cast<unsigned char>(utf8[end]) & 0xC0) == 0x80)
+                    --end;
+            }
+            const int utf8Len = static_cast<int>(end - offset);
+            const int wideLen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data() + offset, utf8Len,
+                                                    wideBuf, static_cast<int>(chunkBytes));
+            if (!wideLen) Fail("Invalid UTF-8.");
+            if (!le) {
+                auto* words = reinterpret_cast<uint16_t*>(wideBuf);
+                size_t i = 0;
+                const size_t totalWords = static_cast<size_t>(wideLen);
+                for (; i + 8 <= totalWords; i += 8) {
+                    const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(words + i));
+                    const __m128i swapped = _mm_or_si128(_mm_slli_epi16(v, 8), _mm_srli_epi16(v, 8));
+                    _mm_storeu_si128(reinterpret_cast<__m128i*>(words + i), swapped);
+                }
+                for (; i < totalWords; ++i) {
+                    words[i] = static_cast<uint16_t>((words[i] >> 8) | (words[i] << 8));
+                }
+            }
+            consume(std::string_view(reinterpret_cast<const char*>(wideBuf), static_cast<size_t>(wideLen) * 2));
+            offset = end;
+        }
+        return;
+    }
+    Validate(utf8);
+    if (utf8.empty()) {
+        consume(std::string_view{});
+        return;
+    }
+    const unsigned page = CodePage(encoding);
+    if (page == CP_UTF8) {
+        consume(utf8);
+        return;
+    }
+    if (IsStatefulCodePage(page)) {
+        const auto bytes = EncodeFullBuffer(utf8, encoding, false);
         consume(bytes);
+        return;
+    }
+    const auto& leadTable = BoundLeadTable(page);
+    if (leadTable.isAsciiCompatible && simd::IsAscii(utf8)) {
+        consume(utf8);
+        return;
+    }
+    constexpr size_t SmallChunk = 2048;
+    constexpr size_t LargeChunk = 32768;
+    wchar_t stackWide[SmallChunk];
+    char stackEncoded[SmallChunk * 4];
+    wchar_t stackRoundTrip[SmallChunk];
+    std::vector<wchar_t> heapWide;
+    std::vector<char> heapEncoded;
+    std::vector<wchar_t> heapRoundTrip;
+    wchar_t* wideBuf = stackWide;
+    char* encodedBuf = stackEncoded;
+    wchar_t* roundTripBuf = stackRoundTrip;
+    size_t chunkBytes = SmallChunk;
+    if (utf8.size() > SmallChunk) {
+        chunkBytes = (std::min)(utf8.size(), LargeChunk);
+        heapWide.resize(chunkBytes);
+        heapEncoded.resize(chunkBytes * 4);
+        heapRoundTrip.resize(chunkBytes);
+        wideBuf = heapWide.data();
+        encodedBuf = heapEncoded.data();
+        roundTripBuf = heapRoundTrip.data();
+    }
+    const size_t encodedCap = chunkBytes * 4;
+    const bool unicodePage = page == CP_UTF8 || page == CP_UTF7 || page == CodePageGb18030;
+    const DWORD wideToMbFlags = page == CP_UTF8 ? WC_ERR_INVALID_CHARS : unicodePage ? 0 : WC_NO_BEST_FIT_CHARS;
+    const DWORD mbToWideFlags =
+        (page == CP_UTF7 || page == 42 || page == 50220 || page == 50221 || page == 50222) ? 0 : MB_ERR_INVALID_CHARS;
+    for (size_t offset = 0; offset < utf8.size();) {
+        size_t end = (std::min)(utf8.size(), offset + chunkBytes);
+        if (end < utf8.size()) {
+            while (end > offset && (static_cast<unsigned char>(utf8[end]) & 0xC0) == 0x80)
+                --end;
+        }
+        const std::string_view chunk = utf8.substr(offset, end - offset);
+        if (leadTable.isAsciiCompatible && simd::IsAscii(chunk)) {
+            consume(chunk);
+            offset = end;
+            continue;
+        }
+        const int utf8Len = static_cast<int>(chunk.size());
+        const int wideLen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, chunk.data(), utf8Len, wideBuf,
+                                                static_cast<int>(chunkBytes));
+        if (!wideLen) Fail("Invalid UTF-8.");
+
+        BOOL usedDefault = FALSE;
+        auto* used = unicodePage ? nullptr : &usedDefault;
+        DWORD flags = wideToMbFlags;
+        int encodedLen =
+            WideCharToMultiByte(page, flags, wideBuf, wideLen, encodedBuf, static_cast<int>(encodedCap), nullptr, used);
+        if (!encodedLen && GetLastError() == ERROR_INVALID_FLAGS) {
+            flags = 0;
+            usedDefault = FALSE;
+            encodedLen = WideCharToMultiByte(page, flags, wideBuf, wideLen, encodedBuf, static_cast<int>(encodedCap),
+                                             nullptr, used);
+        }
+        if (!encodedLen) {
+            if (GetLastError() == ERROR_INSUFFICIENT_BUFFER) {
+                const auto fallback = EncodeFullBuffer(utf8.substr(offset), encoding, false);
+                consume(fallback);
+                return;
+            }
+            Fail("Selected encoding cannot represent every character; original retained.");
+        }
+        if (usedDefault) Fail("Selected encoding cannot represent every character; original retained.");
+
+        DWORD rtFlags = mbToWideFlags;
+        int rtWideLen =
+            MultiByteToWideChar(page, rtFlags, encodedBuf, encodedLen, roundTripBuf, static_cast<int>(chunkBytes));
+        if (!rtWideLen && GetLastError() == ERROR_INVALID_FLAGS) {
+            rtFlags = 0;
+            rtWideLen =
+                MultiByteToWideChar(page, rtFlags, encodedBuf, encodedLen, roundTripBuf, static_cast<int>(chunkBytes));
+        }
+        if (!rtWideLen && GetLastError() == ERROR_NO_UNICODE_TRANSLATION)
+            throw InvalidByteSequence("Invalid byte sequence for selected encoding.");
+        if (!rtWideLen && GetLastError() == ERROR_INSUFFICIENT_BUFFER)
+            Fail("Encoding conversion would lose information; original retained.");
+        if (!rtWideLen) Fail("Cannot decode file.");
+        if (rtWideLen != wideLen ||
+            std::memcmp(roundTripBuf, wideBuf, static_cast<size_t>(wideLen) * sizeof(wchar_t)) != 0)
+            Fail("Encoding conversion would lose information; original retained.");
+
+        consume(std::string_view(encodedBuf, static_cast<size_t>(encodedLen)));
+        offset = end;
     }
 }
 namespace {
@@ -1357,8 +1532,7 @@ bool WriteLinkedFile(const std::filesystem::path& path, const std::function<void
 }
 } // namespace
 void WriteAtomic(const std::filesystem::path& path, const Text& text) {
-    const auto bytes = Encode(text);
-    WriteAtomicChunks(path, [&](const ChunkConsumer& consume) { consume(bytes); });
+    WriteAtomicChunks(path, [&](const ChunkConsumer& consume) { EncodeChunks(text, consume); });
 }
 void WriteAtomicChunks(const std::filesystem::path& path, const std::function<void(const ChunkConsumer&)>& produce,
                        const std::function<void()>& validate, const std::function<void()>& committed) {
@@ -1385,15 +1559,34 @@ void WriteAtomicChunks(const std::filesystem::path& path, const std::function<vo
     }
     if (file == INVALID_HANDLE_VALUE) Fail("Cannot allocate temporary save file.");
     bool ok = true;
+    constexpr size_t WriteBatchBytes = 256 * 1024;
+    std::string writeBatch;
+    auto writeDirect = [&](std::string_view bytes) {
+        for (size_t offset = 0; offset < bytes.size();) {
+            DWORD written = 0, count = static_cast<DWORD>((std::min)(ConversionChunk, bytes.size() - offset));
+            if (!WriteFile(file, bytes.data() + offset, count, &written, nullptr) || written != count)
+                Fail("Cannot write complete file; original retained.");
+            offset += written;
+        }
+    };
+    auto flushBatch = [&] {
+        if (writeBatch.empty()) return;
+        writeDirect(writeBatch);
+        writeBatch.clear();
+    };
     try {
         produce([&](std::string_view bytes) {
-            for (size_t offset = 0; offset < bytes.size();) {
-                DWORD written = 0, count = static_cast<DWORD>((std::min)(ConversionChunk, bytes.size() - offset));
-                if (!WriteFile(file, bytes.data() + offset, count, &written, nullptr) || written != count)
-                    Fail("Cannot write complete file; original retained.");
-                offset += written;
+            if (bytes.empty()) return;
+            if (bytes.size() >= WriteBatchBytes) {
+                flushBatch();
+                writeDirect(bytes);
+                return;
             }
+            if (writeBatch.size() + bytes.size() > WriteBatchBytes) flushBatch();
+            if (writeBatch.capacity() < WriteBatchBytes) writeBatch.reserve(WriteBatchBytes);
+            writeBatch.append(bytes);
         });
+        flushBatch();
     } catch (...) {
         CloseHandle(file);
         DeleteFileW(temporary.c_str());

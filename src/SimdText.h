@@ -11,6 +11,7 @@ struct LineEndings {
     size_t totalLineCount = 1;
 };
 LineEndings AnalyzeLineEndings(std::string_view text, int preferred = 0) noexcept;
+LineEndings AnalyzeLineEndings(std::string_view first, std::string_view second, int preferred = 0) noexcept;
 bool IsValidUtf8(std::string_view text) noexcept;
 bool IsAscii(std::string_view text) noexcept;
 struct DecodedUtf8Char {
@@ -77,4 +78,5 @@ Utf8Metrics MeasureUtf8(std::string_view text, size_t column = 0, size_t tabWidt
 int DetectUtf16(std::string_view text) noexcept;
 // 0: no recommendation; 1..8: spaces; 9: tabs.
 int DetectIndentation(std::string_view text) noexcept;
+int DetectIndentation(std::string_view first, std::string_view second) noexcept;
 } // namespace simd

@@ -16,6 +16,10 @@ int wmain(int argc, wchar_t** argv) {
             if (wcscmp(argv[1], L"--benchmark-read-paired") == 0) return RunPairedFileReadBenchmark(argv[2]);
         } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
     }
+    if (argc == 2 && wcscmp(argv[1], L"--benchmark-p2-03") == 0) {
+        try { return RunP203EncodeBenchmark(); }
+        catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
+    }
     auto dir = std::filesystem::temp_directory_path() / (L"MultiPad4-tests-" + std::to_wstring(GetCurrentProcessId()));
     try {
         std::filesystem::create_directories(dir);
@@ -272,6 +276,110 @@ int wmain(int argc, wchar_t** argv) {
             try { files::EncodeChunks(input, [&](std::string_view bytes) { delivered += bytes.size(); }); }
             catch (const std::runtime_error&) { rejected = true; }
             Require(rejected && delivered == 0, "Invalid UTF-8 reached the writer");
+        }
+        // P2-03 chunked EncodeChunks boundary, round-trip fidelity, stateful encoding, and failed-save protection.
+        {
+            const auto cp1252 = files::FromCodePage(1252);
+            std::string multiBoundary(70000, 'a');
+            for (size_t chunkPos : {size_t(4096), size_t(8192), size_t(16384), size_t(32768), size_t(65536)}) {
+                multiBoundary.replace(chunkPos - 1, 4, "\xF0\x9F\x98\x80");
+                multiBoundary.replace(chunkPos + 7, 3, "\xE4\xB8\xAD");
+                multiBoundary.replace(chunkPos + 15, 2, "\xC3\xA9");
+                multiBoundary[chunkPos + 23] = '\0';
+            }
+            for (auto encoding : {files::Encoding::Utf8, files::Encoding::Utf8Bom, files::Encoding::Utf16LE,
+                                  files::Encoding::Utf16BE, files::Encoding::Utf16LEPlain, files::Encoding::Utf16BEPlain}) {
+                std::string chunked;
+                files::EncodeChunks({multiBoundary, encoding}, [&](std::string_view bytes) { chunked += bytes; });
+                Require(chunked == files::Encode({multiBoundary, encoding}),
+                        "Multi-chunk Unicode EncodeChunks differed from Encode");
+                Require(files::Decode(chunked, encoding).utf8 == multiBoundary,
+                        "Multi-chunk Unicode EncodeChunks round-trip failed");
+            }
+            std::string multi1252(70000, 'a');
+            for (size_t chunkPos : {size_t(2048), size_t(8192), size_t(16384), size_t(32768), size_t(65536)})
+                multi1252.replace(chunkPos - 1, 2, "\xC3\xA9");
+            for (auto encoding : {cp1252, files::Latin1}) {
+                std::string chunked;
+                files::EncodeChunks({multi1252, encoding}, [&](std::string_view bytes) { chunked += bytes; });
+                Require(chunked == files::Encode({multi1252, encoding}),
+                        "Multi-chunk SBCS EncodeChunks differed from Encode");
+                Require(files::Decode(chunked, encoding).utf8 == multi1252,
+                        "Multi-chunk SBCS EncodeChunks round-trip failed");
+            }
+            if (IsValidCodePage(932)) {
+                const auto sjis = files::FromCodePage(932);
+                std::string multiSjis(70000, 'a');
+                for (size_t chunkPos : {size_t(2048), size_t(8192), size_t(16384), size_t(32768), size_t(65536)})
+                    multiSjis.replace(chunkPos - 1, 3, "日");
+                std::string chunked;
+                files::EncodeChunks({multiSjis, sjis}, [&](std::string_view bytes) { chunked += bytes; });
+                Require(chunked == files::Encode({multiSjis, sjis}), "Multi-chunk CP932 EncodeChunks differed");
+                Require(files::Decode(chunked, sjis).utf8 == multiSjis, "Multi-chunk CP932 round-trip failed");
+                files::WriteAtomic(path, {"keep sjis", sjis});
+                bool lossySjis = false;
+                try { files::WriteAtomic(path, {std::string(40000, 'a') + "\xC2\xA5", sjis}); }
+                catch (const std::exception&) { lossySjis = true; }
+                Require(lossySjis && files::ReadWithEncoding(path, sjis).utf8 == "keep sjis",
+                        "CP932 U+00A5 best-fit loss escaped or damaged original");
+            }
+            if (IsValidCodePage(files::CodePageGb18030)) {
+                const auto gb = files::FromCodePage(files::CodePageGb18030);
+                std::string multiGb(70000, 'a');
+                for (size_t chunkPos : {size_t(2048), size_t(8192), size_t(16384), size_t(32768), size_t(65536)}) {
+                    multiGb.replace(chunkPos - 1, 4, "😀");
+                    multiGb.replace(chunkPos + 9, 3, "中");
+                }
+                std::string chunked;
+                files::EncodeChunks({multiGb, gb}, [&](std::string_view bytes) { chunked += bytes; });
+                Require(chunked == files::Encode({multiGb, gb}), "Multi-chunk GB18030 EncodeChunks differed");
+                Require(files::Decode(chunked, gb).utf8 == multiGb, "Multi-chunk GB18030 round-trip failed");
+            }
+            // Trailing invalid UTF-8 delivers zero bytes across all encodings.
+            const std::string lateBadUtf8 = std::string(70000, 'a') + "\xED\xA0\x80";
+            for (auto encoding : {files::Encoding::Utf8, files::Encoding::Utf8Bom, files::Encoding::Utf16LE,
+                                  files::Encoding::Utf16BE, cp1252, files::Latin1}) {
+                size_t delivered = 0;
+                bool threw = false;
+                try {
+                    files::EncodeChunks({lateBadUtf8, encoding},
+                                        [&](std::string_view bytes) { delivered += bytes.size(); });
+                } catch (const files::InvalidByteSequence&) { threw = true; }
+                Require(threw && delivered == 0, "Late invalid UTF-8 delivered bytes before rejection");
+            }
+            // Late unrepresentable character in chunked encoding never replaces original file.
+            files::WriteAtomic(path, {"retained before late failure"});
+            for (const auto& pair : std::vector<std::pair<std::string, files::Encoding>>{
+                     {std::string(70000, 'a') + "€", files::Latin1},
+                     {std::string(70000, 'a') + "∞", cp1252},
+                 }) {
+                bool threw = false;
+                try {
+                    files::WriteAtomicChunks(
+                        path, [&](const files::ChunkConsumer& consume) { files::EncodeChunks({pair.first, pair.second}, consume); });
+                } catch (const std::runtime_error&) { threw = true; }
+                Require(threw && files::Read(path).utf8 == "retained before late failure",
+                        "Failed chunked encode replaced or damaged existing file");
+            }
+            // Stateful encodings retain full-stream handling.
+            if (IsValidCodePage(CP_UTF7)) {
+                const auto utf7 = files::FromCodePage(CP_UTF7);
+                std::string stateful(40000, 'a');
+                for (size_t pos = 500; pos < 39500; pos += 5000) stateful.replace(pos, 6, "αβγ");
+                std::string chunked;
+                files::EncodeChunks({stateful, utf7}, [&](std::string_view bytes) { chunked += bytes; });
+                Require(chunked == files::Encode({stateful, utf7}), "Stateful UTF-7 EncodeChunks differed");
+                Require(files::Decode(chunked, utf7).utf8 == stateful, "Stateful UTF-7 round-trip failed");
+            }
+            if (IsValidCodePage(50220)) {
+                const auto iso2022 = files::FromCodePage(50220);
+                std::string stateful(40000, 'a');
+                for (size_t pos = 500; pos < 39500; pos += 5000) stateful.replace(pos, 6, "日本語");
+                std::string chunked;
+                files::EncodeChunks({stateful, iso2022}, [&](std::string_view bytes) { chunked += bytes; });
+                Require(chunked == files::Encode({stateful, iso2022}), "Stateful ISO-2022 EncodeChunks differed");
+                Require(files::Decode(chunked, iso2022).utf8 == stateful, "Stateful ISO-2022 round-trip failed");
+            }
         }
         const std::string sample = "hello\r\n中文 😀\nlast\r";
         for (auto encoding : {files::Encoding::Utf8, files::Encoding::Utf8Bom, files::Encoding::Utf16LE, files::Encoding::Utf16BE}) {

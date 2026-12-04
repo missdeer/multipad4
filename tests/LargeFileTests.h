@@ -754,6 +754,81 @@ inline void RunLargeFileTests(MainFrame& frame) {
                 require(frame.Close(frame.tabs.GetActivePage(), false));
             }
         }
+        // P2-03: segmented buffer access across SCI_GETGAPPOSITION (no gap move, seam CRLF/UTF-8/indent/save).
+        {
+            auto* segDoc = frame.NewDocument(); require(segDoc != nullptr);
+            // 1. Seam CRLF split in InitializeFileDocument / AnalyzeLineEndings without moving the gap.
+            segDoc->Load({"alpha\r\nbeta\rX\ngamma\r\n"});
+            segDoc->Send(SCI_DELETERANGE, 12, 1); // gap == 12, right between '\r' and '\n'.
+            require(segDoc->Send(SCI_GETGAPPOSITION) == 12);
+            const auto crlfSegs = segDoc->Segments(0, static_cast<size_t>(segDoc->Send(SCI_GETLENGTH)));
+            require(crlfSegs.first.size() == 12 && crlfSegs.first.back() == '\r' && crlfSegs.second.front() == '\n');
+            require(segDoc->Send(SCI_GETGAPPOSITION) == 12);
+            const auto oldRevision = ++segDoc->style.revision; // Force InitializeFileDocument re-scan.
+            (void)oldRevision;
+            segDoc->style.detectIndentation = false;
+            frame.settings.WriteString(L"File Settings", L"IgnoreFileVariables", L"1");
+            frame.settings.WriteString(L"File Settings", L"WarnInconsistentEOL", L"1");
+            InitializeFileDocument(frame, *segDoc); // Consistent CRLF across seam must NOT pop dialog.
+            frame.settings.WriteString(L"File Settings", L"IgnoreFileVariables", L"0");
+            frame.settings.WriteString(L"File Settings", L"WarnInconsistentEOL", L"0");
+            require(segDoc->Send(SCI_GETGAPPOSITION) == 12);
+            const auto endings = simd::AnalyzeLineEndings(crlfSegs.first, crlfSegs.second);
+            require(endings.linesCount[SC_EOL_CRLF] == 3 && endings.linesCount[SC_EOL_CR] == 0 &&
+                    endings.linesCount[SC_EOL_LF] == 0);
+
+            // 2. Seam 4-byte UTF-8 split in SaveStreaming and non-LargeFile MainFrame::SaveTo.
+            const auto seamPath = directory / L"seam-save.txt";
+            for (auto encoding : {files::Encoding::Utf8, files::Encoding::Utf8Bom, files::Encoding::Utf16LE,
+                                  files::Encoding::Utf16BE}) {
+                segDoc->Load({"pre\xF0\x9F" "X" "\x98\x80post\r\nline2", encoding});
+                segDoc->Send(SCI_DELETERANGE, 5, 1); // gap == 5, inside "😀".
+                require(segDoc->Send(SCI_GETGAPPOSITION) == 5);
+                segDoc->SaveStreaming(seamPath);
+                require(segDoc->Send(SCI_GETGAPPOSITION) == 5);
+                const auto readBack = files::Read(seamPath);
+                require(readBack.encoding == encoding && readBack.utf8 == "pre😀post\r\nline2");
+            }
+            // Non-LargeFile (<300 MiB) SaveTo also streams via SaveStreaming without moving gap.
+            const auto seamCopyPath = directory / L"seam-save-copy.txt";
+            const std::string oneMiB = std::string(512 * 1024, 'a') + "X" + std::string(512 * 1024, 'b');
+            segDoc->Load({oneMiB, files::Encoding::Utf16LE});
+            segDoc->Send(SCI_DELETERANGE, 512 * 1024, 1);
+            require(segDoc->Send(SCI_GETGAPPOSITION) == 512 * 1024 && !segDoc->LargeFile());
+            require(frame.SaveTo(*segDoc, seamCopyPath, true));
+            require(segDoc->Send(SCI_GETGAPPOSITION) == 512 * 1024);
+            require(files::Read(seamCopyPath).utf8 == std::string(512 * 1024, 'a') + std::string(512 * 1024, 'b'));
+
+            // 3. Failed SaveStreaming with invalid UTF-8 post-gap preserves existing destination file.
+            files::WriteAtomic(seamPath, {"keep existing destination"});
+            segDoc->Load({"valid_prefix_X\xFF"});
+            segDoc->Send(SCI_DELETERANGE, 13, 1); // gap == 13, invalid byte in post-gap segment.
+            require(segDoc->Send(SCI_GETGAPPOSITION) == 13);
+            bool saveRejected = false;
+            try { segDoc->SaveStreaming(seamPath); } catch (const std::exception&) { saveRejected = true; }
+            require(saveRejected && files::Read(seamPath).utf8 == "keep existing destination");
+            require(segDoc->Send(SCI_GETGAPPOSITION) == 13);
+
+            // 4. DetectDocumentIndentation across gap seam inside leading spaces.
+            segDoc->Load({"a\n   X code\n      more\n"});
+            segDoc->Send(SCI_DELETERANGE, 5, 1); // gap == 5 inside 4-space indent.
+            require(segDoc->Send(SCI_GETGAPPOSITION) == 5);
+            segDoc->style.detectIndentation = true;
+            segDoc->Send(SCI_SETTABWIDTH, 8);
+            DetectDocumentIndentation(*segDoc);
+            require(segDoc->Send(SCI_GETGAPPOSITION) == 5 && segDoc->style.tabWidth == 2 && segDoc->style.tabsAsSpaces);
+
+            // 5. Segments rejects cross-thread calls.
+            bool crossThreadRejected = false;
+            std::thread([&] {
+                try { (void)segDoc->Segments(0, 1); } catch (const std::exception&) { crossThreadRejected = true; }
+            }).join();
+            require(crossThreadRejected);
+
+            segDoc->Send(SCI_SETSAVEPOINT);
+            segDoc->encodingDirty = false;
+            require(frame.Close(frame.tabs.GetActivePage(), false));
+        }
         document->encodingDirty = false; document->Send(SCI_SETSAVEPOINT);
         while (frame.tabs.GetPageCount()) require(frame.Close(frame.tabs.GetPageCount() - 1));
         PROCESS_MEMORY_COUNTERS memory{sizeof(memory)}; GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory));
@@ -761,4 +836,154 @@ inline void RunLargeFileTests(MainFrame& frame) {
         fprintf(stdout, "%zu MiB opened in %llu ms; length, lines, 64-bit end position, streaming copy and failure retention passed.\n", mib, elapsed);
         std::filesystem::remove_all(directory);
     } catch (...) { std::error_code error; std::filesystem::remove_all(directory, error); throw; }
+}
+inline void RunP203SegmentedBenchmark(MainFrame& frame, const wchar_t* csvPath) {
+    auto require = [](bool ok, std::source_location where = std::source_location::current()) {
+        if (!ok) throw std::runtime_error("P2-03 benchmark failed at line " + std::to_string(where.line()));
+    };
+    const auto directory =
+        std::filesystem::temp_directory_path() / (L"MultiPad4-p203-bench-" + std::to_wstring(GetCurrentProcessId()));
+    std::filesystem::create_directories(directory);
+    try {
+        std::ofstream out{std::filesystem::path(csvPath)};
+        out << "scenario,variant,bytes,median_ms,p95_ms,max_ms,median_cpu_ms,peak_private_bytes,gap_moved\n";
+        auto* doc = frame.NewDocument();
+        require(doc != nullptr);
+        std::string corpus;
+        corpus.reserve(32 * 1024 * 1024 + 4096);
+        while (corpus.size() < 32 * 1024 * 1024) corpus += "    café segmented buffer benchmark line\r\n";
+        const size_t gapTarget = corpus.size() / 2;
+        doc->Load({corpus, files::Encoding::Utf16LE});
+
+        auto resetGap = [&](files::Encoding enc, bool forceReload) {
+            if (forceReload || static_cast<size_t>(doc->Send(SCI_GETGAPPOSITION)) != gapTarget) {
+                doc->Load({corpus, enc});
+                doc->Send(SCI_INSERTTEXT, gapTarget, reinterpret_cast<LPARAM>("X"));
+                doc->Send(SCI_DELETERANGE, gapTarget, 1);
+            } else {
+                doc->encoding = enc;
+            }
+            require(static_cast<size_t>(doc->Send(SCI_GETGAPPOSITION)) == gapTarget);
+        };
+        auto cpuMs = [] {
+            FILETIME create{}, exit{}, kernel{}, user{};
+            GetProcessTimes(GetCurrentProcess(), &create, &exit, &kernel, &user);
+            auto ticks = [](FILETIME t) {
+                return (static_cast<unsigned long long>(t.dwHighDateTime) << 32) | t.dwLowDateTime;
+            };
+            return static_cast<double>(ticks(kernel) + ticks(user)) / 10000.0;
+        };
+        auto record = [&](const char* scenario, const char* variant, files::Encoding enc, size_t bytes, auto&& fn,
+                          bool expectGapFixed) {
+            std::vector<double> wall, cpu;
+            size_t gapMoves = 0;
+            SIZE_T peakPrivate = 0;
+            resetGap(enc, true);
+            for (int iter = -1; iter < 7; ++iter) {
+                resetGap(enc, !expectGapFixed);
+                const auto c0 = cpuMs();
+                const auto t0 = std::chrono::steady_clock::now();
+                fn();
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                const double cms = cpuMs() - c0;
+                const bool moved = static_cast<size_t>(doc->Send(SCI_GETGAPPOSITION)) != gapTarget;
+                if (expectGapFixed) require(!moved);
+                if (iter >= 0) {
+                    wall.push_back(ms);
+                    cpu.push_back(cms);
+                    if (moved) ++gapMoves;
+                }
+                PROCESS_MEMORY_COUNTERS_EX mem{};
+                mem.cb = sizeof(mem);
+                GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&mem), sizeof(mem));
+                peakPrivate = (std::max)(peakPrivate, mem.PeakPagefileUsage);
+            }
+            std::sort(wall.begin(), wall.end());
+            std::sort(cpu.begin(), cpu.end());
+            out << scenario << ',' << variant << ',' << bytes << ',' << wall[3] << ',' << wall[6] << ','
+                << wall.back() << ',' << cpu[3] << ',' << peakPrivate << ',' << gapMoves << '\n';
+            out.flush();
+        };
+
+        // 1. EOL detection across mid-document gap.
+        record("eol_scan_32m", "before_char_ptr", files::Encoding::Utf16LE, corpus.size(), [&] {
+            const auto length = static_cast<size_t>(doc->Send(SCI_GETLENGTH));
+            const auto* data = reinterpret_cast<const char*>(doc->Send(SCI_GETCHARACTERPOINTER));
+            const auto eol = simd::AnalyzeLineEndings(std::string_view(data, length));
+            require(eol.linesCount[SC_EOL_CRLF] > 0);
+        }, false);
+        record("eol_scan_32m", "after_segments", files::Encoding::Utf16LE, corpus.size(), [&] {
+            const auto length = static_cast<size_t>(doc->Send(SCI_GETLENGTH));
+            const auto segs = doc->Segments(0, length);
+            const auto eol = simd::AnalyzeLineEndings(segs.first, segs.second);
+            require(eol.linesCount[SC_EOL_CRLF] > 0);
+        }, true);
+
+        // 2. Indentation detection on 1 MiB sample with gap in middle.
+        record("detect_indent_1m", "before_range_copy", files::Encoding::Utf16LE, 1024 * 1024, [&] {
+            const auto length = (std::min)(static_cast<size_t>(doc->Send(SCI_GETLENGTH)), size_t(1024 * 1024));
+            const auto sample = doc->Range(0, length);
+            require(simd::DetectIndentation(sample) == 4);
+        }, true);
+        record("detect_indent_1m", "after_segments", files::Encoding::Utf16LE, 1024 * 1024, [&] {
+            const auto length = (std::min)(static_cast<size_t>(doc->Send(SCI_GETLENGTH)), size_t(1024 * 1024));
+            const auto segs = doc->Segments(0, length);
+            require(simd::DetectIndentation(segs.first, segs.second) == 4);
+        }, true);
+
+        // 3. SaveStreaming UTF-16LE (old Range(16MiB) vs new Segments + chunked UTF-16LE).
+        const auto saveFile = directory / L"save-bench.txt";
+        record("save_streaming_utf16le_32m", "before_range16m", files::Encoding::Utf16LE, corpus.size(), [&] {
+            files::WriteAtomicChunks(saveFile, [&](const files::ChunkConsumer& consume) {
+                consume(files::Encode({{}, files::Encoding::Utf16LE}));
+                const auto length = static_cast<size_t>(doc->Send(SCI_GETLENGTH));
+                for (size_t offset = 0; offset < length;) {
+                    auto chunk = doc->Range(offset, 16 * 1024 * 1024 + 4);
+                    size_t count = chunk.size();
+                    if (offset + count < length) {
+                        count -= 4;
+                        while (count && (static_cast<unsigned char>(chunk[count]) & 0xC0) == 0x80) --count;
+                        chunk.resize(count);
+                    }
+                    files::EncodeChunks({std::move(chunk), files::Encoding::Utf16LEPlain}, consume);
+                    offset += count;
+                }
+            });
+        }, true);
+        record("save_streaming_utf16le_32m", "after_segments", files::Encoding::Utf16LE, corpus.size(), [&] {
+            doc->SaveStreaming(saveFile);
+        }, true);
+        require(files::ReadWithEncoding(saveFile, files::Encoding::Utf16LE).utf8 == corpus);
+
+        // 4. SaveStreaming UTF-8 (old Range(16MiB) vs new zero-copy Segments).
+        record("save_streaming_utf8_32m", "before_range16m", files::Encoding::Utf8, corpus.size(), [&] {
+            files::WriteAtomicChunks(saveFile, [&](const files::ChunkConsumer& consume) {
+                const auto length = static_cast<size_t>(doc->Send(SCI_GETLENGTH));
+                for (size_t offset = 0; offset < length;) {
+                    auto chunk = doc->Range(offset, 16 * 1024 * 1024 + 4);
+                    size_t count = chunk.size();
+                    if (offset + count < length) {
+                        count -= 4;
+                        while (count && (static_cast<unsigned char>(chunk[count]) & 0xC0) == 0x80) --count;
+                        chunk.resize(count);
+                    }
+                    files::EncodeChunks({std::move(chunk), files::Encoding::Utf8}, consume);
+                    offset += count;
+                }
+            });
+        }, true);
+        record("save_streaming_utf8_32m", "after_segments", files::Encoding::Utf8, corpus.size(), [&] {
+            doc->SaveStreaming(saveFile);
+        }, true);
+        require(files::ReadWithEncoding(saveFile, files::Encoding::Utf8).utf8 == corpus);
+
+        doc->Send(SCI_SETSAVEPOINT);
+        doc->encodingDirty = false;
+        require(frame.Close(frame.tabs.GetActivePage(), false));
+        std::filesystem::remove_all(directory);
+    } catch (...) {
+        std::error_code ec;
+        std::filesystem::remove_all(directory, ec);
+        throw;
+    }
 }

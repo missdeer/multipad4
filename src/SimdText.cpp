@@ -1536,6 +1536,38 @@ LineEndings AnalyzeLineEndings(std::string_view text, int preferred) noexcept {
     if (!text.empty()) EditDetectEOLMode(text.data(), text.size(), result);
     return result;
 }
+LineEndings AnalyzeLineEndings(std::string_view first, std::string_view second, int preferred) noexcept {
+    if (first.empty()) return AnalyzeLineEndings(second, preferred);
+    if (second.empty()) return AnalyzeLineEndings(first, preferred);
+    const int fallbackMode = preferred >= 0 && preferred <= 2 ? preferred : 0;
+    const LineEndings a = AnalyzeLineEndings(first, fallbackMode);
+    const LineEndings b = AnalyzeLineEndings(second, fallbackMode);
+    LineEndings result;
+    for (int i = 0; i < 3; ++i)
+        result.linesCount[i] = a.linesCount[i] + b.linesCount[i];
+    if (first.back() == '\r' && second.front() == '\n') {
+        --result.linesCount[SC_EOL_CR];
+        --result.linesCount[SC_EOL_LF];
+        ++result.linesCount[SC_EOL_CRLF];
+    }
+    const size_t linesMax = (std::max)((std::max)(result.linesCount[SC_EOL_CRLF], result.linesCount[SC_EOL_CR]),
+                                       result.linesCount[SC_EOL_LF]);
+    int mode = fallbackMode;
+    if (linesMax != result.linesCount[mode]) {
+        if (linesMax == result.linesCount[SC_EOL_CRLF])
+            mode = SC_EOL_CRLF;
+        else if (linesMax == result.linesCount[SC_EOL_LF])
+            mode = SC_EOL_LF;
+        else
+            mode = SC_EOL_CR;
+    }
+    result.iEOLMode = mode;
+    result.bInconsistent =
+        ((!!result.linesCount[SC_EOL_CRLF]) + (!!result.linesCount[SC_EOL_CR]) + (!!result.linesCount[SC_EOL_LF])) > 1;
+    result.totalLineCount =
+        result.linesCount[SC_EOL_CRLF] + result.linesCount[SC_EOL_CR] + result.linesCount[SC_EOL_LF] + 1;
+    return result;
+}
 bool IsValidUtf8(std::string_view text) noexcept {
     constexpr size_t chunkSize = 16 * 1024 * 1024;
     while (!text.empty()) {
@@ -1634,130 +1666,185 @@ int DetectUtf16(std::string_view text) noexcept {
     if (even > 2 && even > odd * 4) return 2;
     return DetectUTF16LatinExt(sample, static_cast<DWORD>(count));
 }
-int DetectIndentation(std::string_view text) noexcept {
-    if (text.empty()) return 0;
-    const char* lpData = text.data();
-    size_t cbData = text.size();
-    // code based on SciTEBase::DiscoverIndentSetting().
-    cbData = (std::min<size_t>)(cbData, 1 * 1024 * 1024);
-    const uint8_t* ptr = reinterpret_cast<const uint8_t*>(lpData);
-    const uint8_t* const end = ptr + cbData;
+namespace {
 #define MAX_DETECTED_TAB_WIDTH 8
+struct IndentationScanner {
     // line count for ambiguous lines, line indented by 1 to 8 spaces, line starts with tab.
     uint32_t indentLineCount[1 + MAX_DETECTED_TAB_WIDTH + 1 + (6 * NP2_USE_AVX2)]{};
     int prevIndentCount = 0;
     int prevTabWidth = 0;
 
+    void RecordSpaces(int indentCount) noexcept {
+        if (indentCount == 0) return;
+        if (indentCount != prevIndentCount) {
+            const int delta = abs(indentCount - prevIndentCount);
+            prevIndentCount = indentCount;
+            // TODO: fix other (e.g. function argument) alignment spaces.
+            if (delta <= MAX_DETECTED_TAB_WIDTH) {
+                prevTabWidth = (std::min)(delta, indentCount);
+            } else {
+                prevTabWidth = 0;
+            }
+        }
+        ++indentLineCount[prevTabWidth];
+    }
+
+    void Scan(std::string_view text) noexcept {
+        if (text.empty()) return;
+        const uint8_t* ptr = reinterpret_cast<const uint8_t*>(text.data());
+        const uint8_t* const end = ptr + text.size();
+
 #if NP2_USE_AVX2
-    const __m256i vectCR = _mm256_set1_epi8('\r');
-    const __m256i vectLF = _mm256_set1_epi8('\n');
-labelStart:
+        const __m256i vectCR = _mm256_set1_epi8('\r');
+        const __m256i vectLF = _mm256_set1_epi8('\n');
+    labelStart:
 #elif NP2_USE_SSE2
-    const __m128i vectCR = _mm_set1_epi8('\r');
-    const __m128i vectLF = _mm_set1_epi8('\n');
-labelStart:
+        const __m128i vectCR = _mm_set1_epi8('\r');
+        const __m128i vectLF = _mm_set1_epi8('\n');
+    labelStart:
 #endif
-    while (ptr < end) {
-        switch (*ptr++) {
-        case '\t':
-            ++indentLineCount[MAX_DETECTED_TAB_WIDTH + 1];
-            break;
+        while (ptr < end) {
+            switch (*ptr++) {
+            case '\t':
+                ++indentLineCount[MAX_DETECTED_TAB_WIDTH + 1];
+                break;
 
-        case ' ': {
-            int indentCount = 1;
-            while (ptr < end && *ptr == ' ') {
-                ++ptr;
-                ++indentCount;
-            }
-            if ((indentCount & 1) != 0 && ptr < end && *ptr == '*') {
-                // fix alignment space before star in Javadoc style comment: ` * comment content`
-                --indentCount;
-                if (indentCount == 0) {
-                    break;
+            case ' ': {
+                int indentCount = 1;
+                while (ptr < end && *ptr == ' ') {
+                    ++ptr;
+                    ++indentCount;
                 }
-            }
-            if (indentCount != prevIndentCount) {
-                const int delta = abs(indentCount - prevIndentCount);
-                prevIndentCount = indentCount;
-                // TODO: fix other (e.g. function argument) alignment spaces.
-                if (delta <= MAX_DETECTED_TAB_WIDTH) {
-                    prevTabWidth = (std::min)(delta, indentCount);
-                } else {
-                    prevTabWidth = 0;
+                if ((indentCount & 1) != 0 && ptr < end && *ptr == '*') {
+                    // fix alignment space before star in Javadoc style comment: ` * comment content`
+                    --indentCount;
+                    if (indentCount == 0) {
+                        break;
+                    }
                 }
+                RecordSpaces(indentCount);
+            } break;
+
+            case '\r':
+            case '\n':
+                continue;
+
+            default:
+                prevIndentCount = 0;
+                break;
             }
-            ++indentLineCount[prevTabWidth];
-        } break;
 
-        case '\r':
-        case '\n':
-            continue;
-
-        default:
-            prevIndentCount = 0;
-            break;
-        }
-
-        // skip to line end
+            // skip to line end
 #if NP2_USE_AVX2
-        while (static_cast<size_t>(end - ptr) >= sizeof(__m256i)) {
-            const __m256i chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr));
-            const uint32_t mask = mm256_movemask_epi8(
-                _mm256_or_si256(_mm256_cmpeq_epi8(chunk, vectCR), _mm256_cmpeq_epi8(chunk, vectLF)));
-            if (mask != 0) {
-                const uint32_t trailing = np2_ctz(mask);
-                ptr += trailing + 1;
-                goto labelStart;
+            while (static_cast<size_t>(end - ptr) >= sizeof(__m256i)) {
+                const __m256i chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr));
+                const uint32_t mask = mm256_movemask_epi8(
+                    _mm256_or_si256(_mm256_cmpeq_epi8(chunk, vectCR), _mm256_cmpeq_epi8(chunk, vectLF)));
+                if (mask != 0) {
+                    const uint32_t trailing = np2_ctz(mask);
+                    ptr += trailing + 1;
+                    goto labelStart;
+                }
+                ptr += sizeof(__m256i);
             }
-            ptr += sizeof(__m256i);
-        }
 #elif NP2_USE_SSE2
-        while (static_cast<size_t>(end - ptr) >= sizeof(__m128i)) {
-            const __m128i chunk = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr));
-            const uint32_t mask =
-                mm_movemask_epi8(_mm_or_si128(_mm_cmpeq_epi8(chunk, vectCR), _mm_cmpeq_epi8(chunk, vectLF)));
-            if (mask != 0) {
-                const uint32_t trailing = np2_ctz(mask);
-                ptr += trailing + 1;
-                goto labelStart;
+            while (static_cast<size_t>(end - ptr) >= sizeof(__m128i)) {
+                const __m128i chunk = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr));
+                const uint32_t mask =
+                    mm_movemask_epi8(_mm_or_si128(_mm_cmpeq_epi8(chunk, vectCR), _mm_cmpeq_epi8(chunk, vectLF)));
+                if (mask != 0) {
+                    const uint32_t trailing = np2_ctz(mask);
+                    ptr += trailing + 1;
+                    goto labelStart;
+                }
+                ptr += sizeof(__m128i);
             }
-            ptr += sizeof(__m128i);
-        }
 #endif
-        constexpr uint32_t mask = ((1 << '\r') - 1) ^ (1 << '\n');
-        uint8_t ch;
-        while (ptr < end && ((ch = *ptr++) > '\r' || ((mask >> ch) & 1) != 0)) {
-            // nop
+            constexpr uint32_t mask = ((1 << '\r') - 1) ^ (1 << '\n');
+            uint8_t ch;
+            while (ptr < end && ((ch = *ptr++) > '\r' || ((mask >> ch) & 1) != 0)) {
+                // nop
+            }
         }
     }
 
-    // reduce code size for the unrolled loop
+    int Result() noexcept {
+        int prevWidth = 0;
 #if NP2_USE_AVX512
-    const __m512i chunk = _mm512_loadu_si512(indentLineCount);
-    const __m512i maxAll = _mm512_set1_epi32(_mm512_reduce_max_epu32(chunk));
-    const uint32_t mask = _mm512_cmpeq_epu32_mask(chunk, maxAll);
-    prevTabWidth = np2_ctz(mask);
+        const __m512i chunk = _mm512_loadu_si512(indentLineCount);
+        const __m512i maxAll = _mm512_set1_epi32(_mm512_reduce_max_epu32(chunk));
+        const uint32_t mask = _mm512_cmpeq_epu32_mask(chunk, maxAll);
+        prevWidth = np2_ctz(mask);
 #elif NP2_USE_AVX2
-    const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<__m256i*>(indentLineCount));
-    const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<__m256i*>(indentLineCount + 8));
-    __m128i maxAll = _mm_max_epu32(_mm256_castsi256_si128(chunk1), _mm256_castsi256_si128(chunk2));
-    maxAll = _mm_max_epu32(maxAll, _mm256_extracti128_si256(chunk1, 1));
-    maxAll = _mm_max_epu32(maxAll, _mm_shuffle_epi32(maxAll, _MM_SHUFFLE(0, 1, 2, 3)));
-    maxAll = _mm_max_epu32(maxAll, _mm_shuffle_epi32(maxAll, _MM_SHUFFLE(1, 0, 3, 2)));
-    const __m256i chunk = _mm256_broadcastd_epi32(maxAll);
-    uint32_t mask = _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpeq_epi32(chunk, chunk1)));
-    mask |= static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpeq_epi32(chunk, chunk2)))) << 8;
-    prevTabWidth = np2_ctz(mask);
-
+        const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<__m256i*>(indentLineCount));
+        const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<__m256i*>(indentLineCount + 8));
+        __m128i maxAll = _mm_max_epu32(_mm256_castsi256_si128(chunk1), _mm256_castsi256_si128(chunk2));
+        maxAll = _mm_max_epu32(maxAll, _mm256_extracti128_si256(chunk1, 1));
+        maxAll = _mm_max_epu32(maxAll, _mm_shuffle_epi32(maxAll, _MM_SHUFFLE(0, 1, 2, 3)));
+        maxAll = _mm_max_epu32(maxAll, _mm_shuffle_epi32(maxAll, _MM_SHUFFLE(1, 0, 3, 2)));
+        const __m256i chunk = _mm256_broadcastd_epi32(maxAll);
+        uint32_t mask = _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpeq_epi32(chunk, chunk1)));
+        mask |= static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpeq_epi32(chunk, chunk2)))) << 8;
+        prevWidth = np2_ctz(mask);
 #else
-    prevTabWidth = 0;
-    for (int i = 1; i < MAX_DETECTED_TAB_WIDTH + 2; i++) {
-        if (indentLineCount[i] > indentLineCount[prevTabWidth]) {
-            prevTabWidth = i;
+        for (int i = 1; i < MAX_DETECTED_TAB_WIDTH + 2; i++) {
+            if (indentLineCount[i] > indentLineCount[prevWidth]) {
+                prevWidth = i;
+            }
         }
-    }
 #endif
-    return prevTabWidth;
+        return prevWidth;
+    }
+};
+#undef MAX_DETECTED_TAB_WIDTH
+} // namespace
+
+int DetectIndentation(std::string_view text) noexcept {
+    if (text.empty()) return 0;
+    // code based on SciTEBase::DiscoverIndentSetting().
+    text = text.substr(0, (std::min<size_t>)(text.size(), 1 * 1024 * 1024));
+    IndentationScanner scanner;
+    scanner.Scan(text);
+    return scanner.Result();
+}
+
+int DetectIndentation(std::string_view first, std::string_view second) noexcept {
+    constexpr size_t MaxScan = 1 * 1024 * 1024;
+    first = first.substr(0, (std::min)(first.size(), MaxScan));
+    second = second.substr(0, (std::min)(second.size(), MaxScan - first.size()));
+    if (second.empty()) return DetectIndentation(first);
+    if (first.empty()) return DetectIndentation(second);
+
+    IndentationScanner scanner;
+    if (first.back() == '\r' || first.back() == '\n') {
+        scanner.Scan(first);
+        scanner.Scan(second);
+        return scanner.Result();
+    }
+
+    const size_t lastEol = first.find_last_of("\r\n");
+    const size_t tailStart = lastEol == std::string_view::npos ? 0 : lastEol + 1;
+    scanner.Scan(first.substr(0, tailStart));
+
+    const std::string_view firstTail = first.substr(tailStart);
+    const size_t nextEol = second.find_first_of("\r\n");
+    if (firstTail.find_first_not_of(' ') == std::string_view::npos) {
+        size_t secondSpaces = 0;
+        while (secondSpaces < second.size() && second[secondSpaces] == ' ')
+            ++secondSpaces;
+        int indentCount = static_cast<int>(firstTail.size() + secondSpaces);
+        if ((indentCount & 1) != 0 && secondSpaces < second.size() && second[secondSpaces] == '*') {
+            --indentCount;
+        }
+        scanner.RecordSpaces(indentCount);
+    } else {
+        scanner.Scan(firstTail);
+    }
+
+    if (nextEol != std::string_view::npos) {
+        scanner.Scan(second.substr(nextEol + 1));
+    }
+    return scanner.Result();
 }
 
 } // namespace simd

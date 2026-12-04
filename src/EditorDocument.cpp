@@ -482,30 +482,102 @@ std::string EditorDocument::Range(size_t start, size_t length) const {
     result.resize(length);
     return result;
 }
+EditorDocument::BufferSegments EditorDocument::Segments(size_t start, size_t length) const {
+    if (editorThread && GetCurrentThreadId() != editorThread)
+        throw std::runtime_error("Segmented buffer access requires the owning thread.");
+    const size_t total = static_cast<size_t>(Send(SCI_GETLENGTH));
+    start = (std::min)(start, total);
+    length = (std::min)(length, total - start);
+    if (length == 0) return {};
+    const size_t end = start + length;
+    const auto rawGap = Send(SCI_GETGAPPOSITION);
+    const size_t gap = rawGap > 0 ? (std::min)(static_cast<size_t>(rawGap), total) : 0;
+    if (end <= gap || start >= gap) {
+        const auto* ptr = reinterpret_cast<const char*>(
+            Send(SCI_GETRANGEPOINTER, static_cast<WPARAM>(start), static_cast<LPARAM>(length)));
+        if (!ptr) throw std::runtime_error("Cannot read document segment.");
+        return {{ptr, length}, {}};
+    }
+    const size_t firstLength = gap - start;
+    const size_t secondLength = end - gap;
+    const auto* firstPtr = reinterpret_cast<const char*>(
+        Send(SCI_GETRANGEPOINTER, static_cast<WPARAM>(start), static_cast<LPARAM>(firstLength)));
+    const auto* secondPtr = reinterpret_cast<const char*>(
+        Send(SCI_GETRANGEPOINTER, static_cast<WPARAM>(gap), static_cast<LPARAM>(secondLength)));
+    if (!firstPtr || !secondPtr) throw std::runtime_error("Cannot read document segment.");
+    return {{firstPtr, firstLength}, {secondPtr, secondLength}};
+}
 void EditorDocument::SaveStreaming(const std::filesystem::path& destination) const {
     if (FastView()) {
         fastView->SaveCopy(destination);
         return;
     }
     files::WriteAtomicChunks(destination, [&](const files::ChunkConsumer& consume) {
-        auto chunkEncoding = encoding;
-        consume(files::Encode({{}, chunkEncoding})); // Emit the BOM exactly once, including for empty files.
-        if (chunkEncoding == files::Encoding::Utf8Bom) chunkEncoding = files::Encoding::Utf8;
-        if (chunkEncoding == files::Encoding::Utf16LE) chunkEncoding = files::Encoding::Utf16LEPlain;
-        if (chunkEncoding == files::Encoding::Utf16BE) chunkEncoding = files::Encoding::Utf16BEPlain;
         const auto length = static_cast<size_t>(Send(SCI_GETLENGTH));
-        for (size_t offset = 0; offset < length;) {
-            auto chunk = Range(offset, 16 * 1024 * 1024 + 4);
-            size_t count = chunk.size();
-            if (offset + count < length) {
-                count -= 4;
-                while (count && (static_cast<unsigned char>(chunk[count]) & 0xC0) == 0x80)
-                    --count;
-                chunk.resize(count);
-            }
-            files::EncodeChunks({std::move(chunk), chunkEncoding}, consume);
-            offset += count;
+        const auto segments = Segments(0, length);
+        const unsigned page = files::CodePage(encoding);
+        if (files::IsStatefulCodePage(page)) {
+            std::string full;
+            full.reserve(length);
+            full.append(segments.first);
+            full.append(segments.second);
+            files::EncodeChunks({std::move(full), encoding}, consume);
+            return;
         }
+        if (encoding == files::Encoding::Utf8Bom)
+            consume("\xEF\xBB\xBF");
+        else if (encoding == files::Encoding::Utf16LE)
+            consume("\xFF\xFE");
+        else if (encoding == files::Encoding::Utf16BE)
+            consume("\xFE\xFF");
+
+        auto plainEncoding = encoding;
+        if (plainEncoding == files::Encoding::Utf8Bom) plainEncoding = files::Encoding::Utf8;
+        if (plainEncoding == files::Encoding::Utf16LE) plainEncoding = files::Encoding::Utf16LEPlain;
+        if (plainEncoding == files::Encoding::Utf16BE) plainEncoding = files::Encoding::Utf16BEPlain;
+
+        if (segments.second.empty()) {
+            if (!segments.first.empty()) files::EncodeChunks(segments.first, plainEncoding, consume);
+            return;
+        }
+        if (segments.first.empty()) {
+            files::EncodeChunks(segments.second, plainEncoding, consume);
+            return;
+        }
+
+        size_t splitFirst = segments.first.size();
+        size_t check = splitFirst;
+        size_t contBack = 0;
+        while (check > 0 && contBack < 3 && (static_cast<unsigned char>(segments.first[check - 1]) & 0xC0) == 0x80) {
+            --check;
+            ++contBack;
+        }
+        if (check > 0) {
+            const unsigned char lead = static_cast<unsigned char>(segments.first[check - 1]);
+            const size_t expected = lead < 0x80             ? 1
+                                    : (lead & 0xE0) == 0xC0 ? 2
+                                    : (lead & 0xF0) == 0xE0 ? 3
+                                    : (lead & 0xF8) == 0xF0 ? 4
+                                                            : 1;
+            if (expected > 1 + contBack) splitFirst = check - 1;
+        }
+        size_t splitSecond = 0;
+        if (splitFirst < segments.first.size()) {
+            while (splitSecond < segments.second.size() && splitSecond < 3 &&
+                   (static_cast<unsigned char>(segments.second[splitSecond]) & 0xC0) == 0x80)
+                ++splitSecond;
+        }
+        const auto head = segments.first.substr(0, splitFirst);
+        if (!head.empty()) files::EncodeChunks(head, plainEncoding, consume);
+        if (splitFirst < segments.first.size()) {
+            std::string seam;
+            seam.reserve((segments.first.size() - splitFirst) + splitSecond);
+            seam.append(segments.first.substr(splitFirst));
+            seam.append(segments.second.substr(0, splitSecond));
+            files::EncodeChunks(std::string_view(seam), plainEncoding, consume);
+        }
+        const auto tail = segments.second.substr(splitSecond);
+        if (!tail.empty()) files::EncodeChunks(tail, plainEncoding, consume);
     });
 }
 
