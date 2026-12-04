@@ -351,6 +351,21 @@ int wmain(int argc, wchar_t** argv) {
         SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
         Require(rejected && files::Read(path).utf8 == sample, "Failed save did not preserve original");
         Require(std::distance(std::filesystem::directory_iterator(dir), std::filesystem::directory_iterator{}) == 1, "Temporary save file leaked");
+        {
+            const auto sharedPath = dir / L"shared-fallback-session.txt";
+            const std::string sharedData = "0123456789ABCDEFGHIJabcdefghij";
+            { std::ofstream out(sharedPath, std::ios::binary); out.write(sharedData.data(), sharedData.size()); }
+            files::MappedFile bufferedOwner(sharedPath, nullptr, true, false, files::ReadBackend::Buffered);
+            // Delete the file while open so NewReadSession cannot ReOpenFile and retains the shared handle.
+            Require(DeleteFileW(sharedPath.c_str()) != FALSE, "Cannot mark shared fallback fixture deleted");
+            Require(bufferedOwner.Read(0, 10) == "0123456789", "Buffered owner read wrong prefix");
+            auto session = bufferedOwner.NewReadSession();
+            Require(session->Read(0, 10) == "0123456789",
+                    "Shared fallback NewReadSession skipped seek after owner advanced file pointer");
+            Require(bufferedOwner.Read(20, 10) == "abcdefghij", "Buffered owner read wrong tail");
+            Require(session->Read(10, 10) == "ABCDEFGHIJ", "Shared fallback session read wrong middle slice");
+            Require(bufferedOwner.Read(10, 10) == "ABCDEFGHIJ", "Buffered owner cached/re-read wrong slice");
+        }
         std::filesystem::remove_all(dir); std::cout << "All file I/O checks passed\n"; return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n'; std::error_code ec; std::filesystem::remove_all(dir, ec); return 1;

@@ -512,31 +512,45 @@ class MappedInput {
     const char* view = nullptr;
     unsigned long long begin = 0;
     size_t mapped = 0;
+    struct FallbackPosition {
+        std::mutex mutex;
+        unsigned long long offset = 0;
+    };
     std::string readBuffer;
     unsigned long long bufferBegin = 0;
-    unsigned long long filePos = 0;
     bool bufferValid = false;
     DWORD granularity = 65536;
-    std::shared_ptr<std::mutex> fallbackMutex = std::make_shared<std::mutex>();
+    std::shared_ptr<FallbackPosition> fallbackState = std::make_shared<FallbackPosition>();
     DWORD sharing = FILE_SHARE_READ;
     bool privateFallback = true;
 
+    void EnsurePrivateFallback() {
+        if (privateFallback) return;
+        privateFallback = true;
+        const auto reader = ReOpenFile(file, GENERIC_READ, sharing, FILE_FLAG_SEQUENTIAL_SCAN);
+        if (reader != INVALID_HANDLE_VALUE) {
+            CloseHandle(file);
+            file = reader;
+            fallbackState = std::make_shared<FallbackPosition>();
+        }
+    }
+
     void ReadExact(char* destination, size_t count, unsigned long long offset) {
-        if (filePos != offset) {
+        if (fallbackState->offset != offset) {
             LARGE_INTEGER position{};
             position.QuadPart = offset;
             if (!SetFilePointerEx(file, position, nullptr, FILE_BEGIN)) {
-                filePos = (std::numeric_limits<unsigned long long>::max)();
+                fallbackState->offset = (std::numeric_limits<unsigned long long>::max)();
                 Fail("Cannot seek file.");
             }
-            filePos = offset;
+            fallbackState->offset = offset;
         }
         DWORD read = 0;
         if (!ReadFile(file, destination, static_cast<DWORD>(count), &read, nullptr) || read != count) {
-            filePos = (std::numeric_limits<unsigned long long>::max)();
+            fallbackState->offset = (std::numeric_limits<unsigned long long>::max)();
             Fail("Cannot read complete file.");
         }
-        filePos += read;
+        fallbackState->offset += read;
     }
 
   public:
@@ -577,7 +591,7 @@ class MappedInput {
     }
     // Duplicate existing objects; only buffered fallback needs a private file position.
     MappedInput(const MappedInput& source, int)
-        : stats(nullptr), granularity(source.granularity), fallbackMutex(source.fallbackMutex), sharing(source.sharing),
+        : stats(nullptr), granularity(source.granularity), fallbackState(source.fallbackState), sharing(source.sharing),
           privateFallback(false), size(source.size) {
         const auto process = GetCurrentProcess();
         if (!DuplicateHandle(process, source.file, process, &file, 0, FALSE, DUPLICATE_SAME_ACCESS))
@@ -611,17 +625,8 @@ class MappedInput {
         }
         if (stats) stats->sourceBytes += count;
         ReadTimer timer(stats ? &stats->copyOrReadMs : nullptr);
-        if (!privateFallback) {
-            privateFallback = true;
-            const auto reader = ReOpenFile(file, GENERIC_READ, sharing, FILE_FLAG_SEQUENTIAL_SCAN);
-            if (reader != INVALID_HANDLE_VALUE) {
-                CloseHandle(file);
-                file = reader;
-                filePos = 0;
-                fallbackMutex = std::make_shared<std::mutex>();
-            }
-        }
-        std::lock_guard guard(*fallbackMutex);
+        EnsurePrivateFallback();
+        std::lock_guard guard(fallbackState->mutex);
         std::string result(count, '\0');
         ReadExact(result.data(), count, offset);
         return result;
@@ -657,17 +662,8 @@ class MappedInput {
         }
         // Mapping failure degrades to bounded ordinary I/O.
         ReadTimer timer(stats ? &stats->copyOrReadMs : nullptr);
-        if (!privateFallback) {
-            privateFallback = true;
-            const auto reader = ReOpenFile(file, GENERIC_READ, sharing, FILE_FLAG_SEQUENTIAL_SCAN);
-            if (reader != INVALID_HANDLE_VALUE) {
-                CloseHandle(file);
-                file = reader;
-                filePos = 0;
-                fallbackMutex = std::make_shared<std::mutex>();
-            }
-        }
-        std::lock_guard guard(*fallbackMutex);
+        EnsurePrivateFallback();
+        std::lock_guard guard(fallbackState->mutex);
 #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
 #include "../tests/hooks/FileIO.cpp.03.inc"
 #endif
