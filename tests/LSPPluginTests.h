@@ -497,6 +497,12 @@ inline void RunLSPPluginTests(MainFrame& frame, const std::filesystem::path& dir
         other->Send(SCI_CALLTIPCANCEL);
         command(L"Format");
         require(pump([&] { return other->Text() == "VERIFIED:" + expected; }));
+        // CRLF -> LF conversion deletes CR individually via SCI_CONVERTEOLS; must fall back to full sync cleanly.
+        other->Send(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>("verify-sync:a\r\nb\r\nc"));
+        other->Send(SCI_CONVERTEOLS, SC_EOL_LF);
+        require(other->Text() == "verify-sync:a\nb\nc");
+        command(L"Format");
+        require(pump([&] { return other->Text() == "VERIFIED:verify-sync:a\nb\nc"; }));
     }
     // Verify syncKind=1 (full sync) and format-on-save timeout fallback.
     settings["servers"][0]["initializationOptions"] = {

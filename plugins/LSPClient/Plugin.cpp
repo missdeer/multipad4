@@ -75,7 +75,8 @@ HWND Editor(UINT_PTR id) {
 }
 std::string Text(HWND h) {
     const auto length = Sci(h, SCI_GETLENGTH);
-    if (length < 0 || length > MaxDocument) throw std::runtime_error("LSP is limited to documents up to 8 MiB");
+    if (length < 0 || length > static_cast<LRESULT>(MaxDocument))
+        throw std::runtime_error("LSP is limited to documents up to 8 MiB");
     std::string text(static_cast<size_t>(length) + 1, '\0');
     Sci(h, SCI_GETTEXT, text.size(), reinterpret_cast<LPARAM>(text.data()));
     text.resize(length);
@@ -438,7 +439,8 @@ fs::path ResolveRoot(const fs::path& startDirectory, size_t serverIndex, const s
 void Attach(UINT_PTR id = Active()) {
     const auto path = Path(id);
     auto h = Editor(id);
-    if (!enabled || !h || path.empty() || Sci(h, SCI_GETCODEPAGE) != SC_CP_UTF8 || Sci(h, SCI_GETLENGTH) > MaxDocument)
+    if (!enabled || !h || path.empty() || Sci(h, SCI_GETCODEPAGE) != SC_CP_UTF8 ||
+        Sci(h, SCI_GETLENGTH) > static_cast<LRESULT>(MaxDocument))
         return;
     if (const auto existingDoc = documents.find(id); existingDoc != documents.end()) {
         if (existingDoc->second.path == path) return;
@@ -514,7 +516,7 @@ void Sync(Document& d) {
     auto& s = *d.session;
     auto h = Editor(d.id);
     if (!s.ready || s.failed || d.disabled || !h || (!d.dirty && d.opened)) return;
-    if (Sci(h, SCI_GETLENGTH) > MaxDocument || Sci(h, SCI_GETCODEPAGE) != SC_CP_UTF8) {
+    if (Sci(h, SCI_GETLENGTH) > static_cast<LRESULT>(MaxDocument) || Sci(h, SCI_GETCODEPAGE) != SC_CP_UTF8) {
         if (d.opened) s.Send("textDocument/didClose", {{"textDocument", {{"uri", d.uri}}}});
         d.disabled = true;
         d.opened = false;
@@ -1715,17 +1717,41 @@ extern "C" __declspec(dllexport) BOOL multipadHandleEditorNotification(const SCN
             if (n->modificationType & (SC_MOD_BEFOREINSERT | SC_MOD_BEFOREDELETE)) {
                 if (d.opened && !d.disabled && !d.session->failed && d.session->SyncKind() == 2 &&
                     options[Incremental] && !d.pendingFullSync && n->length > 0) {
+                    auto splitsBoundary = [](HWND h, LRESULT pos) {
+                        const LRESULT docLen = Sci(h, SCI_GETLENGTH);
+                        if (pos > 0 && pos < docLen) {
+                            if (Sci(h, SCI_GETCHARAT, pos - 1) == '\r' && Sci(h, SCI_GETCHARAT, pos) == '\n')
+                                return true;
+                            if ((Sci(h, SCI_GETCHARAT, pos) & 0xc0) == 0x80) return true;
+                        }
+                        return false;
+                    };
                     if (n->modificationType & SC_MOD_BEFOREDELETE) {
-                        const auto start = EditorPosition(d.editor, n->position, d.session->encoding);
-                        const auto end = EditorPosition(d.editor, n->position + n->length, d.session->encoding);
-                        d.pendingEdit = PendingRange{true, n->position, n->length, start, end};
+                        if (splitsBoundary(d.editor, n->position) ||
+                            splitsBoundary(d.editor, n->position + n->length)) {
+                            d.pendingFullSync = true;
+                            d.pendingEdit.reset();
+                            d.pendingChanges.clear();
+                            d.pendingChangeBytes = 0;
+                        } else {
+                            const auto start = EditorPosition(d.editor, n->position, d.session->encoding);
+                            const auto end = EditorPosition(d.editor, n->position + n->length, d.session->encoding);
+                            d.pendingEdit = PendingRange{true, n->position, n->length, start, end};
+                        }
                     } else {
-                        const auto start = EditorPosition(d.editor, n->position, d.session->encoding);
-                        d.pendingEdit = PendingRange{false, n->position, n->length, start, start};
+                        if (splitsBoundary(d.editor, n->position)) {
+                            d.pendingFullSync = true;
+                            d.pendingEdit.reset();
+                            d.pendingChanges.clear();
+                            d.pendingChangeBytes = 0;
+                        } else {
+                            const auto start = EditorPosition(d.editor, n->position, d.session->encoding);
+                            d.pendingEdit = PendingRange{false, n->position, n->length, start, start};
+                        }
                     }
                 }
             }
-            if (n->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) {
+            if (n->modificationType == 0 || (n->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) {
                 d.selections.clear();
                 ClearHighlights(d.editor);
                 ++d.revision;
@@ -1735,7 +1761,7 @@ extern "C" __declspec(dllexport) BOOL multipadHandleEditorNotification(const SCN
                 ClearDiagnostics(d);
                 if (d.opened && !d.disabled && !d.session->failed) {
                     const int kind = d.session->SyncKind();
-                    if (kind == 1 || !options[Incremental]) {
+                    if (n->modificationType == 0 || kind == 1 || !options[Incremental]) {
                         d.pendingFullSync = true;
                         d.pendingEdit.reset();
                         d.pendingChanges.clear();

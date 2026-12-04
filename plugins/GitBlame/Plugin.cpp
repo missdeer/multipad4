@@ -431,7 +431,8 @@ void Show() {
     Card(SCI_SETSAVEPOINT);
     Card(SCI_GOTOPOS, 0);
     const auto note = NoteRect();
-    MONITORINFO monitor{sizeof(monitor)};
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
     GetMonitorInfoW(MonitorFromRect(&note, MONITOR_DEFAULTTONEAREST), &monitor);
     const int width = std::min<int>(Scale(586), monitor.rcWork.right - monitor.rcWork.left);
     const int maxHeight = std::min<int>(Scale(504), monitor.rcWork.bottom - monitor.rcWork.top);
@@ -718,7 +719,8 @@ extern "C" __declspec(dllexport) BOOL multipadHandleEditorNotification(const SCN
     try {
         if (n->nmhdr.code == SCN_MODIFIED && (n->modificationType & (SC_MOD_BEFOREINSERT | SC_MOD_BEFOREDELETE))) {
             Clear();
-        } else if (n->nmhdr.code == SCN_MODIFIED && (n->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) {
+        } else if (n->nmhdr.code == SCN_MODIFIED &&
+                   (n->modificationType == 0 || (n->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)))) {
             cleanDisk.valid = false;
             Schedule();
         } else if (n->nmhdr.code == SCN_UPDATEUI) {

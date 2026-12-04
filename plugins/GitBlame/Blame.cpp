@@ -211,7 +211,8 @@ std::string Git(const std::filesystem::path& directory, const std::vector<std::w
     };
 
     SECURITY_ATTRIBUTES security{sizeof(security), nullptr, TRUE};
-    Handle output, childOut, errPipe, childErr, inPipe, childIn, nullIn, stdoutDone, job;
+    Handle output, childOut, errPipe, childErr, inPipe, childIn, nullIn, stdoutDone, stderrDone, job;
+    std::atomic<HANDLE> stdinThreadHandle{nullptr};
     if (!CreatePipe(&output.value, &childOut.value, &security, 0) ||
         !SetHandleInformation(output.value, HANDLE_FLAG_INHERIT, 0) ||
         !CreatePipe(&errPipe.value, &childErr.value, &security, 0) ||
@@ -227,7 +228,8 @@ std::string Git(const std::filesystem::path& directory, const std::vector<std::w
         if (nullIn.value == INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot open NUL for Git stdin");
     }
     stdoutDone.value = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!stdoutDone.value) throw std::runtime_error("Cannot create Git completion event");
+    stderrDone.value = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!stdoutDone.value || !stderrDone.value) throw std::runtime_error("Cannot create Git completion event");
 
     job.value = CreateJobObjectW(nullptr, nullptr);
     if (job.value) {
@@ -283,6 +285,7 @@ std::string Git(const std::filesystem::path& directory, const std::vector<std::w
     nullIn.Close();
 
     std::string result;
+    std::mutex stderrMutex;
     std::string stderrText;
     bool stdoutOverflow = false;
     std::jthread stdinWriter, stderrReader, stdoutReader;
@@ -295,6 +298,11 @@ std::string Git(const std::filesystem::path& directory, const std::vector<std::w
     try {
         if (!stdinData.empty()) {
             stdinWriter = std::jthread([&, writerPipe = std::move(inPipe)]() mutable {
+                HANDLE duplicated = nullptr;
+                if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &duplicated, 0, FALSE,
+                                    DUPLICATE_SAME_ACCESS)) {
+                    stdinThreadHandle.store(duplicated, std::memory_order_release);
+                }
                 size_t done = 0;
                 while (done < stdinData.size() && !isCancelled()) {
                     const DWORD chunk = static_cast<DWORD>(std::min<size_t>(65536, stdinData.size() - done));
@@ -310,11 +318,13 @@ std::string Git(const std::filesystem::path& directory, const std::vector<std::w
             char buffer[4096];
             DWORD read = 0;
             while (ReadFile(errPipe.value, buffer, sizeof(buffer), &read, nullptr) && read) {
+                std::lock_guard lock(stderrMutex);
                 if (stderrText.size() < 8192) {
                     const size_t take = std::min<size_t>(read, 8192 - stderrText.size());
                     stderrText.append(buffer, take);
                 }
             }
+            SetEvent(stderrDone.value);
         });
         stdoutReader = std::jthread([&] {
             char buffer[65536];
@@ -351,25 +361,34 @@ std::string Git(const std::filesystem::path& directory, const std::vector<std::w
         const auto now = GetTickCount64();
         const DWORD procWait = now < deadline ? static_cast<DWORD>(std::min<ULONGLONG>(deadline - now, 2000)) : 0;
         DWORD exit = 1;
-        if (WaitForSingleObject(process.value, procWait) != WAIT_OBJECT_0 ||
-            !GetExitCodeProcess(process.value, &exit) || exit) {
-            while (!stderrText.empty() && (stderrText.back() == '\n' || stderrText.back() == '\r'))
-                stderrText.pop_back();
-            if (!stderrText.empty()) throw std::runtime_error("Git query failed (" + stderrText + ")");
+        const bool procExited = WaitForSingleObject(process.value, procWait) == WAIT_OBJECT_0;
+        if (!procExited || !GetExitCodeProcess(process.value, &exit) || exit) {
+            if (procExited) WaitForSingleObject(stderrDone.value, 200);
+            std::string errCopy;
+            {
+                std::lock_guard lock(stderrMutex);
+                errCopy = stderrText;
+            }
+            while (!errCopy.empty() && (errCopy.back() == '\n' || errCopy.back() == '\r'))
+                errCopy.pop_back();
+            if (!errCopy.empty()) throw std::runtime_error("Git query failed (" + errCopy + ")");
             throw std::runtime_error("Git query failed (file may be untracked or outside a repository)");
         }
     } catch (...) {
         terminateChild();
-        if (stdinWriter.joinable()) CancelSynchronousIo(stdinWriter.native_handle());
-        if (stdoutReader.joinable()) CancelSynchronousIo(stdoutReader.native_handle());
-        if (stderrReader.joinable()) CancelSynchronousIo(stderrReader.native_handle());
+        if (HANDLE threadHandle = stdinThreadHandle.load(std::memory_order_acquire)) CancelSynchronousIo(threadHandle);
+        CancelIoEx(output.value, nullptr);
+        CancelIoEx(errPipe.value, nullptr);
         if (stdinWriter.joinable()) stdinWriter.join();
+        if (HANDLE threadHandle = stdinThreadHandle.exchange(nullptr, std::memory_order_acq_rel))
+            CloseHandle(threadHandle);
         if (stdoutReader.joinable()) stdoutReader.join();
         if (stderrReader.joinable()) stderrReader.join();
         WaitForSingleObject(process.value, 1000);
         throw;
     }
     if (stdinWriter.joinable()) stdinWriter.join();
+    if (HANDLE threadHandle = stdinThreadHandle.exchange(nullptr, std::memory_order_acq_rel)) CloseHandle(threadHandle);
     if (stdoutReader.joinable()) stdoutReader.join();
     if (stderrReader.joinable()) stderrReader.join();
     return result;
