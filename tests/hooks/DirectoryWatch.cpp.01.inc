@@ -13,8 +13,12 @@ size_t DirectoryWatch::RegistrySizeForTest(HWND owner) {
     return found == State::registry.end() ? 0 : found->second.size();
 }
 void DirectoryWatch::SetIdentityQueryHookForTest(IdentityQueryHook hook, void* context) {
-    identityQueryHookContext.store(context, std::memory_order_release);
-    identityQueryHook.store(hook, std::memory_order_release);
+    std::unique_lock lock(identityQueryHookMutex);
+    identityQueryHook = nullptr;
+    identityQueryHookContext = nullptr;
+    identityQueryHookIdle.wait(lock, [] { return activeIdentityQueryHooks == 0; });
+    identityQueryHook = hook;
+    identityQueryHookContext = context;
 }
 void DirectoryWatch::SimulateOverflowForTest(void (*duringLostEvents)(void*), void* context) {
     if (!state) return;

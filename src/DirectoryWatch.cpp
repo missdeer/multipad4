@@ -1,5 +1,6 @@
 #include "DirectoryWatch.h"
 #include <mutex>
+#include <condition_variable>
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
@@ -9,8 +10,11 @@
 
 namespace {
 #ifdef MULTIPAD4_DIRECTORY_WATCH_TEST
-std::atomic<DirectoryWatch::IdentityQueryHook> identityQueryHook{nullptr};
-std::atomic<void*> identityQueryHookContext{nullptr};
+std::mutex identityQueryHookMutex;
+std::condition_variable identityQueryHookIdle;
+DirectoryWatch::IdentityQueryHook identityQueryHook = nullptr;
+void* identityQueryHookContext = nullptr;
+size_t activeIdentityQueryHooks = 0;
 #endif
 
 std::wstring Fold(std::wstring value) {
@@ -259,8 +263,23 @@ struct DirectoryWatch::State {
             if (self.stopping.load(std::memory_order_acquire)) return;
             const auto targetPath = self.path / name;
 #ifdef MULTIPAD4_DIRECTORY_WATCH_TEST
-            if (const auto hook = identityQueryHook.load(std::memory_order_acquire))
-                hook(identityQueryHookContext.load(std::memory_order_acquire), targetPath);
+            IdentityQueryHook hook = nullptr;
+            void* hookContext = nullptr;
+            {
+                std::lock_guard lock(identityQueryHookMutex);
+                hook = identityQueryHook;
+                hookContext = identityQueryHookContext;
+                if (hook) ++activeIdentityQueryHooks;
+            }
+            if (hook) {
+                struct HookGuard {
+                    ~HookGuard() {
+                        std::lock_guard lock(identityQueryHookMutex);
+                        if (--activeIdentityQueryHooks == 0) identityQueryHookIdle.notify_all();
+                    }
+                } guard;
+                hook(hookContext, targetPath);
+            }
             if (self.stopping.load(std::memory_order_acquire)) return;
 #endif
             const auto identity = FileIdentity(targetPath);
