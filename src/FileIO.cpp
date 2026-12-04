@@ -505,6 +505,7 @@ Text Read(const std::filesystem::path& path, const ReadOptions& options) {
 }
 namespace {
 class MappedInput {
+    ReadStats* stats;
     HANDLE file = INVALID_HANDLE_VALUE, mapping = nullptr;
     const char* view = nullptr;
     unsigned long long begin = 0;
@@ -516,13 +517,12 @@ class MappedInput {
     bool privateFallback = true;
 
   public:
-    ReadStats* stats;
     unsigned long long size = 0;
-    friend class MappedFile;
+    HANDLE Handle() const noexcept { return file; }
     struct StatsScope {
         ReadStats*& target;
         ReadStats* previous;
-        StatsScope(ReadStats*& slot, ReadStats* replacement) : target(slot), previous(slot) {
+        StatsScope(MappedInput& owner, ReadStats* replacement) : target(owner.stats), previous(owner.stats) {
             if (replacement) target = replacement;
         }
         ~StatsScope() { target = previous; }
@@ -689,14 +689,14 @@ std::unique_ptr<MappedFile> MappedFile::NewReadSession() const {
 }
 MappedFile::FileInfo MappedFile::Info() const {
     BY_HANDLE_FILE_INFORMATION byHandle{};
-    if (!GetFileInformationByHandle(impl->input.file, &byHandle)) Fail("Cannot inspect file information.");
+    if (!GetFileInformationByHandle(impl->input.Handle(), &byHandle)) Fail("Cannot inspect file information.");
     FileInfo info;
     info.size = impl->input.size;
     info.writeTime = (static_cast<unsigned long long>(byHandle.ftLastWriteTime.dwHighDateTime) << 32) |
                      byHandle.ftLastWriteTime.dwLowDateTime;
     info.attributes = byHandle.dwFileAttributes;
     FILE_ID_INFO fileId{};
-    if (GetFileInformationByHandleEx(impl->input.file, FileIdInfo, &fileId, sizeof(fileId))) {
+    if (GetFileInformationByHandleEx(impl->input.Handle(), FileIdInfo, &fileId, sizeof(fileId))) {
         info.volume = fileId.VolumeSerialNumber;
         std::memcpy(&info.low, fileId.FileId.Identifier, 8);
         std::memcpy(&info.high, fileId.FileId.Identifier + 8, 8);
@@ -855,7 +855,7 @@ Encoding ReadChunks(MappedFile& file, const ChunkConsumer& consume, const ReadOp
     ReadFaults faults(stats);
     ReadTimer total(stats ? &stats->totalMs : nullptr);
     const auto probeStart = stats ? ReadClock() : 0;
-    MappedInput::StatsScope statsScope(file.impl->input.stats, stats);
+    MappedInput::StatsScope statsScope(file.impl->input, stats);
     return ReadChunksImpl(file.impl->input, consume, options, forced, stats, probeStart);
 }
 Text ReadForReload(const std::filesystem::path& path, Encoding current, const ReadOptions& options) {
