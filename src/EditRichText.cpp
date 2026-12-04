@@ -1,10 +1,11 @@
 // Scintilla style export adapted from notepad4 Bridge.cpp / SciTE ExportRTF.
 #include "EditRichText.h"
 #include "EditClipboard.h"
-#include <cstdio>
-#include <set>
 #include <array>
+#include <charconv>
+#include <cstdio>
 #include <limits>
+#include <set>
 #include <string_view>
 #include <vector>
 #ifdef MULTIPAD4_RICH_TEXT_TEST
@@ -20,8 +21,14 @@ void AppendRtfText(std::string& out, std::wstring_view text) {
             out += static_cast<char>(c);
         } else if (c >= 32 && c < 127)
             out += static_cast<char>(c);
-        else
-            out += "\\u" + std::to_string(static_cast<short>(c)) + "?";
+        else {
+            out.append("\\u");
+            char buf[16];
+            const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), static_cast<int>(static_cast<short>(c)));
+            (void)ec;
+            out.append(buf, static_cast<size_t>(ptr - buf));
+            out.push_back('?');
+        }
     }
 }
 bool SetData(UINT format, const void* data, size_t size) {

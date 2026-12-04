@@ -33,6 +33,9 @@ struct Case {
     LRESULT anchor = 0, caret = -1;
     int eol = SC_EOL_LF, align = IDC_ALIGN_RIGHT, column = 7;
     bool rectangle = false, cancel = false;
+    int sortOrder = IDC_SORT_ASC;
+    bool sortMerge = false, sortRemove = false, sortUnique = false;
+    bool sortIgnoreCase = false, sortLogical = false, sortGroup = false;
 };
 struct Result {
     State output, undone;
@@ -73,9 +76,13 @@ inline Result Run(MainFrame& frame, EditorDocument& document, const Case& test, 
             if (test.command == IDM_EDIT_ALIGN) CheckRadioButton(window, IDC_ALIGN_LEFT, IDC_ALIGN_JUSTIFY_PAR, test.align);
             if (test.command == IDM_EDIT_COLUMNWRAP) SetDlgItemInt(window, IDC_COLUMNWRAP, test.column, FALSE);
             if (test.command == IDM_EDIT_SORTLINES) {
-                CheckRadioButton(window, IDC_SORT_NONE, IDC_SORT_SHUFFLE, IDC_SORT_ASC);
-                for (UINT id : {IDC_SORT_MERGE_DUP, IDC_SORT_REMOVE_DUP, IDC_SORT_REMOVE_UNIQUE, IDC_SORT_IGNORE_CASE, IDC_SORT_LOGICAL_NUMBER, IDC_SORT_GROUPBY_FILE_TYPE})
-                    CheckDlgButton(window, id, BST_UNCHECKED);
+                CheckRadioButton(window, IDC_SORT_NONE, IDC_SORT_SHUFFLE, test.sortOrder);
+                CheckDlgButton(window, IDC_SORT_MERGE_DUP, test.sortMerge ? BST_CHECKED : BST_UNCHECKED);
+                CheckDlgButton(window, IDC_SORT_REMOVE_DUP, test.sortRemove ? BST_CHECKED : BST_UNCHECKED);
+                CheckDlgButton(window, IDC_SORT_REMOVE_UNIQUE, test.sortUnique ? BST_CHECKED : BST_UNCHECKED);
+                CheckDlgButton(window, IDC_SORT_IGNORE_CASE, test.sortIgnoreCase ? BST_CHECKED : BST_UNCHECKED);
+                CheckDlgButton(window, IDC_SORT_LOGICAL_NUMBER, test.sortLogical ? BST_CHECKED : BST_UNCHECKED);
+                CheckDlgButton(window, IDC_SORT_GROUPBY_FILE_TYPE, test.sortGroup ? BST_CHECKED : BST_UNCHECKED);
                 CheckDlgButton(window, IDC_SORT_COLUMN, test.rectangle ? BST_CHECKED : BST_UNCHECKED);
             }
         };
@@ -139,6 +146,28 @@ inline void RunEditTransformTests(MainFrame& frame, bool benchmark) {
     cases.push_back({"single-align", IDM_EDIT_ALIGN, "long header\n  x", 14, 14});
     for (int align : {IDC_ALIGN_LEFT, IDC_ALIGN_RIGHT, IDC_ALIGN_CENTER, IDC_ALIGN_JUSTIFY, IDC_ALIGN_JUSTIFY_PAR})
         cases.push_back({"alignment", IDM_EDIT_ALIGN, "\talpha 😀 words\r\n   shorter x\r\n \t\r\n  final words", 0, -1, SC_EOL_CRLF, align});
+    // Supplementary + high-BMP mixed sort order (U+E000 vs U+1F600 vs U+FFFF vs U+10FFFF).
+    const std::string highBmpVsSupp = "a\xEE\x80\x80\na\xF0\x9F\x98\x80\na\xEF\xBF\xBF\na\xF4\x8F\xBF\xBF\na\xE4\xB8\xAD\na";
+    for (int order : {IDC_SORT_ASC, IDC_SORT_DESC, IDC_SORT_NONE}) {
+        cases.push_back({"sort-highbmp-supp", IDM_EDIT_SORTLINES, highBmpVsSupp, 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, false, false, order});
+        cases.push_back({"sort-bmp-only", IDM_EDIT_SORTLINES, "z\xc3\xa9\na\xE4\xB8\xAD\na\xEE\x80\x80\nZ", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, false, false, order});
+        cases.push_back({"sort-supp-only", IDM_EDIT_SORTLINES, "b\xF0\x9F\x98\x80\na\xF0\x9F\x98\x81\na\xF0\x9F\x98\x80", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, false, false, order});
+    }
+    cases.push_back({"sort-ignore-case", IDM_EDIT_SORTLINES, "b\nA\na\nB\n\xc3\xa4\n\xc3\x84", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, false, false, IDC_SORT_ASC, false, false, false, true, false, false});
+    cases.push_back({"sort-logical", IDM_EDIT_SORTLINES, "file10\nfile2\nfile01\nfile1\nfile01", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, false, false, IDC_SORT_ASC, true, false, false, false, true, false});
+    cases.push_back({"sort-logical-remove", IDM_EDIT_SORTLINES, "01\n1\n2\n01", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, false, false, IDC_SORT_ASC, false, true, false, false, true, false});
+    cases.push_back({"sort-group-ext", IDM_EDIT_SORTLINES, "b.txt\na.cpp\nc.txt\nd\na.txt", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, false, false, IDC_SORT_ASC, false, false, false, false, false, true});
+    cases.push_back({"sort-rect-supp", IDM_EDIT_SORTLINES, "\t\xF0\x9F\x98\x80 b\n\t\xF0\x9F\x98\x80 a\n\t\xE4\xB8\xAD a", 6, 20, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, true, false, IDC_SORT_ASC});
+    cases.push_back({"sort-dedup-merge", IDM_EDIT_SORTLINES, "b\na\nb\nc\na", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, false, false, IDC_SORT_ASC, true, false, false});
+    cases.push_back({"sort-dedup-remove", IDM_EDIT_SORTLINES, "b\na\nb\nc\na", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, false, false, IDC_SORT_ASC, false, true, false});
+    cases.push_back({"sort-dedup-unique", IDM_EDIT_SORTLINES, "b\na\nb\nc\na", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, false, false, IDC_SORT_ASC, false, false, true});
+    cases.push_back({"sort-none-merge", IDM_EDIT_SORTLINES, "b\na\nb\nc\na", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, false, false, IDC_SORT_NONE, true, false, false});
+    cases.push_back({"sort-desc-stable", IDM_EDIT_SORTLINES, "a\nb\na\nc", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, false, false, IDC_SORT_DESC, false, false, false});
+    cases.push_back({"wrap-surrogate-col2", IDM_EDIT_COLUMNWRAP, "a\xF0\x9F\x98\x80" "b\xE4\xB8\xAD\xF0\x9F\x98\x80", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 2});
+    cases.push_back({"mixed-eol-no-trailing", IDM_EDIT_REMOVEBLANKLINES, "a\r\n \t\r\nb\r \nc", 0, -1, SC_EOL_LF});
+    cases.push_back({"pad-with-spaces", IDM_EDIT_PADWITHSPACES, "a\t\xF0\x9F\x98\x80\r\n\xE4\xB8\xAD\nxyz", 0, -1, SC_EOL_LF});
+    cases.push_back({"strip-1st-utf8", IDM_EDIT_STRIP1STCHAR, "\xF0\x9F\x98\x80" "ab\r\n\xE4\xB8\xAD" "x\n\xc3\xa9\n", 0, -1, SC_EOL_LF});
+    cases.push_back({"strip-last-utf8", IDM_EDIT_STRIPLASTCHAR, "ab\xF0\x9F\x98\x80\r\nx\xE4\xB8\xAD\n\xc3\xa9\n", 0, -1, SC_EOL_LF});
     for (UINT command : {IDM_EDIT_ALIGN, IDM_EDIT_SORTLINES, IDM_EDIT_COLUMNWRAP})
         cases.push_back({"cancel", command, "b\na\n", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 7, false, true});
     for (const auto& test : cases) RequirePair(test, Run(frame, *document, test, true, false), Run(frame, *document, test, false, false));
