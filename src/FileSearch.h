@@ -9,6 +9,9 @@
 #include "SearchWork.h"
 
 namespace files {
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+#include "../tests/hooks/FileSearch.h.01.inc"
+#endif
 struct FileIdentity {
     unsigned long long volume = 0, high = 0, low = 0;
     bool operator==(const FileIdentity&) const = default;
@@ -33,7 +36,9 @@ class OpenFileIndex {
 
   public:
     explicit OpenFileIndex(std::vector<std::filesystem::path> open = {});
+    bool Empty() const noexcept { return paths.empty(); }
     std::optional<size_t> Find(const std::filesystem::path& path) const;
+    std::optional<size_t> Find(const std::filesystem::path& path, const std::optional<FileIdentity>& identity) const;
 };
 struct DirectorySearchOptions {
     std::filesystem::path root;
@@ -50,10 +55,15 @@ class SearchWalker {
     std::vector<std::unique_ptr<Directory>> stack;
     bool started = false;
 
+    std::optional<std::filesystem::path> NextImpl(const std::atomic<bool>& cancel, size_t& errors,
+                                                  unsigned long long* sizeHint);
+
   public:
     explicit SearchWalker(DirectorySearchOptions value);
     ~SearchWalker();
     std::optional<std::filesystem::path> Next(const std::atomic<bool>& cancel, size_t& errors);
+    std::optional<std::filesystem::path> Next(const std::atomic<bool>& cancel, size_t& errors,
+                                              unsigned long long& sizeHint);
 };
 struct ReplacementTarget {
     large::Position utf8Start, utf8End, nativeStart, nativeEnd;

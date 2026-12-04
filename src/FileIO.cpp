@@ -520,6 +520,15 @@ class MappedInput {
 
   public:
     unsigned long long size = 0;
+    HANDLE Handle() const noexcept { return file; }
+    struct StatsScope {
+        ReadStats*& target;
+        ReadStats* previous;
+        StatsScope(MappedInput& owner, ReadStats* replacement) : target(owner.stats), previous(owner.stats) {
+            if (replacement) target = replacement;
+        }
+        ~StatsScope() { target = previous; }
+    };
     explicit MappedInput(const std::filesystem::path& path, ReadStats* trace = nullptr,
                          ReadBackend backend = ReadBackend::Mapped, bool shareDelete = false,
                          bool deleteOnClose = false)
@@ -667,16 +676,35 @@ size_t ChunkEnd(std::string_view bytes, Encoding encoding, bool last) {
 struct MappedFile::Impl {
     MappedInput input;
     unsigned long long bytesRead = 0;
-    explicit Impl(const std::filesystem::path& path, ReadStats* stats, bool shareDelete, bool deleteOnClose)
-        : input(path, stats, ReadBackend::Mapped, shareDelete, deleteOnClose) {}
+    explicit Impl(const std::filesystem::path& path, ReadStats* stats, bool shareDelete, bool deleteOnClose,
+                  ReadBackend backend)
+        : input(path, stats, backend, shareDelete, deleteOnClose) {}
     explicit Impl(const Impl& source) : input(source.input, 0) {}
 };
-MappedFile::MappedFile(const std::filesystem::path& path, ReadStats* stats, bool shareDelete, bool deleteOnClose)
-    : impl(std::make_unique<Impl>(path, stats, shareDelete, deleteOnClose)) {}
+MappedFile::MappedFile(const std::filesystem::path& path, ReadStats* stats, bool shareDelete, bool deleteOnClose,
+                       ReadBackend backend)
+    : impl(std::make_unique<Impl>(path, stats, shareDelete, deleteOnClose, backend)) {}
 MappedFile::~MappedFile() = default;
 MappedFile::MappedFile(const MappedFile& source, int) : impl(std::make_unique<Impl>(*source.impl)) {}
 std::unique_ptr<MappedFile> MappedFile::NewReadSession() const {
     return std::unique_ptr<MappedFile>(new MappedFile(*this, 0));
+}
+MappedFile::FileInfo MappedFile::Info() const {
+    BY_HANDLE_FILE_INFORMATION byHandle{};
+    if (!GetFileInformationByHandle(impl->input.Handle(), &byHandle)) Fail("Cannot inspect file information.");
+    FileInfo info;
+    info.size = impl->input.size;
+    info.writeTime = (static_cast<unsigned long long>(byHandle.ftLastWriteTime.dwHighDateTime) << 32) |
+                     byHandle.ftLastWriteTime.dwLowDateTime;
+    info.attributes = byHandle.dwFileAttributes;
+    FILE_ID_INFO fileId{};
+    if (GetFileInformationByHandleEx(impl->input.Handle(), FileIdInfo, &fileId, sizeof(fileId))) {
+        info.volume = fileId.VolumeSerialNumber;
+        std::memcpy(&info.low, fileId.FileId.Identifier, 8);
+        std::memcpy(&info.high, fileId.FileId.Identifier + 8, 8);
+        info.hasFileId = true;
+    }
+    return info;
 }
 unsigned long long MappedFile::Size() const {
     return impl->input.size;
@@ -696,13 +724,9 @@ void MappedFile::Visit(unsigned long long offset, size_t count, const std::funct
     impl->bytesRead += view.size();
     consume(view);
 }
-Encoding ReadChunks(const std::filesystem::path& path, const ChunkConsumer& consume, const ReadOptions& options,
-                    std::optional<Encoding> forced, ReadStats* stats) {
-    if (stats) *stats = {};
-    ReadFaults faults(stats);
-    ReadTimer total(stats ? &stats->totalMs : nullptr);
-    const auto probeStart = stats ? ReadClock() : 0;
-    MappedInput input(path, stats, options.backend);
+namespace {
+Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const ReadOptions& options,
+                        std::optional<Encoding> forced, ReadStats* stats, long long probeStart) {
     const auto sample = forced ? std::string{} : input.Read(0, 1024 * 1024 + SampleLookahead);
     size_t validatedSample = 0;
     Encoding encoding = forced.value_or(Encoding::Utf8);
@@ -816,6 +840,25 @@ Encoding ReadChunks(const std::filesystem::path& path, const ChunkConsumer& cons
         offset += count;
     }
     return encoding;
+}
+} // namespace
+Encoding ReadChunks(const std::filesystem::path& path, const ChunkConsumer& consume, const ReadOptions& options,
+                    std::optional<Encoding> forced, ReadStats* stats) {
+    if (stats) *stats = {};
+    ReadFaults faults(stats);
+    ReadTimer total(stats ? &stats->totalMs : nullptr);
+    const auto probeStart = stats ? ReadClock() : 0;
+    MappedInput input(path, stats, options.backend);
+    return ReadChunksImpl(input, consume, options, forced, stats, probeStart);
+}
+Encoding ReadChunks(MappedFile& file, const ChunkConsumer& consume, const ReadOptions& options,
+                    std::optional<Encoding> forced, ReadStats* stats) {
+    if (stats) *stats = {};
+    ReadFaults faults(stats);
+    ReadTimer total(stats ? &stats->totalMs : nullptr);
+    const auto probeStart = stats ? ReadClock() : 0;
+    MappedInput::StatsScope statsScope(file.impl->input, stats);
+    return ReadChunksImpl(file.impl->input, consume, options, forced, stats, probeStart);
 }
 Text ReadForReload(const std::filesystem::path& path, Encoding current, const ReadOptions& options) {
     auto bytes = ReadBytes(path);
