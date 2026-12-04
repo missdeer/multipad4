@@ -42,6 +42,7 @@ struct ReadOptions {
     unsigned validationWorkers = 0;            // 0: up to four workers for >=300 MiB, otherwise serial.
 };
 inline constexpr unsigned long long LargeFileThreshold = 300ULL * 1024 * 1024;
+using ChunkConsumer = std::function<void(std::string_view)>;
 struct ReadStats;
 class MappedFile {
     struct Impl;
@@ -49,22 +50,31 @@ class MappedFile {
     explicit MappedFile(const MappedFile& source, int);
 
   public:
+    struct FileInfo {
+        unsigned long long volume = 0, high = 0, low = 0;
+        unsigned long long size = 0, writeTime = 0;
+        unsigned long attributes = 0;
+        bool hasFileId = false;
+    };
     explicit MappedFile(const std::filesystem::path& path, ReadStats* stats = nullptr, bool shareDelete = false,
-                        bool deleteOnClose = false);
+                        bool deleteOnClose = false, ReadBackend backend = ReadBackend::Mapped);
     ~MappedFile();
     // Independent window over the same open file version, including after save.
     std::unique_ptr<MappedFile> NewReadSession() const;
+    FileInfo Info() const;
     unsigned long long Size() const;
     unsigned long long BytesRead() const;
     std::string Read(unsigned long long offset, size_t count);
     // Borrowed mapped view; the callback must finish before another access.
     void Visit(unsigned long long offset, size_t count, const std::function<void(std::string_view)>& consume);
+    friend Encoding ReadChunks(MappedFile& file, const ChunkConsumer& consume, const ReadOptions& options,
+                               std::optional<Encoding> forced, ReadStats* stats);
 };
 inline constexpr size_t SampleLookahead = 8;
 // Incomplete samples include SampleLookahead bytes beyond the probe boundary.
 Encoding DetectEncoding(std::string_view bytes, const ReadOptions& options);
+Text DecodeMapped(std::string_view bytes, const ReadOptions& options);
 Text DetectSample(const std::string& bytes, bool complete, const ReadOptions& options);
-using ChunkConsumer = std::function<void(std::string_view)>;
 // Wall-clock milliseconds. Mapping first-touch faults are charged to the
 // operation that accesses the page. pageFaults includes soft faults and callbacks.
 struct ReadStats {
@@ -76,6 +86,8 @@ struct ReadStats {
 // Synchronous, bounded windows; callback views expire on return.
 Encoding ReadChunks(const std::filesystem::path& path, const ChunkConsumer& consume, const ReadOptions& options = {},
                     std::optional<Encoding> forced = {}, ReadStats* stats = nullptr);
+Encoding ReadChunks(MappedFile& file, const ChunkConsumer& consume, const ReadOptions& options = {},
+                    std::optional<Encoding> forced = {}, ReadStats* stats = nullptr);
 void WriteAtomicChunks(const std::filesystem::path& path, const std::function<void(const ChunkConsumer&)>& produce,
                        const std::function<void()>& validate = {}, const std::function<void()>& committed = {});
 Text Read(const std::filesystem::path& path);
@@ -86,6 +98,9 @@ Encoding FromCodePage(unsigned codePage);
 unsigned CodePage(Encoding encoding);
 bool ParseEncodingName(const std::wstring& name, Encoding& encoding);
 std::string Encode(const Text& text);
+// Measures the encoded byte size of valid UTF-8 text without materializing the output.
+// Set includeBom=false to count content bytes only.
+size_t EncodedByteLength(std::string_view utf8, Encoding encoding, bool includeBom = true);
 // Synchronous: borrowed UTF-8 bytes remain owned by text until consume returns.
 void EncodeChunks(const Text& text, const ChunkConsumer& consume);
 std::string EncodeLossy(const Text& text);

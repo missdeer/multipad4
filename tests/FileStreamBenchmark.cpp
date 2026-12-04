@@ -23,6 +23,59 @@ int main(int argc, char**) {
         files::LiteralStream interrupted("needle", stop); interrupted.Feed("needle"); stop = true;
         bool cancelled = false; try { interrupted.Feed("needle"); } catch (const std::runtime_error&) { cancelled = true; }
         if (!cancelled) throw std::runtime_error("Stream cancellation ignored"); stop = false;
+        // Extended StreamMatcher chunk-by-chunk parity across case-insensitive, word boundaries, Unicode, CRLF, and bounded regex.
+        {
+            const std::string extSample = "alpha\r\nNeedle needlework CAFÉ café 😀\rNEEDLE\nitem_0042 tail";
+            const auto extSnapshot =
+                large::Document::FromUtf8(std::make_shared<const std::string>(extSample))->Capture();
+            const large::SearchOptions extCases[] = {
+                {L"needle", false, false, false, false, false},
+                {L"needle", false, false, true, false, false},
+                {L"need", false, false, false, true, false},
+                {L"café", false, false, false, false, false},
+                {L"😀", false, true, true, false, false},
+                {L"needle|café", true, false, false, false, false},
+                {L"\\bitem_[0-9]{4}\\b", true, true, false, false, false},
+                {L"^NEEDLE$", true, true, false, false, false},
+                {L"a?", true, true, false, false, false},
+                {L"\\r\\n|\\n", true, true, false, false, false},
+            };
+            for (const auto& opts : extCases) {
+                if (!files::StreamMatcher::Supports(opts))
+                    throw std::runtime_error("Expected streamable pattern was rejected");
+                const auto expected = files::SearchSnapshot(extSnapshot, opts, stop).archive;
+                const auto b = expected->Page(0, expected->Count());
+                for (size_t chunk = 1; chunk <= extSample.size(); ++chunk) {
+                    files::StreamMatcher matcher(opts, stop);
+                    for (size_t at = 0; at < extSample.size(); at += chunk)
+                        matcher.Feed(std::string_view(extSample).substr(at, chunk));
+                    matcher.Finish();
+                    if (matcher.hits->Count() != expected->Count())
+                        throw std::runtime_error("Extended stream count mismatch");
+                    const auto a = matcher.hits->Page(0, matcher.hits->Count());
+                    for (size_t i = 0; i < a.size(); ++i) {
+                        if (a[i].start != b[i].start || a[i].end != b[i].end || a[i].line != b[i].line ||
+                            a[i].lineStart != b[i].lineStart)
+                            throw std::runtime_error("Extended stream hit mismatch");
+                    }
+                }
+            }
+            // Verify NUL bytes do not truncate StreamMatcher directly.
+            {
+                const std::string nulSample("ab\0NEEDLE\0cd", 12);
+                files::StreamMatcher matcher({L"needle", false, false, true, false, false}, stop);
+                matcher.Feed(nulSample.substr(0, 5));
+                matcher.Feed(nulSample.substr(5));
+                matcher.Finish();
+                if (matcher.hits->Count() != 1 || matcher.hits->Page(0, 1)[0].start != 3)
+                    throw std::runtime_error("StreamMatcher NUL boundary mismatch");
+            }
+            // Verify unsafe/unbounded regexes stay on the general snapshot path.
+            for (const auto& unsafePat : {L"a.*b", L"a+", L"a{2,}", L"(?=a)a", L"(?<=b)a", L"(a)\\1", L"\\Aa"}) {
+                if (files::StreamMatcher::Supports({unsafePat, true, true, false, false, false}))
+                    throw std::runtime_error("Unsafe regex entered streaming fast path");
+            }
+        }
         if (argc > 1) { puts("Stream literal chunk parity passed."); return 0; }
         std::filesystem::create_directories(root);
         for (bool dense : {false, true}) {

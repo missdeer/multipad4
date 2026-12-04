@@ -106,8 +106,16 @@ struct EditorDocument {
     void Load(const files::Text& text, int additionalDocumentOptions = 0);
     void LoadFile(const std::filesystem::path& source, const files::ReadOptions& options = {},
                   std::optional<files::Encoding> forced = {});
+    // Transactional ILoader stream load (shared contract with single-pass loaders such as P1-05):
+    // builds an unmounted candidate Document via SCI_CREATELOADER, checks every AddData status
+    // (SC_STATUS_OK) and final length, and mounts via SCI_SETDOCPOINTER on the owning thread only
+    // after full success. On any producer, loader, length, or ConfigureLexer failure, releases the
+    // candidate and preserves the prior document text, undo history, selection, style, and metrics.
     void LoadStream(size_t reserve, int options,
                     const std::function<files::Encoding(const files::ChunkConsumer&)>& produce);
+#ifdef MULTIPAD4_TESTING
+#include "../tests/hooks/EditorDocument.h.01.inc"
+#endif
     bool LargeFile() const { return (Send(SCI_GETDOCUMENTOPTIONS) & SC_DOCUMENTOPTION_TEXT_LARGE) != 0; }
     void SaveStreaming(const std::filesystem::path& destination) const;
     std::string Range(size_t start, size_t length) const;

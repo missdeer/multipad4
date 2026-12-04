@@ -7,6 +7,8 @@
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <chrono>
+#include <cstddef>
+#include <cstring>
 #include "ScintillaBatch.h"
 namespace {
 constexpr UINT ContinueOrdinarySearch = WM_APP + 0x210;
@@ -35,6 +37,34 @@ struct UseSearch {
     UseSearch(EditorDocument& d, const SearchState& state) : document(d), original(d.search) { d.search = state; }
     ~UseSearch() { document.search = std::move(original); }
 };
+void CaptureDocumentSlice(const EditorDocument& document, std::string& buffer, size_t& offset, size_t& length,
+                          size_t sliceBytes) {
+    const size_t slice = (std::min)(sliceBytes, length - offset);
+    const size_t oldSize = buffer.size();
+    buffer.resize(oldSize + slice + 1);
+    Sci_TextRangeFull range{{static_cast<Sci_Position>(offset), static_cast<Sci_Position>(offset + slice)},
+                            buffer.data() + oldSize};
+    const auto copied = static_cast<size_t>(document.Send(SCI_GETTEXTRANGEFULL, 0, reinterpret_cast<LPARAM>(&range)));
+    const size_t actual = (std::min)(copied, slice);
+    buffer.resize(oldSize + actual);
+    offset += actual;
+    if (actual == 0 && offset < length) length = offset;
+}
+bool IsProcessStagingFile(const std::filesystem::path& path) {
+    const auto name = path.filename().native();
+    const auto pid = std::to_wstring(GetCurrentProcessId());
+    auto matches = [&](std::wstring_view prefix, std::wstring_view suffix) {
+        if (!name.ends_with(suffix)) return false;
+        const auto pos = name.rfind(prefix);
+        if (pos == std::wstring::npos || pos == 0) return false;
+        const auto digits = std::wstring_view(name).substr(pos + prefix.size(),
+                                                           name.size() - pos - prefix.size() - suffix.size());
+        return !digits.empty() &&
+               std::all_of(digits.begin(), digits.end(), [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; });
+    };
+    return matches(L".multipad4-" + pid + L"-", L".tmp") ||
+           matches(L".multipad4-rollback-" + pid + L"-", L".bak");
+}
 } // namespace
 struct SearchDialog::FileWakeup {
     std::mutex mutex;
@@ -83,10 +113,18 @@ SearchDialog::~SearchDialog() {
         fileWakeup->Invalidate();
         fileWakeup.reset();
     }
-    if (replaceWork) {
-        replaceWork->cancel.store(true);
+    if (replaceWalk) {
+        replaceWalk->cancel.store(true);
         try {
-            if (replaceWork->task.Valid()) replaceWork->task.Get();
+            if (replaceWalk->task.Valid()) replaceWalk->task.Get();
+        } catch (...) {
+        }
+    }
+    for (const auto& task : replaceTasks) {
+        if (!task) continue;
+        task->cancel.store(true);
+        try {
+            if (task->task.Valid()) task->task.Get();
         } catch (...) {
         }
     }
@@ -612,7 +650,7 @@ void SearchDialog::SearchStep() {
 }
 void SearchDialog::StartFiles(bool replace) {
     ServiceReplacement();
-    if (replaceWork) {
+    if (replaceWalk || !replaceTasks.empty()) {
         Status(L"The previous replacement is stopping. Please retry shortly.");
         return;
     }
@@ -640,12 +678,19 @@ void SearchDialog::StartFiles(bool replace) {
     if (replace) {
         replacePattern = document->SearchReplacePattern();
         replaceWalker = std::make_shared<files::SearchWalker>(options);
-        SetTimer(owner->m_hWnd, 0x282, 10, nullptr);
+        replacePendingPaths.clear();
+        replaceBlockedAliases.clear();
+        replaceWalkDone = false;
+        replaceRetirementNeedsFinish = false;
+        auto wakeup = std::make_shared<FileWakeup>();
+        fileWakeup = std::move(wakeup);
         fileRunning = true;
+        fileYielding = false;
         owner->searchResults.Begin(fileSearch.findText);
         fileGeneration = owner->searchResults.generation;
         SetDlgItemTextW(hwnd, IDCANCEL, Chinese() ? UiText(IDS_UI_STOP_CLOSE) : L"Stop / Close");
-        SetTimer(hwnd, 1, 10, nullptr);
+        fileWakeup->Arm(hwnd, FileSearchNotifyMessage, fileGeneration);
+        UpdateFilePollTimer();
         Status(L"Searching files...");
     } else {
         std::vector<std::filesystem::path> openPaths;
@@ -666,6 +711,18 @@ void SearchDialog::StartFiles(bool replace) {
 }
 void SearchDialog::UpdateFilePollTimer() {
     if (!hwnd || !IsWindow(hwnd)) return;
+    if (fileRunning && replaceFiles) {
+        const bool hasOpenCopyWork = std::any_of(replaceTasks.begin(), replaceTasks.end(), [](const auto& task) {
+            return task && !task->task.Valid() && task->input && !task->result.hits.archive &&
+                   task->offset < task->length;
+        });
+        const bool needsFallbackTimer = fileYielding || hasOpenCopyWork;
+        if (needsFallbackTimer)
+            SetTimer(hwnd, 1, fileYielding ? USER_TIMER_MINIMUM : 20, nullptr);
+        else
+            KillTimer(hwnd, 1);
+        return;
+    }
     if (fileRunning && !replaceFiles) {
         const bool needsFallbackTimer =
             fileYielding || (fileTask && !fileTask->WorkerPermit()) ||
@@ -699,10 +756,19 @@ void SearchDialog::FinishFiles(bool cancelled, bool publish) {
         fileErrors += fileTask->Errors();
         fileTask.reset();
     }
-    if (replaceWork) replaceWork->cancel.store(true);
+    if (replaceWalk) replaceWalk->cancel.store(true);
+    for (const auto& task : replaceTasks)
+        if (task) task->cancel.store(true);
     replaceWalker.reset();
+    replacePendingPaths.clear();
+    replaceBlockedAliases.clear();
+    replaceWalkDone = false;
+    const bool pendingReplacement = replaceWalk != nullptr || !replaceTasks.empty();
+    replaceRetirementNeedsFinish = replaceFiles && pendingReplacement;
+    if ((pendingReplacement || !deferredOpens.empty()) && owner && owner->IsWindow())
+        SetTimer(owner->m_hWnd, 0x282, 10, nullptr);
     if (!publish) return;
-    if ((!replaceFiles || !replaceWork) && owner->searchResults.generation == fileGeneration)
+    if ((!replaceFiles || !pendingReplacement) && owner->searchResults.generation == fileGeneration)
         owner->searchResults.Finish(fileHits, foundFiles);
     Status((cancelled ? L"Stopped. " : L"Completed. ") + std::to_wstring(fileHits) + L" matches; " +
            std::to_wstring(fileErrors) + L" files/folders skipped due to errors.");
@@ -809,19 +875,8 @@ void SearchDialog::FileStep() {
                 }
                 if (!task->search.Valid()) {
                     if (task->offset < task->length) {
-                        const size_t slice = (std::min)(SnapshotSliceBytes, task->length - task->offset);
-                        const size_t oldSize = task->text->size();
-                        task->text->resize(oldSize + slice + 1);
-                        Sci_TextRangeFull range{
-                            {static_cast<Sci_Position>(task->offset), static_cast<Sci_Position>(task->offset + slice)},
-                            task->text->data() + oldSize};
-                        const auto copied = static_cast<size_t>(
-                            target.Send(SCI_GETTEXTRANGEFULL, 0, reinterpret_cast<LPARAM>(&range)));
-                        const size_t actual = (std::min)(copied, slice);
-                        task->text->resize(oldSize + actual);
-                        task->offset += actual;
+                        CaptureDocumentSlice(target, *task->text, task->offset, task->length, SnapshotSliceBytes);
                         madeProgress = true;
-                        if (actual == 0 && task->offset < task->length) task->length = task->offset;
                         continue;
                     }
                     auto permit = fileTask->WorkerPermit();
@@ -932,7 +987,9 @@ void SearchDialog::FileStep() {
     UpdateFilePollTimer();
 }
 bool SearchDialog::CommittingReplacement() const {
-    return replaceWork && replaceWork->stage == ReplaceWork::Stage::Commit && replaceWork->task.Valid();
+    return std::any_of(replaceTasks.begin(), replaceTasks.end(), [](const auto& task) {
+        return task && task->stage == ReplaceWork::Stage::Commit && task->task.Valid();
+    });
 }
 bool SearchDialog::DeferOpen(const std::filesystem::path& path, std::optional<files::Encoding> encoding) {
     if (!CommittingReplacement()) return false;
@@ -941,26 +998,37 @@ bool SearchDialog::DeferOpen(const std::filesystem::path& path, std::optional<fi
 }
 void SearchDialog::ServiceReplacement() {
     if (fileRunning && replaceFiles) return;
-    if (replaceWork && (!replaceWork->task.Valid() || replaceWork->task.Ready())) {
-        auto task = replaceWork;
+    if (replaceWalk && (!replaceWalk->task.Valid() || replaceWalk->task.Ready())) {
+        auto walk = replaceWalk;
         try {
-            if (task->task.Valid()) task->task.Get();
+            if (walk->task.Valid()) walk->task.Get();
         } catch (...) {
-            if (!task->cancel.load() || task->committed) ++fileErrors;
+            if (!walk->cancel.load()) ++fileErrors;
         }
-        fileErrors += std::exchange(task->errors, 0);
-        if (task->committed) {
-            fileHits += task->result.hits.archive->Count();
-            ++foundFiles;
-            if (owner->searchResults.generation == fileGeneration)
-                owner->searchResults.AddFile(std::move(task->result.hits));
+        fileErrors += std::exchange(walk->errors, 0);
+        replaceWalk.reset();
+    }
+    for (size_t index = 0; index < replaceTasks.size();) {
+        auto task = replaceTasks[index];
+        if (task && task->task.Valid() && !task->task.Ready()) {
+            ++index;
+            continue;
         }
-        replaceWork.reset();
-        if (owner->searchResults.generation == fileGeneration) owner->searchResults.Finish(fileHits, foundFiles);
-        if (hwnd && IsWindow(hwnd) && page == 2 && owner->searchResults.generation == fileGeneration) {
-            Status(L"Stopped. " + std::to_wstring(fileHits) + L" matches; " + std::to_wstring(fileErrors) +
-                   L" files/folders skipped due to errors.");
+        if (task) {
+            try {
+                if (task->task.Valid()) task->task.Get();
+            } catch (...) {
+                if (!task->cancel.load() || task->committed) ++fileErrors;
+            }
+            fileErrors += std::exchange(task->errors, 0);
+            if (task->committed) {
+                fileHits += task->result.hits.archive->Count();
+                ++foundFiles;
+                if (owner->searchResults.generation == fileGeneration)
+                    owner->searchResults.AddFile(std::move(task->result.hits));
+            }
         }
+        replaceTasks.erase(replaceTasks.begin() + static_cast<std::ptrdiff_t>(index));
     }
     if (!CommittingReplacement()) {
         auto pending = std::move(deferredOpens);
@@ -968,45 +1036,400 @@ void SearchDialog::ServiceReplacement() {
         for (const auto& request : pending)
             owner->Open(request.path, request.encoding);
     }
-    if (!replaceWork && deferredOpens.empty()) KillTimer(owner->m_hWnd, 0x282);
+    if (!replaceWalk && replaceTasks.empty() && replaceRetirementNeedsFinish) {
+        replaceRetirementNeedsFinish = false;
+        if (owner->searchResults.generation == fileGeneration) owner->searchResults.Finish(fileHits, foundFiles);
+        if (hwnd && IsWindow(hwnd) && page == 2 && owner->searchResults.generation == fileGeneration) {
+            Status(L"Stopped. " + std::to_wstring(fileHits) + L" matches; " + std::to_wstring(fileErrors) +
+                   L" files/folders skipped due to errors.");
+        }
+    }
+    if (!replaceWalk && replaceTasks.empty() && deferredOpens.empty() && owner && owner->IsWindow())
+        KillTimer(owner->m_hWnd, 0x282);
 }
 void SearchDialog::ReplaceFileStep() {
-    if (!replaceWork) {
-        replaceWork = std::make_shared<ReplaceWork>();
-        auto task = replaceWork;
-        auto walker = replaceWalker;
-        task->task =
-            work::Submit([task = task.get(), walker] { task->path = walker->Next(task->cancel, task->errors); });
-        return;
-    }
-    auto task = replaceWork;
-    if (task->task.Valid() && !task->task.Ready()) return;
-    try {
-        if (task->task.Valid()) task->task.Get();
-        fileErrors += std::exchange(task->errors, 0);
-        if (task->stage == ReplaceWork::Stage::Commit) {
-            if (task->committed) {
-                fileHits += task->result.hits.archive->Count();
-                ++foundFiles;
-                owner->searchResults.AddFile(std::move(task->result.hits));
+    fileYielding = false;
+    if (fileWakeup) fileWakeup->ResetCoalescing();
+
+    constexpr auto StepBudget = std::chrono::milliseconds(6);
+    constexpr size_t SnapshotSliceBytes = 512 * 1024;
+    constexpr size_t MaxWalkBatch = 16;
+    constexpr size_t MaxInFlightBytes = 32 * 1024 * 1024;
+    const size_t maxTasks = (std::min)(size_t(8), static_cast<size_t>(work::Concurrency()));
+    const auto deadline = std::chrono::steady_clock::now() + StepBudget;
+    bool madeProgress = false;
+    bool updatedStatus = false;
+    auto budgetExceeded = [&] {
+        return madeProgress &&
+               (std::chrono::steady_clock::now() >= deadline || HIWORD(GetQueueStatus(QS_INPUT | QS_PAINT)) != 0);
+    };
+
+    auto inFlightBytes = [&] {
+        size_t total = 0;
+        for (const auto& task : replaceTasks)
+            if (task) total += task->estimatedBytes;
+        return total;
+    };
+    auto hasActiveIdentity = [&](unsigned long long openIdentity,
+                                 const std::optional<files::FileIdentity>& physicalId) {
+        for (const auto& task : replaceTasks) {
+            if (!task) continue;
+            if (openIdentity && task->identity == openIdentity) return true;
+            if (physicalId && task->physicalId && *task->physicalId == *physicalId) return true;
+        }
+        return false;
+    };
+    auto hasOtherCommitPhysicalId = [&](const ReplaceWork* self, const std::optional<files::FileIdentity>& physicalId) {
+        if (!physicalId) return false;
+        for (const auto& task : replaceTasks) {
+            if (!task || task.get() == self) continue;
+            if (task->stage == ReplaceWork::Stage::Commit && task->physicalId && *task->physicalId == *physicalId)
+                return true;
+        }
+        return false;
+    };
+    auto candidateMemoryBytes = [&](const ReplaceCandidate& candidate, const EditorDocument* open) {
+        return open ? static_cast<size_t>(open->Send(SCI_GETLENGTH))
+                    : static_cast<size_t>((std::min)(candidate.fileSize,
+                                                     static_cast<unsigned long long>(MaxInFlightBytes)));
+    };
+    auto canAdmitCandidate = [&](const ReplaceCandidate& candidate, const EditorDocument* open) {
+        return replaceTasks.empty() ||
+               (replaceTasks.size() < maxTasks &&
+                inFlightBytes() + candidateMemoryBytes(candidate, open) <= MaxInFlightBytes);
+    };
+    auto requeueAliases = [&] {
+        while (!replaceBlockedAliases.empty()) {
+            replacePendingPaths.push_front(std::move(replaceBlockedAliases.back()));
+            replaceBlockedAliases.pop_back();
+        }
+    };
+    auto submitPrepare = [&](const std::shared_ptr<ReplaceWork>& task) {
+        const auto pattern = replacePattern;
+        const bool needPhysicalId = !task->physicalId;
+        task->resolvedPhysicalId.reset();
+        auto wakeup = fileWakeup;
+        task->stage = ReplaceWork::Stage::Prepare;
+        task->task = work::Submit(
+            [task = task.get(), pattern, needPhysicalId] {
+                files::Text input;
+                if (task->input)
+                    input.utf8 = std::move(*task->input);
+                else {
+                    task->version = files::ReplacementVersion(task->path);
+                    if (needPhysicalId) {
+                        if (auto identity = files::QueryIdentity(task->path))
+                            task->resolvedPhysicalId = identity;
+                        else
+                            task->resolvedPhysicalId =
+                                files::FileIdentity{task->version.volume, task->version.indexHigh, task->version.indexLow};
+                    }
+                    input = files::ReadReplacement(task->path, task->cancel);
+                    if (input.utf8.find('\0') != std::string::npos) {
+                        task->result.hits.archive = std::make_shared<large::HitArchive>();
+                        return;
+                    } // Closed binary files are excluded; open buffers support NUL.
+                    if (files::ReplacementVersion(task->path) != task->version)
+                        throw std::runtime_error("Replacement conflict; file changed.");
+                }
+                task->result = files::ReplaceContents(std::move(input), pattern, task->cancel);
+                task->result.hits.path = task->path;
+                task->result.hits.originalSize = task->version.size;
+                task->result.hits.originalWriteTime = task->version.write;
+                if (!task->result.hits.archive) task->result.hits.archive = std::make_shared<large::HitArchive>();
+            },
+            work::Queue::Background, [wakeup] {
+                if (wakeup) wakeup->Notify();
+            });
+    };
+
+    bool finishedAll = false;
+    bool generationChanged = false;
+    std::vector<DeferredOpen> opensToReplay;
+    {
+        SearchResultsPane::Batch resultBatch(owner->searchResults);
+        while (fileRunning && !budgetExceeded()) {
+            if (owner->searchResults.generation != fileGeneration) {
+                generationChanged = true;
+                break;
             }
-            replaceWork.reset();
-            auto pending = std::move(deferredOpens);
-            deferredOpens.clear();
-            for (const auto& request : pending)
-                owner->Open(request.path, request.encoding);
-            return;
-        }
-        if (!task->path) {
-            replaceWork.reset();
-            FinishFiles(false);
-            return;
-        }
-        EditorDocument* open = task->stage == ReplaceWork::Stage::Walk ? FindOpenFile(*task->path) : nullptr;
-        if (task->stage == ReplaceWork::Stage::Walk) {
-            Status(L"Replacing: " + task->path->wstring());
-            if (open) {
-                if (open->FastView()) {
+            bool iterationProgress = false;
+
+            // Drain completed directory walk batch.
+            if (replaceWalk && (!replaceWalk->task.Valid() || replaceWalk->task.Ready())) {
+                auto walk = replaceWalk;
+                try {
+                    if (walk->task.Valid()) walk->task.Get();
+                } catch (...) {
+                    ++fileErrors;
+                }
+                fileErrors += std::exchange(walk->errors, 0);
+                replaceWalkDone |= walk->eof;
+                for (auto& candidate : walk->paths)
+                    replacePendingPaths.push_back(std::move(candidate));
+                replaceWalk.reset();
+                madeProgress = iterationProgress = true;
+            }
+
+            // Advance ready or UI-sliced in-flight replacement tasks.
+            for (size_t index = 0; index < replaceTasks.size() && !budgetExceeded();) {
+                auto task = replaceTasks[index];
+                if (!task) {
+                    replaceTasks.erase(replaceTasks.begin() + static_cast<std::ptrdiff_t>(index));
+                    continue;
+                }
+                if (task->task.Valid() && !task->task.Ready()) {
+                    ++index;
+                    continue;
+                }
+                bool erased = false;
+                try {
+                    if (task->task.Valid()) {
+                        task->task.Get();
+                        madeProgress = iterationProgress = true;
+                    }
+                    if (!task->physicalId && task->resolvedPhysicalId)
+                        task->physicalId = std::exchange(task->resolvedPhysicalId, std::nullopt);
+                    fileErrors += std::exchange(task->errors, 0);
+                    if (task->stage == ReplaceWork::Stage::Commit) {
+                        if (task->committed) {
+                            fileHits += task->result.hits.archive->Count();
+                            ++foundFiles;
+                            owner->searchResults.AddFile(std::move(task->result.hits));
+                        }
+                        replaceTasks.erase(replaceTasks.begin() + static_cast<std::ptrdiff_t>(index));
+                        erased = true;
+                        requeueAliases();
+                        madeProgress = iterationProgress = true;
+                        if (!CommittingReplacement() && !deferredOpens.empty()) {
+                            opensToReplay = std::move(deferredOpens);
+                            deferredOpens.clear();
+                            break;
+                        }
+                        continue;
+                    }
+                    if (task->input && !task->result.hits.archive) {
+                        auto found = owner->tabs.documentsById.find(task->identity);
+                        if (found == owner->tabs.documentsById.end() || found->second->style.revision != task->revision)
+                            throw std::runtime_error("Replacement conflict; buffer changed.");
+                        while (task->offset < task->length && !budgetExceeded()) {
+                            CaptureDocumentSlice(*found->second, *task->input, task->offset, task->length,
+                                                 SnapshotSliceBytes);
+                            madeProgress = iterationProgress = true;
+                        }
+                        if (task->offset < task->length) {
+                            ++index;
+                            continue;
+                        }
+                    }
+                    if (!task->result.hits.archive) {
+                        submitPrepare(task);
+                        madeProgress = iterationProgress = true;
+                        ++index;
+                        continue;
+                    }
+                    if (!task->result.replacements) {
+                        replaceTasks.erase(replaceTasks.begin() + static_cast<std::ptrdiff_t>(index));
+                        erased = true;
+                        requeueAliases();
+                        madeProgress = iterationProgress = true;
+                        continue;
+                    }
+                    if (task->identity) {
+                        auto found = owner->tabs.documentsById.find(task->identity);
+                        if (found == owner->tabs.documentsById.end() ||
+                            found->second->style.revision != task->revision || found->second->FastView())
+                            throw std::runtime_error("Replacement conflict; buffer changed.");
+                        auto& target = *found->second;
+                        if (target.Send(SCI_GETREADONLY)) throw std::runtime_error("Replacement buffer is read-only.");
+                        // Validate every spooled instruction before touching the owner-thread document.
+                        const auto& prepared = task->result;
+                        auto length = static_cast<large::Position>(target.Send(SCI_GETLENGTH));
+                        size_t first = 0;
+                        while (first < prepared.edits->Count()) {
+                            const auto edits = prepared.edits->Page(first, 4096);
+                            for (const auto& edit : edits) {
+                                if (edit.sourceEnd < edit.sourceStart || edit.resultEnd < edit.resultStart ||
+                                    edit.resultEnd > prepared.text.utf8.size() || edit.resultStart > length ||
+                                    edit.sourceEnd - edit.sourceStart > length - edit.resultStart)
+                                    throw std::runtime_error("Invalid prepared replacement; buffer retained.");
+                                length =
+                                    length - (edit.sourceEnd - edit.sourceStart) + (edit.resultEnd - edit.resultStart);
+                            }
+                            first += edits.size();
+                        }
+                        if (length != prepared.text.utf8.size())
+                            throw std::runtime_error("Incomplete prepared replacement; buffer retained.");
+                        bool changed = false;
+                        auto appliedLength = static_cast<large::Position>(target.Send(SCI_GETLENGTH));
+                        target.Send(SCI_BEGINUNDOACTION);
+                        try {
+                            for (first = 0; first < prepared.edits->Count();) {
+                                const auto edits = prepared.edits->Page(first, 4096);
+                                for (const auto& edit : edits) {
+                                    const auto oldLength = edit.sourceEnd - edit.sourceStart,
+                                               size = edit.resultEnd - edit.resultStart;
+                                    target.Send(SCI_SETTARGETRANGE, edit.resultStart, edit.resultStart + oldLength);
+                                    const auto inserted = target.Send(
+                                        SCI_REPLACETARGET, size,
+                                        reinterpret_cast<LPARAM>(prepared.text.utf8.data() + edit.resultStart));
+                                    const auto expectedLength = appliedLength - oldLength + size;
+                                    const auto actualLength = static_cast<large::Position>(target.Send(SCI_GETLENGTH));
+                                    changed |= actualLength != appliedLength || (oldLength && inserted);
+                                    if (inserted != static_cast<LRESULT>(size) || actualLength != expectedLength)
+                                        throw std::runtime_error("Cannot apply complete replacement.");
+                                    appliedLength = actualLength;
+                                }
+                                first += edits.size();
+                            }
+                        } catch (...) {
+                            target.Send(SCI_ENDUNDOACTION);
+                            if (changed) target.Send(SCI_UNDO);
+                            throw;
+                        }
+                        target.Send(SCI_ENDUNDOACTION);
+                        fileHits += task->result.hits.archive->Count();
+                        ++foundFiles;
+                        owner->searchResults.AddFile(std::move(task->result.hits), task->identity,
+                                                     target.style.revision);
+                        replaceTasks.erase(replaceTasks.begin() + static_cast<std::ptrdiff_t>(index));
+                        erased = true;
+                        requeueAliases();
+                        owner->Refresh();
+                        madeProgress = iterationProgress = true;
+                        continue;
+                    }
+                    if (hasOtherCommitPhysicalId(task.get(), task->physicalId)) {
+                        ++index;
+                        continue;
+                    }
+                    EditorDocument* open = nullptr;
+                    for (const auto& d : owner->documents) {
+                        std::error_code error;
+                        if (!d->path.empty() && std::filesystem::equivalent(d->path, task->path, error)) {
+                            open = d.get();
+                            break;
+                        }
+                    }
+                    if (open) throw std::runtime_error("Replacement conflict; file became open.");
+                    // New opens are queued from this owner-thread check until all commits complete.
+                    task->estimatedBytes = task->result.text.utf8.size() + task->result.hits.originalSize;
+                    task->stage = ReplaceWork::Stage::Commit;
+                    auto wakeup = fileWakeup;
+#ifdef MULTIPAD4_TESTING
+                    auto commitHook = onReplaceCommitLaunch;
+#endif
+                    task->task = work::Submit(
+                        [task = task.get()
+#ifdef MULTIPAD4_TESTING
+                         ,
+                         commitHook = std::move(commitHook)
+#endif
+                    ] {
+#ifdef MULTIPAD4_TESTING
+                            if (commitHook) commitHook(task->path);
+#endif
+                            files::CommitReplacement(task->path, task->result.text, task->version, task->cancel, [task] {
+                                task->committed = true;
+                                const auto version = files::ReplacementVersion(task->path);
+                                task->result.hits.originalSize = version.size;
+                                task->result.hits.originalWriteTime = version.write;
+                            });
+                        },
+                        work::Queue::Background, [wakeup] {
+                            if (wakeup) wakeup->Notify();
+                        });
+                    madeProgress = iterationProgress = true;
+                    ++index;
+                } catch (const std::exception& error) {
+                    ++fileErrors;
+                    if (task->committed) {
+                        fileHits += task->result.hits.archive->Count();
+                        ++foundFiles;
+                        if (owner->searchResults.generation == fileGeneration)
+                            owner->searchResults.AddFile(std::move(task->result.hits));
+                    }
+                    if (owner->searchResults.generation == fileGeneration)
+                        owner->searchResults.Skipped(task->path, error.what());
+                    if (!erased) replaceTasks.erase(replaceTasks.begin() + static_cast<std::ptrdiff_t>(index));
+                    requeueAliases();
+                    madeProgress = iterationProgress = true;
+                    if (!CommittingReplacement() && !deferredOpens.empty()) {
+                        opensToReplay = std::move(deferredOpens);
+                        deferredOpens.clear();
+                        break;
+                    }
+                }
+            }
+            if (!opensToReplay.empty()) break;
+
+            // Keep directory walk ahead of worker slots.
+            if (!replaceWalk && !replaceWalkDone &&
+                replacePendingPaths.size() + replaceBlockedAliases.size() < maxTasks * 2) {
+                replaceWalk = std::make_shared<ReplaceWalk>();
+                auto walk = replaceWalk;
+                auto walker = replaceWalker;
+                auto wakeup = fileWakeup;
+                walk->task = work::Submit(
+                    [walk = walk.get(), walker, MaxWalkBatch] {
+                        while (walk->paths.size() < MaxWalkBatch && !walk->cancel.load(std::memory_order_relaxed)) {
+                            auto next = walker->Next(walk->cancel, walk->errors);
+                            if (!next) {
+                                walk->eof = true;
+                                break;
+                            }
+                            if (IsProcessStagingFile(*next)) continue;
+                            ReplaceCandidate candidate;
+                            candidate.path = std::move(*next);
+                            HANDLE handle =
+                                CreateFileW(candidate.path.c_str(), FILE_READ_ATTRIBUTES,
+                                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                            OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+                            if (handle != INVALID_HANDLE_VALUE) {
+                                FILE_ID_INFO id{};
+                                if (GetFileInformationByHandleEx(handle, FileIdInfo, &id, sizeof(id))) {
+                                    files::FileIdentity value;
+                                    value.volume = id.VolumeSerialNumber;
+                                    std::memcpy(&value.low, id.FileId.Identifier, 8);
+                                    std::memcpy(&value.high, id.FileId.Identifier + 8, 8);
+                                    candidate.physicalId = value;
+                                } else {
+                                    BY_HANDLE_FILE_INFORMATION info{};
+                                    if (GetFileInformationByHandle(handle, &info)) {
+                                        candidate.physicalId = files::FileIdentity{
+                                            info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow};
+                                    }
+                                }
+                                LARGE_INTEGER size{};
+                                if (GetFileSizeEx(handle, &size) && size.QuadPart >= 0)
+                                    candidate.fileSize = static_cast<unsigned long long>(size.QuadPart);
+                                CloseHandle(handle);
+                            }
+                            walk->paths.push_back(std::move(candidate));
+                        }
+                    },
+                    work::Queue::Background, [wakeup] {
+                        if (wakeup) wakeup->Notify();
+                    });
+                madeProgress = iterationProgress = true;
+            }
+
+            // Admit new tasks from pending paths within task-count and byte-budget bounds.
+            while (!replacePendingPaths.empty() && !budgetExceeded()) {
+                auto& front = replacePendingPaths.front();
+                EditorDocument* open = FindOpenFile(front.path);
+                const unsigned long long openIdentity = open ? open->searchIdentity : 0;
+                if (hasActiveIdentity(openIdentity, front.physicalId)) {
+                    replaceBlockedAliases.push_back(std::move(front));
+                    replacePendingPaths.pop_front();
+                    iterationProgress = true;
+                    continue;
+                }
+                if (open && open->FastView()) {
+                    if (!updatedStatus) {
+                        Status(L"Replacing: " + front.path.wstring());
+                        updatedStatus = true;
+                    }
                     // Mapped documents retain their owner-thread matcher and native encoding semantics.
                     UseSearch state(*open, fileSearch);
                     auto matches = open->CollectMatches();
@@ -1015,150 +1438,106 @@ void SearchDialog::ReplaceFileStep() {
                         ++foundFiles;
                         owner->searchResults.Add(*open, matches);
                     }
-                    replaceWork.reset();
-                    return;
+                    replacePendingPaths.pop_front();
+                    madeProgress = iterationProgress = true;
+                    continue;
                 }
-                task->identity = open->searchIdentity;
-                task->revision = open->style.revision;
-                task->length = static_cast<size_t>(open->Send(SCI_GETLENGTH));
-                task->input = std::make_shared<std::string>();
-            }
-            task->stage = ReplaceWork::Stage::Prepare;
-        }
-        if (task->input && !task->result.hits.archive) {
-            auto found = owner->tabs.documentsById.find(task->identity);
-            if (found == owner->tabs.documentsById.end() || found->second->style.revision != task->revision)
-                throw std::runtime_error("Replacement conflict; buffer changed.");
-            if (task->offset < task->length) {
-                auto bytes =
-                    found->second->Range(task->offset, (std::min)(size_t(256 * 1024), task->length - task->offset));
-                task->offset += bytes.size();
-                task->input->append(bytes);
-                return;
-            }
-        }
-        if (!task->result.hits.archive) {
-            const auto pattern = replacePattern;
-            task->task = work::Submit([task = task.get(), pattern] {
-                files::Text input;
-                if (task->input)
-                    input.utf8 = std::move(*task->input);
-                else {
-                    task->version = files::ReplacementVersion(*task->path);
-                    input = files::ReadReplacement(*task->path, task->cancel);
-                    if (input.utf8.find('\0') != std::string::npos) {
-                        task->result.hits.archive = std::make_shared<large::HitArchive>();
-                        return;
-                    } // Closed binary files are excluded; open buffers support NUL.
-                    if (files::ReplacementVersion(*task->path) != task->version)
-                        throw std::runtime_error("Replacement conflict; file changed.");
+                const size_t candidateBytes = candidateMemoryBytes(front, open);
+                if (!canAdmitCandidate(front, open)) break;
+
+                auto candidate = std::move(front);
+                replacePendingPaths.pop_front();
+                if (!updatedStatus) {
+                    Status(L"Replacing: " + candidate.path.wstring());
+                    updatedStatus = true;
                 }
-                task->result = files::ReplaceContents(std::move(input), pattern, task->cancel);
-                task->result.hits.path = *task->path;
-                task->result.hits.originalSize = task->version.size;
-                task->result.hits.originalWriteTime = task->version.write;
-                if (!task->result.hits.archive) task->result.hits.archive = std::make_shared<large::HitArchive>();
-            });
-            return;
-        }
-        if (!task->result.replacements) {
-            replaceWork.reset();
-            return;
-        }
-        if (task->identity) {
-            auto found = owner->tabs.documentsById.find(task->identity);
-            if (found == owner->tabs.documentsById.end() || found->second->style.revision != task->revision ||
-                found->second->FastView())
-                throw std::runtime_error("Replacement conflict; buffer changed.");
-            auto& target = *found->second;
-            if (target.Send(SCI_GETREADONLY)) throw std::runtime_error("Replacement buffer is read-only.");
-            // Validate every spooled instruction before touching the owner-thread document.
-            const auto& prepared = task->result;
-            auto length = static_cast<large::Position>(target.Send(SCI_GETLENGTH));
-            size_t first = 0;
-            while (first < prepared.edits->Count()) {
-                const auto edits = prepared.edits->Page(first, 4096);
-                for (const auto& edit : edits) {
-                    if (edit.sourceEnd < edit.sourceStart || edit.resultEnd < edit.resultStart ||
-                        edit.resultEnd > prepared.text.utf8.size() || edit.resultStart > length ||
-                        edit.sourceEnd - edit.sourceStart > length - edit.resultStart)
-                        throw std::runtime_error("Invalid prepared replacement; buffer retained.");
-                    length = length - (edit.sourceEnd - edit.sourceStart) + (edit.resultEnd - edit.resultStart);
-                }
-                first += edits.size();
-            }
-            if (length != prepared.text.utf8.size())
-                throw std::runtime_error("Incomplete prepared replacement; buffer retained.");
-            bool changed = false;
-            auto appliedLength = static_cast<large::Position>(target.Send(SCI_GETLENGTH));
-            target.Send(SCI_BEGINUNDOACTION);
-            try {
-                for (first = 0; first < prepared.edits->Count();) {
-                    const auto edits = prepared.edits->Page(first, 4096);
-                    for (const auto& edit : edits) {
-                        const auto oldLength = edit.sourceEnd - edit.sourceStart,
-                                   size = edit.resultEnd - edit.resultStart;
-                        target.Send(SCI_SETTARGETRANGE, edit.resultStart, edit.resultStart + oldLength);
-                        const auto inserted =
-                            target.Send(SCI_REPLACETARGET, size,
-                                        reinterpret_cast<LPARAM>(prepared.text.utf8.data() + edit.resultStart));
-                        const auto expectedLength = appliedLength - oldLength + size;
-                        const auto actualLength = static_cast<large::Position>(target.Send(SCI_GETLENGTH));
-                        changed |= actualLength != appliedLength || (oldLength && inserted);
-                        if (inserted != static_cast<LRESULT>(size) || actualLength != expectedLength)
-                            throw std::runtime_error("Cannot apply complete replacement.");
-                        appliedLength = actualLength;
+                auto task = std::make_shared<ReplaceWork>();
+                task->path = std::move(candidate.path);
+                task->physicalId = candidate.physicalId;
+                task->estimatedBytes = candidateBytes;
+                if (open) {
+                    task->identity = open->searchIdentity;
+                    task->revision = open->style.revision;
+                    task->length = static_cast<size_t>(open->Send(SCI_GETLENGTH));
+                    task->input = std::make_shared<std::string>();
+                    task->input->reserve(task->length + 1);
+                    replaceTasks.push_back(task);
+                    madeProgress = iterationProgress = true;
+                    try {
+                        while (task->offset < task->length && !budgetExceeded())
+                            CaptureDocumentSlice(*open, *task->input, task->offset, task->length, SnapshotSliceBytes);
+                        if (task->offset >= task->length) submitPrepare(task);
+                    } catch (const std::exception& error) {
+                        ++fileErrors;
+                        if (owner->searchResults.generation == fileGeneration)
+                            owner->searchResults.Skipped(task->path, error.what());
+                        replaceTasks.pop_back();
+                        requeueAliases();
                     }
-                    first += edits.size();
+                } else {
+                    replaceTasks.push_back(task);
+                    submitPrepare(task);
+                    madeProgress = iterationProgress = true;
                 }
-            } catch (...) {
-                target.Send(SCI_ENDUNDOACTION);
-                if (changed) target.Send(SCI_UNDO);
-                throw;
             }
-            target.Send(SCI_ENDUNDOACTION);
-            fileHits += task->result.hits.archive->Count();
-            ++foundFiles;
-            owner->searchResults.AddFile(std::move(task->result.hits), task->identity, target.style.revision);
-            replaceWork.reset();
-            owner->Refresh();
-            return;
-        }
-        open = nullptr;
-        for (const auto& d : owner->documents) {
-            std::error_code error;
-            if (!d->path.empty() && std::filesystem::equivalent(d->path, *task->path, error)) {
-                open = d.get();
+
+            if (!replaceWalk && replaceWalkDone && replacePendingPaths.empty() && replaceBlockedAliases.empty() &&
+                replaceTasks.empty()) {
+                finishedAll = true;
                 break;
             }
+            if (!iterationProgress) break;
         }
-        if (open) throw std::runtime_error("Replacement conflict; file became open.");
-        // New opens are queued from this owner-thread check until commit completion.
-        task->stage = ReplaceWork::Stage::Commit;
-        task->task = work::Submit([task = task.get()] {
-            files::CommitReplacement(*task->path, task->result.text, task->version, task->cancel, [task] {
-                task->committed = true;
-                const auto version = files::ReplacementVersion(*task->path);
-                task->result.hits.originalSize = version.size;
-                task->result.hits.originalWriteTime = version.write;
-            });
-        });
-    } catch (const std::exception& error) {
-        ++fileErrors;
-        if (task->committed) {
-            fileHits += task->result.hits.archive->Count();
-            ++foundFiles;
-            if (owner->searchResults.generation == fileGeneration)
-                owner->searchResults.AddFile(std::move(task->result.hits));
-        }
-        if (task->path && owner->searchResults.generation == fileGeneration)
-            owner->searchResults.Skipped(*task->path, error.what());
-        replaceWork.reset();
-        auto pending = std::move(deferredOpens);
-        deferredOpens.clear();
-        for (const auto& request : pending)
-            owner->Open(request.path, request.encoding);
     }
+
+    for (const auto& request : opensToReplay)
+        owner->Open(request.path, request.encoding);
+    if (!fileRunning) return;
+    if (generationChanged || owner->searchResults.generation != fileGeneration) {
+        FinishFiles(true);
+        return;
+    }
+    if (finishedAll) {
+        FinishFiles(false);
+        return;
+    }
+    const bool hasOpenCopyWork = std::any_of(replaceTasks.begin(), replaceTasks.end(), [](const auto& task) {
+        return task && !task->task.Valid() && task->input && !task->result.hits.archive && task->offset < task->length;
+    });
+    const bool hasReadyWork =
+        (replaceWalk && (!replaceWalk->task.Valid() || replaceWalk->task.Ready())) ||
+        std::any_of(replaceTasks.begin(), replaceTasks.end(), [&](const auto& task) {
+            if (!task) return false;
+            if (task->task.Valid()) return task->task.Ready();
+            if (task->input && !task->result.hits.archive && task->offset < task->length) return true;
+            if (task->result.hits.archive && task->result.replacements && !task->identity &&
+                hasOtherCommitPhysicalId(task.get(), task->physicalId))
+                return false;
+            return true;
+        });
+    bool canAdmitPending = false;
+    if (!replacePendingPaths.empty()) {
+        if (replaceTasks.empty()) {
+            canAdmitPending = true;
+        } else if (replaceTasks.size() < maxTasks) {
+            const auto& front = replacePendingPaths.front();
+            EditorDocument* open = FindOpenFile(front.path);
+            if (!hasActiveIdentity(open ? open->searchIdentity : 0, front.physicalId))
+                canAdmitPending = canAdmitCandidate(front, open);
+        }
+    }
+    const bool canAdmitWork =
+        (!replaceWalk && !replaceWalkDone &&
+         replacePendingPaths.size() + replaceBlockedAliases.size() < maxTasks * 2) ||
+        canAdmitPending;
+    const bool hasMoreReadyWork = hasOpenCopyWork || hasReadyWork || canAdmitWork || !opensToReplay.empty();
+    if (hasMoreReadyWork) {
+        if (HIWORD(GetQueueStatus(QS_INPUT | QS_PAINT)))
+            fileYielding = true;
+        else if (fileWakeup)
+            fileWakeup->Notify();
+    }
+    UpdateFilePollTimer();
 }
 INT_PTR CALLBACK SearchDialog::Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto* dialog = reinterpret_cast<SearchDialog*>(GetWindowLongPtrW(window, DWLP_USER));
@@ -1258,7 +1637,7 @@ INT_PTR CALLBACK SearchDialog::Procedure(HWND window, UINT message, WPARAM w, LP
             return TRUE;
         }
         if (message == FileSearchNotifyMessage) {
-            if (dialog->fileRunning && !dialog->replaceFiles && w == static_cast<WPARAM>(dialog->fileGeneration)) {
+            if (dialog->fileRunning && w == static_cast<WPARAM>(dialog->fileGeneration)) {
                 // Defer posted wakeup through a timer when input or paint is pending so Win32 drains them first.
                 if (HIWORD(GetQueueStatus(QS_INPUT | QS_PAINT))) {
                     dialog->fileYielding = true;

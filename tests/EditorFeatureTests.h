@@ -244,6 +244,120 @@ inline void RunEditorFeatureTests(EditorDocument &document) {
     }
     require(invalid);
     require(document.Text() == "ab");
+    {
+        // Empty input invalid regex throws before opening an undo action; zero-match ReplaceAll preserves undo.
+        load("");
+        document.search.regex = true;
+        document.search.useBoostRegex = true;
+        document.search.findText = L"[";
+        bool emptyInvalid = false;
+        try {
+            document.ReplaceAll();
+        } catch (const std::runtime_error &) {
+            emptyInvalid = true;
+        }
+        require(emptyInvalid && !document.Send(SCI_CANUNDO));
+        load("alpha");
+        document.Send(SCI_APPENDTEXT, 5, reinterpret_cast<LPARAM>(" beta"));
+        require(document.Send(SCI_CANUNDO));
+        document.search.regex = false;
+        document.search.findText = L"absent";
+        document.search.replaceText = L"replaced";
+        document.search.lastMatchStart = 2;
+        document.search.lastMatchEnd = 4;
+        require(document.ReplaceAll() == 0);
+        require(document.search.lastMatchStart == -1 && document.search.lastMatchEnd == -1);
+        require(document.Text() == "alpha beta" && document.Send(SCI_CANUNDO));
+        document.Send(SCI_UNDO);
+        require(document.Text() == "alpha");
+        // Mid-search regex failure closes its undo group cleanly.
+        const std::string complexInput = "x\n" + std::string(100, 'a') + "!";
+        load(complexInput.c_str());
+        document.search.regex = true;
+        document.search.useBoostRegex = true;
+        document.search.findText = L"x|(?:a+)+$";
+        document.search.replaceText = L"_";
+        bool complexFailed = false;
+        try {
+            document.ReplaceAll();
+        } catch (const std::runtime_error &) {
+            complexFailed = true;
+        }
+        require(complexFailed && document.Send(SCI_CANUNDO));
+        document.Send(SCI_UNDO);
+        require(document.Text() == complexInput);
+        // FindAll preserves pre-exception state on invalid regex and clears indicators/bookmarks on zero matches.
+        load("alpha beta\ngamma");
+        document.Send(SCI_SETINDICATORCURRENT, 12);
+        document.Send(SCI_INDICATORFILLRANGE, 0, 5);
+        document.Send(SCI_MARKERADD, 0, 0);
+        document.Send(SCI_SETMULTIPLESELECTION, FALSE);
+        document.Send(SCI_SETSEL, 1, 4);
+        document.Send(SCI_SETINDICATORCURRENT, 3);
+        document.Send(SCI_SETSEARCHFLAGS, SCFIND_WHOLEWORD);
+        document.Send(SCI_SETTARGETRANGE, 1, 3);
+        document.search.matches = 9;
+        document.search.regex = true;
+        document.search.useBoostRegex = true;
+        document.search.findText = L"[";
+        bool findAllInvalid = false;
+        try {
+            document.FindAll(true, true);
+        } catch (const std::runtime_error &) {
+            findAllInvalid = true;
+        }
+        require(findAllInvalid && document.search.matches == 9);
+        require(document.Send(SCI_INDICATORVALUEAT, 12, 0) != 0 && (document.Send(SCI_MARKERGET, 0) & 1) != 0);
+        require(document.Send(SCI_GETSELECTIONSTART) == 1 && document.Send(SCI_GETSELECTIONEND) == 4);
+        require(!document.Send(SCI_GETMULTIPLESELECTION));
+        require(document.Send(SCI_GETINDICATORCURRENT) == 3 && document.Send(SCI_GETSEARCHFLAGS) == SCFIND_WHOLEWORD);
+        require(document.Send(SCI_GETTARGETSTART) == 1 && document.Send(SCI_GETTARGETEND) == 3);
+        for (bool useRegex : {false, true}) {
+            document.Send(SCI_SETINDICATORCURRENT, 12);
+            document.Send(SCI_INDICATORFILLRANGE, 0, 5);
+            document.Send(SCI_MARKERADD, 0, 0);
+            document.Send(SCI_SETMULTIPLESELECTION, FALSE);
+            document.Send(SCI_SETSEL, 1, 4);
+            document.Send(SCI_SETINDICATORCURRENT, 3);
+            document.Send(SCI_SETSEARCHFLAGS, SCFIND_WHOLEWORD);
+            document.Send(SCI_SETTARGETRANGE, 1, 3);
+            document.search.matches = 9;
+            document.search.regex = useRegex;
+            document.search.useBoostRegex = useRegex;
+            document.search.findText = useRegex ? L"absent[0-9]+" : L"absent";
+            require(document.FindAll(true, true) == 0 && document.search.matches == 0);
+            require(document.Send(SCI_INDICATORVALUEAT, 12, 0) == 0 && document.Send(SCI_MARKERGET, 0) == 0);
+            require(document.Send(SCI_GETSELECTIONSTART) == 1 && document.Send(SCI_GETSELECTIONEND) == 4);
+            require(!document.Send(SCI_GETMULTIPLESELECTION));
+            require(document.Send(SCI_GETINDICATORCURRENT) == 3 &&
+                    document.Send(SCI_GETSEARCHFLAGS) == SCFIND_WHOLEWORD);
+            require(document.Send(SCI_GETTARGETSTART) == 1 && document.Send(SCI_GETTARGETEND) == 3);
+        }
+        // Sparse/late first match reuse in FindAll, ReplaceAll, and CollectMatches.
+        const std::string sparse = std::string(128 * 1024, 'x') + "\n中文😀 tail_hit\nend_hit";
+        load(sparse.c_str());
+        document.search.regex = true;
+        document.search.useBoostRegex = true;
+        document.search.findText = L"[a-z]+_hit";
+        document.search.replaceText = L"REPL";
+        auto collected = document.CollectMatches();
+        require(collected.size() == 2);
+        require(document.FindAll(true, true) == 2 && document.Send(SCI_GETSELECTIONS) == 2);
+        require(document.Send(SCI_GETSELECTIONNSTART, 0) == collected[0].start &&
+                document.Send(SCI_GETSELECTIONNEND, 0) == collected[0].end);
+        require(document.Send(SCI_GETSELECTIONNSTART, 1) == collected[1].start &&
+                document.Send(SCI_GETSELECTIONNEND, 1) == collected[1].end);
+        require(document.Send(SCI_INDICATORVALUEAT, 12, collected[0].start) != 0 &&
+                document.Send(SCI_INDICATORVALUEAT, 12, collected[1].start) != 0);
+        require((document.Send(SCI_MARKERGET, 1) & 1) != 0 && (document.Send(SCI_MARKERGET, 2) & 1) != 0);
+        require(document.ReplaceAll() == 2);
+        require(document.Text() == std::string(128 * 1024, 'x') + "\n中文😀 REPL\nREPL");
+        document.Send(SCI_UNDO);
+        require(document.Text() == sparse);
+        document.search.findText = L"missing[0-9]+";
+        require(document.CollectMatches().empty());
+        document.Send(SCI_SETMULTIPLESELECTION, FALSE);
+    }
     load("one\ttwo\nthree");
     document.search.transformBackslashes = true;
     document.search.findText = L"\\t";

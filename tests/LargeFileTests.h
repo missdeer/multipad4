@@ -369,6 +369,244 @@ inline void RunLargeFileTests(MainFrame& frame) {
             try { preview.fastView->LoadForEditing(); } catch (const std::exception&) { rejected = true; }
             require(rejected && preview.FastView() && !preview.Send(SCI_GETREADONLY) && preview.Range(0, 64) == before);
         }
+        // Transactional ILoader load/rollback & FastFileView Seek reuse/failure-injection checks.
+        {
+            struct HookCleanup {
+                FastFileView::SeekStrategy savedStrategy = FastFileView::SeekTestHooks::strategy;
+                ~HookCleanup() {
+                    EditorDocument::LoadTestHooks::ResetFaults();
+                    FastFileView::SeekTestHooks::ResetFaults();
+                    FastFileView::SeekTestHooks::strategy = savedStrategy;
+                }
+            } hookCleanup;
+
+            auto* doc = frame.NewDocument(); require(doc != nullptr);
+            doc->path = directory / L"transactional.cpp";
+            doc->Load({"alpha\n"});
+            doc->Send(SCI_SETSEL, 6, 6);
+            doc->Send(SCI_REPLACESEL, 0, reinterpret_cast<LPARAM>("beta\n"));
+            doc->Send(SCI_REPLACESEL, 0, reinterpret_cast<LPARAM>("gamma\n"));
+            doc->Send(SCI_SETSEL, 2, 5);
+            doc->Send(SCI_SETTABWIDTH, 2);
+            doc->Send(SCI_SETINDENT, 2);
+            doc->Send(SCI_SETUSETABS, TRUE);
+            const auto oldDoc = doc->Send(SCI_GETDOCPOINTER);
+            const auto oldRevision = doc->style.revision;
+            const auto oldLanguage = doc->language;
+            const auto oldScheme = doc->style.resolvedScheme;
+            const auto oldMetrics = doc->loadMetrics;
+            require(doc->Modified() && doc->Send(SCI_CANUNDO) != 0);
+
+            auto assertOldPreserved = [&] {
+                require(doc->Send(SCI_GETDOCPOINTER) == oldDoc);
+                require(doc->Text() == "alpha\nbeta\ngamma\n");
+                require(doc->Modified() && doc->Send(SCI_CANUNDO) != 0);
+                require(doc->Send(SCI_GETANCHOR) == 2 && doc->Send(SCI_GETCURRENTPOS) == 5);
+                require(doc->style.revision == oldRevision);
+                require(doc->language == oldLanguage && doc->style.resolvedScheme == oldScheme);
+                require(doc->loadMetrics.document == oldMetrics.document && doc->loadMetrics.revision == oldMetrics.revision);
+            };
+
+            EditorDocument::LoadTestHooks::ResetCounters();
+            for (int status : {SC_STATUS_BADALLOC, SC_STATUS_FAILURE}) {
+                EditorDocument::LoadTestHooks::failAddDataOnChunk = 2;
+                EditorDocument::LoadTestHooks::failAddDataStatus = status;
+                bool threw = false;
+                try {
+                    doc->LoadStream(128, 0, [&](const files::ChunkConsumer& consume) {
+                        consume("chunk1\n");
+                        consume("chunk2\n");
+                        consume("chunk3\n");
+                        return files::Encoding::Utf8;
+                    });
+                } catch (const std::exception&) { threw = true; }
+                require(threw);
+                assertOldPreserved();
+            }
+
+            {
+                EditorDocument::LoadTestHooks::failConvertToDocument = true;
+                bool threw = false;
+                try { doc->Load({"new content"}); } catch (const std::exception&) { threw = true; }
+                require(threw);
+                assertOldPreserved();
+            }
+
+            {
+                EditorDocument::LoadTestHooks::corruptLoadedLength = true;
+                bool threw = false;
+                try { doc->Load({"new content"}); } catch (const std::exception&) { threw = true; }
+                require(threw);
+                assertOldPreserved();
+            }
+
+            {
+                EditorDocument::LoadTestHooks::failConfigureLexer = true;
+                bool threw = false;
+                try { doc->Load({"int x = 1;\n"}, SC_DOCUMENTOPTION_TEXT_LARGE | SC_DOCUMENTOPTION_STYLES_NONE); }
+                catch (const std::exception&) { threw = true; }
+                require(threw);
+                assertOldPreserved();
+                require(!doc->LargeFile());
+            }
+
+            // Verify undo/redo history on the retained old document remained completely intact.
+            doc->Send(SCI_UNDO);
+            require(doc->Text() == "alpha\nbeta\n");
+            doc->Send(SCI_REDO);
+            require(doc->Text() == "alpha\nbeta\ngamma\n");
+            require(EditorDocument::LoadTestHooks::stagingWindowCreations == 0);
+
+            // Verify successful transactional LoadFile preserves options, encoding, EOL stats, read-only, lexer, and metrics.
+            const auto lfFile = directory / L"loaded-lf.cpp";
+            files::WriteAtomic(lfFile, {"line1\nline2\nline3\n", files::Encoding::Utf8Bom});
+            doc->Send(SCI_SETREADONLY, TRUE);
+            EditorDocument::LoadTestHooks::ResetCounters();
+            doc->path = lfFile;
+            doc->LoadFile(lfFile, {}, files::Encoding::Utf8Bom);
+            require(EditorDocument::LoadTestHooks::stagingWindowCreations == 0);
+            require(EditorDocument::LoadTestHooks::loaderCreations == 1);
+            require(doc->LargeFile() && doc->Send(SCI_GETREADONLY) == 1);
+            require(doc->encoding == files::Encoding::Utf8Bom && doc->Send(SCI_GETEOLMODE) == SC_EOL_LF);
+            require(doc->Send(SCI_GETTABWIDTH) == 2 && doc->Send(SCI_GETINDENT) == 2 && doc->Send(SCI_GETUSETABS) == 1);
+            require(doc->loadMetrics.endings.linesCount[SC_EOL_LF] == 3);
+            require(doc->loadMetrics.revision == doc->style.revision && doc->loadMetrics.document == doc->Send(SCI_GETDOCPOINTER));
+            require(doc->Text() == "line1\nline2\nline3\n");
+            doc->Send(SCI_SETREADONLY, FALSE);
+            doc->Send(SCI_SETSAVEPOINT);
+            doc->encodingDirty = false;
+            require(frame.Close(frame.tabs.GetActivePage(), false));
+
+            // FastFileView Seek reuse, zero temp HWND, zero redundant ConfigureLexer(), and failure injection.
+            const auto seekFile = directory / L"seek-utf16.txt";
+            {
+                std::string unitText;
+                for (int i = 0; i < 4096; ++i) unitText += "中😀 line " + std::to_string(i) + " mark\n";
+                std::string big;
+                while (big.size() < 512 * 1024) big += unitText;
+                files::WriteAtomic(seekFile, {big, files::Encoding::Utf16LE});
+            }
+            for (auto strategy : {FastFileView::SeekStrategy::ILoader, FastFileView::SeekStrategy::DualDocument}) {
+                FastFileView::SeekTestHooks::strategy = strategy;
+                auto* fvDoc = frame.NewDocument(); require(fvDoc != nullptr);
+                fvDoc->path = seekFile;
+                EditorDocument::LoadTestHooks::ResetCounters();
+                fvDoc->OpenFastFile(seekFile, {}, files::Encoding::Utf16LE);
+                auto* child = frame.tabs.Child(frame.tabs.GetActivePage());
+                child->m_hWndClient = fvDoc->ViewWindow();
+                SetParent(fvDoc->ViewWindow(), child->m_hWnd);
+                ShowWindow(fvDoc->ViewWindow(), SW_SHOW);
+                child->UpdateLayout();
+                require(EditorDocument::LoadTestHooks::stagingWindowCreations == 0);
+                require(EditorDocument::LoadTestHooks::configureLexerCalls == 1);
+                require(fvDoc->Send(SCI_GETEOLMODE) == SC_EOL_LF);
+
+                auto& view = *fvDoc->fastView;
+                auto snap = view.Model().Capture();
+                const auto markPos = files::Encode({"中😀 ", files::Encoding::Utf16LEPlain}).size();
+                view.SetMarks(snap, std::vector<large::SearchHit>{{0, markPos, {}}}, true);
+                const auto extendedLen = view.End() + markPos;
+                view.ShowSelection(0, extendedLen);
+                require(fvDoc->Send(SCI_INDICATORVALUEAT, 12, 0) != 0);
+                require((fvDoc->Send(SCI_MARKERGET, 0) & 1) != 0);
+
+                const auto prevDoc = fvDoc->Send(SCI_GETDOCPOINTER);
+                const auto prevBegin = view.Begin();
+                const auto prevEnd = view.End();
+                const auto prevText = fvDoc->Range(0, static_cast<size_t>(fvDoc->Send(SCI_GETLENGTH)));
+                const auto prevSel = view.GlobalSelection();
+                const auto prevStyleRev = fvDoc->style.revision;
+                const auto prevExcerptRev = fvDoc->excerptRevision;
+
+                auto assertSeekRolledBack = [&] {
+                    require(fvDoc->Send(SCI_GETDOCPOINTER) == prevDoc);
+                    require(view.Begin() == prevBegin && view.End() == prevEnd);
+                    require(fvDoc->Range(0, static_cast<size_t>(fvDoc->Send(SCI_GETLENGTH))) == prevText);
+                    require(view.GlobalSelection().anchor == prevSel.anchor && view.GlobalSelection().caret == prevSel.caret);
+                    require(fvDoc->style.revision == prevStyleRev);
+                    require(fvDoc->excerptRevision == prevExcerptRev);
+                    require(fvDoc->Send(SCI_INDICATORVALUEAT, 12, 0) != 0);
+                    require((fvDoc->Send(SCI_MARKERGET, 0) & 1) != 0);
+                };
+
+                FastFileView::SeekTestHooks::failSeekDecode = true;
+                bool decodeFailed = false;
+                try { view.Seek(view.Size() / 2); } catch (const std::exception&) { decodeFailed = true; }
+                require(decodeFailed);
+                assertSeekRolledBack();
+
+                FastFileView::SeekTestHooks::failSeekLoad = true;
+                bool loadFailed = false;
+                try { view.Seek(view.Size() / 2); } catch (const std::exception&) { loadFailed = true; }
+                require(loadFailed);
+                assertSeekRolledBack();
+
+                // Inject ConfigureLexer failure on a replacement OpenFastFile; existing FastView must stay intact.
+                EditorDocument::LoadTestHooks::failConfigureLexer = true;
+                bool cfgFailed = false;
+                try { fvDoc->OpenFastFile(seekFile, {}, files::Encoding::Utf16LE); }
+                catch (const std::exception&) { cfgFailed = true; }
+                require(cfgFailed);
+                assertSeekRolledBack();
+
+                // High-frequency Seeks: zero temp HWNDs, zero redundant ConfigureLexer() calls.
+                EditorDocument::LoadTestHooks::ResetCounters();
+                const auto revBeforeSeeks = fvDoc->style.revision;
+                const auto excerptBeforeSeeks = fvDoc->excerptRevision;
+                for (int i = 0; i < 100; ++i) {
+                    const auto target = (view.Size() / 100) * static_cast<large::Position>((i * 37) % 100);
+                    view.Seek(target, i == 99);
+                    require(view.Begin() <= view.End() && view.End() <= view.Size());
+                }
+                require(EditorDocument::LoadTestHooks::stagingWindowCreations == 0);
+                require(EditorDocument::LoadTestHooks::configureLexerCalls == 0);
+                require(fvDoc->style.revision == revBeforeSeeks + 100);
+                require(fvDoc->excerptRevision == excerptBeforeSeeks + 100);
+                if (strategy == FastFileView::SeekStrategy::DualDocument) {
+                    require(EditorDocument::LoadTestHooks::documentAllocations <= 1);
+                    require(EditorDocument::LoadTestHooks::loaderCreations == 0);
+                }
+                // Regression: non-bottom Seek from a scrolled-down excerpt must reset viewport/caret to 0.
+                require(fvDoc->Send(SCI_GETEOLMODE) == SC_EOL_LF);
+                fvDoc->Send(SCI_SETEOLMODE, SC_EOL_CR);
+                require(fvDoc->Send(SCI_GETFIRSTVISIBLELINE) > 0);
+                require(fvDoc->Send(SCI_GETCURRENTPOS) > 0);
+                view.Seek(0, false);
+                require(fvDoc->Send(SCI_GETFIRSTVISIBLELINE) == 0);
+                require(fvDoc->Send(SCI_GETCURRENTPOS) == 0);
+                require(fvDoc->Send(SCI_GETEOLMODE) == SC_EOL_CR);
+                fvDoc->Send(SCI_SETEOLMODE, SC_EOL_LF);
+
+                // Regression: ClearPreservingCapacity must preserve SplitVector's 4-byte character sentinel.
+                if (strategy == FastFileView::SeekStrategy::DualDocument) {
+                    auto savedDoc = fvDoc->Send(SCI_GETDOCPOINTER);
+                    fvDoc->Send(SCI_ADDREFDOCUMENT, 0, savedDoc);
+                    auto smallDoc = fvDoc->Send(SCI_CREATEDOCUMENT, 16,
+                                                SC_DOCUMENTOPTION_TEXT_LARGE | SC_DOCUMENTOPTION_STYLES_NONE);
+                    require(smallDoc != 0);
+                    auto* docPtr = reinterpret_cast<Scintilla::IDocumentEditable*>(smallDoc);
+                    require(large::ResetHeadlessDocument(docPtr, std::string(16, 'a'), true));
+                    require(large::ResetHeadlessDocument(docPtr, {}, true));
+                    require(large::ResetHeadlessDocument(docPtr, std::string(20, 'x'), true));
+                    fvDoc->Send(SCI_SETDOCPOINTER, 0, smallDoc);
+                    const auto* rawPtr = reinterpret_cast<const char*>(fvDoc->Send(SCI_GETCHARACTERPOINTER));
+                    require(rawPtr != nullptr && std::string_view(rawPtr, 20) == std::string(20, 'x'));
+                    require(fvDoc->Send(SCI_GETLENGTH) == 20);
+                    fvDoc->Send(SCI_SETDOCPOINTER, 0, savedDoc);
+                    fvDoc->Send(SCI_RELEASEDOCUMENT, 0, smallDoc);
+                    fvDoc->Send(SCI_RELEASEDOCUMENT, 0, savedDoc);
+                }
+
+                view.ShowSelection(0, markPos);
+                require(fvDoc->Range(0, static_cast<size_t>(fvDoc->Send(SCI_GETSELECTIONEND))) == "中😀 ");
+                require(fvDoc->Send(SCI_INDICATORVALUEAT, 12, 0) != 0);
+                require((fvDoc->Send(SCI_MARKERGET, 0) & 1) != 0);
+
+                fvDoc->Send(SCI_SETSAVEPOINT);
+                fvDoc->encodingDirty = false;
+                require(frame.Close(frame.tabs.GetActivePage(), false));
+            }
+        }
         document->encodingDirty = false; document->Send(SCI_SETSAVEPOINT);
         while (frame.tabs.GetPageCount()) require(frame.Close(frame.tabs.GetPageCount() - 1));
         PROCESS_MEMORY_COUNTERS memory{sizeof(memory)}; GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory));

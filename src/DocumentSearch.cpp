@@ -2,6 +2,7 @@
 #include "EditClipboard.h"
 #include "EditSelection.h"
 #include "EditorDocument.h"
+#include "ScintillaBatch.h"
 #include <stdexcept>
 #include <string_view>
 namespace {
@@ -79,13 +80,16 @@ int Flags(EditorDocument& d) {
            ((d.search.regex || d.search.wildcard) ? SCFIND_REGEXP | SCFIND_POSIX : 0) |
            (d.search.dotMatchesNewline ? SCFIND_REGEX_DOT_ALL : 0);
 }
-LRESULT Search(EditorDocument& d, const std::string& needle, LRESULT from, LRESULT to) {
+LRESULT SearchTarget(EditorDocument& d, const std::string& needle, LRESULT from, LRESULT to) {
     d.Send(SCI_SETSTATUS, SC_STATUS_OK);
-    d.Send(SCI_SETSEARCHFLAGS, Flags(d));
     d.Send(SCI_SETTARGETRANGE, from, to);
     auto result = d.Send(SCI_SEARCHINTARGET, needle.size(), reinterpret_cast<LPARAM>(needle.data()));
     if (d.Send(SCI_GETSTATUS) == SC_STATUS_WARN_REGEX) throw std::runtime_error("Invalid regular expression.");
     return result;
+}
+LRESULT Search(EditorDocument& d, const std::string& needle, LRESULT from, LRESULT to) {
+    d.Send(SCI_SETSEARCHFLAGS, Flags(d));
+    return SearchTarget(d, needle, from, to);
 }
 std::string Replacement(EditorDocument& d) {
     if (d.search.replaceText == L"^c") {
@@ -360,15 +364,20 @@ size_t EditorDocument::ReplaceAll(bool selectionOnly) {
     auto start = selectionOnly ? Send(SCI_GETSELECTIONSTART) : 0;
     auto end = selectionOnly ? Send(SCI_GETSELECTIONEND) : Send(SCI_GETLENGTH);
     // Validate before opening undo group, including malformed regex on empty input.
-    Search(*this, needle, start, end);
+    const auto flags = Flags(*this);
+    const auto replaceMessage = ReplaceMessage(*this);
+    Send(SCI_SETSEARCHFLAGS, flags);
+    auto found = SearchTarget(*this, needle, start, end);
+    if (found < 0) {
+        search.lastMatchStart = search.lastMatchEnd = -1;
+        return 0;
+    }
     size_t count = 0;
     Send(SCI_BEGINUNDOACTION);
     try {
-        while (start <= end) {
-            auto found = Search(*this, needle, start, end);
-            if (found < 0) break;
+        while (found >= 0) {
             const auto oldEnd = Send(SCI_GETTARGETEND), oldLength = oldEnd - found;
-            auto size = Send(ReplaceMessage(*this), replacement.size(), reinterpret_cast<LPARAM>(replacement.data()));
+            auto size = Send(replaceMessage, replacement.size(), reinterpret_cast<LPARAM>(replacement.data()));
             end += size - oldLength;
             start = found + size;
             ++count;
@@ -376,6 +385,8 @@ size_t EditorDocument::ReplaceAll(bool selectionOnly) {
                 if (start >= end) break;
                 start = Send(SCI_POSITIONAFTER, start);
             }
+            if (start > end) break;
+            found = SearchTarget(*this, needle, start, end);
         }
     } catch (...) {
         Send(SCI_ENDUNDOACTION);
@@ -406,29 +417,39 @@ size_t EditorDocument::FindAll(bool selectAll, bool bookmark) {
         }
     } restore{*this, Send(SCI_GETINDICATORCURRENT), Send(SCI_GETSEARCHFLAGS), Send(SCI_GETTARGETSTART),
               Send(SCI_GETTARGETEND)};
-    search.matches = 0;
-    if (search.findText.empty()) return 0;
+    if (search.findText.empty()) {
+        search.matches = 0;
+        return 0;
+    }
     auto needle = Needle(*this);
-    if (needle.empty()) return 0;
+    if (needle.empty()) {
+        search.matches = 0;
+        return 0;
+    }
     auto length = Send(SCI_GETLENGTH);
-    LRESULT start = 0;
-    Search(*this, needle, 0, length);
+    Send(SCI_SETSEARCHFLAGS, Flags(*this));
+    auto found = SearchTarget(*this, needle, 0, length);
+    search.matches = 0;
     constexpr int indicator = 12;
+    struct IndicatorBatch {
+        EditorDocument& document;
+        explicit IndicatorBatch(EditorDocument& value) : document(value) { document.Send(BeginIndicatorBatch); }
+        ~IndicatorBatch() { document.Send(EndIndicatorBatch); }
+    } batch(*this);
     Send(SCI_SETINDICATORCURRENT, indicator);
     Send(SCI_INDICATORCLEARRANGE, 0, length);
     Send(SCI_INDICSETSTYLE, indicator, INDIC_ROUNDBOX);
     Send(SCI_INDICSETFORE, indicator, RGB(235, 160, 0));
     if (bookmark) Send(SCI_MARKERDELETEALL, 0);
+    if (found < 0) return 0;
+    if (selectAll) Send(SCI_SETMULTIPLESELECTION, TRUE);
     bool first = true;
-    while (start <= length) {
-        auto found = Search(*this, needle, start, length);
-        if (found < 0) break;
+    while (found >= 0) {
         auto end = Send(SCI_GETTARGETEND);
         ++search.matches;
         Send(SCI_INDICATORFILLRANGE, found, end - found);
         if (bookmark) Send(SCI_MARKERADD, Send(SCI_LINEFROMPOSITION, found), 0);
         if (selectAll) {
-            Send(SCI_SETMULTIPLESELECTION, TRUE);
             if (first) {
                 Send(SCI_CLEARSELECTIONS);
                 Send(SCI_SETSEL, found, end);
@@ -436,11 +457,14 @@ size_t EditorDocument::FindAll(bool selectAll, bool bookmark) {
             } else
                 Send(SCI_ADDSELECTION, end, found);
         }
+        LRESULT start;
         if (end == found) {
             if (end >= length) break;
             start = Send(SCI_POSITIONAFTER, end);
         } else
             start = end;
+        if (start > length) break;
+        found = SearchTarget(*this, needle, start, length);
     }
     return search.matches;
 }
@@ -467,11 +491,7 @@ bool EditorDocument::MatchStep(MatchCursor& cursor, const std::function<void(LRE
     const auto deadline = GetTickCount64() + 4;
     Send(SCI_SETSEARCHFLAGS, cursor.flags);
     for (size_t batch = 0; !cursor.done && cursor.next <= cursor.limit && batch < 512; ++batch) {
-        Send(SCI_SETSTATUS, SC_STATUS_OK);
-        Send(SCI_SETTARGETRANGE, cursor.next, cursor.limit);
-        const auto found =
-            Send(SCI_SEARCHINTARGET, cursor.needle.size(), reinterpret_cast<LPARAM>(cursor.needle.data()));
-        if (Send(SCI_GETSTATUS) == SC_STATUS_WARN_REGEX) throw std::runtime_error("Invalid regular expression.");
+        const auto found = SearchTarget(*this, cursor.needle, cursor.next, cursor.limit);
         if (found < 0) {
             cursor.done = true;
             break;
@@ -515,10 +535,11 @@ std::vector<SearchMatch> EditorDocument::CollectMatches(bool selectionOnly) {
     if (needle.empty()) return matches;
     auto start = selectionOnly ? Send(SCI_GETSELECTIONSTART) : 0;
     const auto limit = selectionOnly ? Send(SCI_GETSELECTIONEND) : Send(SCI_GETLENGTH);
+    Send(SCI_SETSEARCHFLAGS, Flags(*this));
+    auto found = SearchTarget(*this, needle, start, limit);
+    if (found < 0) return matches;
     const auto text = std::make_shared<const std::string>(Text());
-    while (start <= limit) {
-        auto found = Search(*this, needle, start, limit);
-        if (found < 0) break;
+    while (found >= 0) {
         auto end = Send(SCI_GETTARGETEND), line = Send(SCI_LINEFROMPOSITION, found);
         auto lineStart = Send(SCI_POSITIONFROMLINE, line);
         matches.push_back({found, end, line, lineStart, text});
@@ -527,6 +548,8 @@ std::vector<SearchMatch> EditorDocument::CollectMatches(bool selectionOnly) {
             start = Send(SCI_POSITIONAFTER, end);
         } else
             start = end;
+        if (start > limit) break;
+        found = SearchTarget(*this, needle, start, limit);
     }
     return matches;
 }

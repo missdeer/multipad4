@@ -75,6 +75,7 @@ struct CountWidths {
 class ILineVector {
 public:
 	virtual void Init() = 0;
+	virtual void ClearPreservingCapacity() = 0;
 	virtual void SetPerLine(PerLine *pl) noexcept = 0;
 	virtual void InsertText(Sci::Line line, Sci::Position delta) noexcept = 0;
 	virtual void InsertLine(Sci::Line line, Sci::Position position, bool lineStart) = 0;
@@ -193,6 +194,18 @@ public:
 		}
 		startsUTF32.starts.DeleteAll();
 		startsUTF16.starts.DeleteAll();
+	}
+	void ClearPreservingCapacity() override {
+		starts.ClearPreservingCapacity();
+		if (perLine) {
+			perLine->Init();
+		}
+		if (startsUTF32.Active()) {
+			startsUTF32.starts.ClearPreservingCapacity();
+		}
+		if (startsUTF16.Active()) {
+			startsUTF16.starts.ClearPreservingCapacity();
+		}
 	}
 	void SetPerLine(PerLine *pl) noexcept override {
 		perLine = pl;
@@ -632,6 +645,16 @@ void CellBuffer::Allocate(Sci::Position newSize) {
 	if (hasStyles) {
 		style.ReAllocate(newSize);
 	}
+}
+
+void CellBuffer::ClearPreservingCapacity() {
+	plv->ClearPreservingCapacity();
+	substance.ClearPreservingCapacity();
+	if (hasStyles) {
+		style.ClearPreservingCapacity();
+	}
+	uh->DeleteUndoHistory();
+	changeHistory.reset();
 }
 
 bool CellBuffer::EnsureStyleBuffer(bool hasStyles_) {

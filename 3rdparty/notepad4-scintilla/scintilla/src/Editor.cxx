@@ -8517,8 +8517,12 @@ sptr_t Editor::WndProc(Message iMessage, uptr_t wParam, sptr_t lParam) {
 	case Message::CreateDocument: {
 			Document *doc = new Document(static_cast<DocumentOption>(lParam));
 			doc->AddRef();
-			doc->Allocate(PositionFromUPtr(wParam));
-			pcs = ContractionStateCreate(pdoc->IsLarge());
+			try {
+				doc->Allocate(PositionFromUPtr(wParam));
+			} catch (...) {
+				doc->Release();
+				throw;
+			}
 			return AsInteger<sptr_t>(doc->AsDocumentEditable());
 		}
 
@@ -8536,10 +8540,14 @@ sptr_t Editor::WndProc(Message iMessage, uptr_t wParam, sptr_t lParam) {
 	case Message::CreateLoader: {
 			Document *doc = new Document(static_cast<DocumentOption>(lParam));
 			doc->AddRef();
-			doc->Allocate(PositionFromUPtr(wParam));
+			try {
+				doc->Allocate(PositionFromUPtr(wParam));
+			} catch (...) {
+				doc->Release();
+				throw;
+			}
 			doc->SetUndoCollection(false);
-			pcs = ContractionStateCreate(pdoc->IsLarge());
-			return AsInteger<sptr_t>(doc);
+			return AsInteger<sptr_t>(static_cast<ILoader *>(doc));
 		}
 
 	case Message::SetModEventMask:

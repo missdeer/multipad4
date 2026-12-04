@@ -1,10 +1,13 @@
 #include "EditorDocument.h"
 #include "FileAssociations.h"
+#include "ILoader.h"
 #include "SimdText.h"
 #include "StyleManager.h"
 #include <cwctype>
+#include <limits>
 #include <stdexcept>
 #include <chrono>
+#include <utility>
 #include <imm.h>
 namespace {
 LRESULT CALLBACK CompletionWindowProc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR data) {
@@ -213,104 +216,167 @@ void EditorDocument::LoadFile(const std::filesystem::path& source, const files::
 }
 void EditorDocument::LoadStream(size_t reserve, int additionalDocumentOptions,
                                 const std::function<files::Encoding(const files::ChunkConsumer&)>& produce) {
+    if (editorThread && GetCurrentThreadId() != editorThread)
+        throw std::runtime_error("Document must be loaded on its owning thread.");
+    const auto oldStyle = style;
+    const auto oldLanguage = language;
+    const auto oldEdgeMode = edgeMode;
+    const auto oldMetrics = loadMetrics;
     ++style.revision;
-    // Populate a separate Scintilla document before replacing the live buffer.
-    // Scintilla reports allocation failure through SCI_GETSTATUS, not a C++
-    // exception; clearing the live buffer first would lose its text/undo state.
-    struct WindowOwner {
-        HWND value;
-        ~WindowOwner() {
-            if (value) ::DestroyWindow(value);
-        }
-    } staging{CreateWindowExW(0, L"Scintilla", nullptr, WS_CHILD, 0, 0, 1, 1, hwnd, nullptr, GetModuleHandleW(nullptr),
-                              nullptr)};
-    if (!staging.value) throw std::runtime_error("Cannot create a staging editor; the current document was retained.");
-    auto stage = [&](UINT message, WPARAM w = 0, LPARAM l = 0) { return ::SendMessageW(staging.value, message, w, l); };
-    stage(SCI_SETCODEPAGE, SC_CP_UTF8);
+    loadMetrics.fileRead = {};
     auto options = additionalDocumentOptions;
     // Leave bounded editing slack: an exact-sized gap buffer would otherwise
     // copy the entire multi-gigabyte allocation on the first typed character.
     if ((options & SC_DOCUMENTOPTION_TEXT_LARGE) && reserve >= files::LargeFileThreshold &&
         reserve <= static_cast<size_t>(PTRDIFF_MAX) - 16 * 1024 * 1024)
         reserve += 16 * 1024 * 1024;
-    loadMetrics = {};
+
+    struct LoaderOwner {
+        Scintilla::ILoader* value = nullptr;
+        ~LoaderOwner() {
+            if (value) value->Release();
+        }
+        Scintilla::ILoader* ReleaseOwnership() noexcept { return std::exchange(value, nullptr); }
+    };
+    struct DocumentReference {
+        const EditorDocument& editor;
+        LRESULT value = 0;
+        ~DocumentReference() {
+            if (value) editor.Send(SCI_RELEASEDOCUMENT, 0, value);
+        }
+    };
+
+    LoadMetrics nextMetrics{};
     auto tick = LoadClock::now();
-    auto stagedDocument = stage(SCI_CREATEDOCUMENT, reserve, options);
-    loadMetrics.allocation = LoadElapsed(tick);
-    if (!stagedDocument) throw std::runtime_error("Cannot allocate the document; the current document was retained.");
-    stage(SCI_SETDOCPOINTER, 0, stagedDocument);
-    stage(SCI_RELEASEDOCUMENT, 0, stagedDocument);
-    stage(SCI_SETCODEPAGE, SC_CP_UTF8);
-    stage(SCI_SETUNDOCOLLECTION, FALSE);
-    stage(SCI_SETSTATUS, SC_STATUS_OK);
-    stage(SCI_SETMODEVENTMASK, SC_MOD_NONE);
+    auto* rawLoader = reinterpret_cast<Scintilla::ILoader*>(Send(SCI_CREATELOADER, reserve, options));
+    nextMetrics.allocation = LoadElapsed(tick);
+#ifdef MULTIPAD4_TESTING
+    ++LoadTestHooks::loaderCreations;
+    if (rawLoader) ++LoadTestHooks::documentAllocations;
+#endif
+    if (!rawLoader) {
+        style = oldStyle;
+        loadMetrics = oldMetrics;
+        throw std::runtime_error("Cannot allocate the document; the current document was retained.");
+    }
+    LoaderOwner loader{rawLoader};
+
     simd::LineEndings endings{};
     size_t loaded = 0;
     bool previousCR = false;
+#ifdef MULTIPAD4_TESTING
+    int chunkNumber = 0;
+#endif
+    files::Encoding loadedEncoding = files::Encoding::Utf8;
     tick = LoadClock::now();
-    const auto loadedEncoding = produce([&](std::string_view chunk) {
-        auto scanStart = LoadClock::now();
-        auto part = simd::AnalyzeLineEndings(chunk);
-        for (int i = 0; i < 3; ++i)
-            endings.linesCount[i] += part.linesCount[i];
-        if (previousCR && !chunk.empty() && chunk.front() == '\n') {
-            --endings.linesCount[SC_EOL_CR];
-            --endings.linesCount[SC_EOL_LF];
-            ++endings.linesCount[SC_EOL_CRLF];
-        }
-        if (!chunk.empty()) previousCR = chunk.back() == '\r';
-        if (!loaded && !chunk.empty()) {
-            // Estimate once from the first block; cap speculative line storage.
-            const auto estimate =
-                static_cast<size_t>((static_cast<long double>(reserve) / chunk.size()) * (part.totalLineCount - 1)) + 1;
-            stage(SCI_ALLOCATELINES, (std::min)(estimate, size_t(16 * 1024 * 1024)));
-        }
-        loadMetrics.lineScan += LoadElapsed(scanStart);
-        auto insertStart = LoadClock::now();
-        stage(SCI_APPENDTEXT, chunk.size(), reinterpret_cast<LPARAM>(chunk.data()));
-        loadMetrics.insertion += LoadElapsed(insertStart);
-        loaded += chunk.size();
-        auto status = stage(SCI_GETSTATUS);
-        if ((status != SC_STATUS_OK && status < SC_STATUS_WARN_START) ||
-            stage(SCI_GETLENGTH) != static_cast<LRESULT>(loaded))
-            throw std::runtime_error("The complete document could not be loaded; the current document was retained.");
-    });
-    loadMetrics.readDecode = LoadElapsed(tick) - loadMetrics.lineScan - loadMetrics.insertion;
+    try {
+        loadedEncoding = produce([&](std::string_view chunk) {
+            auto scanStart = LoadClock::now();
+            auto part = simd::AnalyzeLineEndings(chunk);
+            for (int i = 0; i < 3; ++i)
+                endings.linesCount[i] += part.linesCount[i];
+            if (previousCR && !chunk.empty() && chunk.front() == '\n') {
+                --endings.linesCount[SC_EOL_CR];
+                --endings.linesCount[SC_EOL_LF];
+                ++endings.linesCount[SC_EOL_CRLF];
+            }
+            if (!chunk.empty()) previousCR = chunk.back() == '\r';
+            nextMetrics.lineScan += LoadElapsed(scanStart);
+
+            auto insertStart = LoadClock::now();
+            constexpr size_t MaxSciChunk = static_cast<size_t>((std::numeric_limits<Sci_Position>::max)());
+            auto addPiece = [&](const char* data, size_t size) {
+                int status = loader.value->AddData(data, static_cast<Sci_Position>(size));
+#ifdef MULTIPAD4_TESTING
+                ++chunkNumber;
+                if (LoadTestHooks::failAddDataOnChunk > 0 && chunkNumber == LoadTestHooks::failAddDataOnChunk) {
+                    LoadTestHooks::failAddDataOnChunk = 0;
+                    status = LoadTestHooks::failAddDataStatus;
+                }
+#endif
+                if (status != SC_STATUS_OK)
+                    throw std::runtime_error(
+                        "The complete document could not be loaded; the current document was retained.");
+            };
+            if (chunk.empty())
+                addPiece("", 0);
+            else {
+                for (size_t offset = 0; offset < chunk.size();) {
+                    const auto partSize = (std::min)(chunk.size() - offset, MaxSciChunk);
+                    addPiece(chunk.data() + offset, partSize);
+                    offset += partSize;
+                }
+            }
+            nextMetrics.insertion += LoadElapsed(insertStart);
+            loaded += chunk.size();
+        });
+    } catch (...) {
+        style = oldStyle;
+        loadMetrics = oldMetrics;
+        throw;
+    }
+    nextMetrics.readDecode = LoadElapsed(tick) - nextMetrics.lineScan - nextMetrics.insertion;
+
+    void* converted = loader.value->ConvertToDocument();
+#ifdef MULTIPAD4_TESTING
+    if (std::exchange(LoadTestHooks::failConvertToDocument, false)) converted = nullptr;
+#endif
+    if (!converted) {
+        style = oldStyle;
+        loadMetrics = oldMetrics;
+        throw std::runtime_error("The complete document could not be loaded; the current document was retained.");
+    }
+    loader.ReleaseOwnership();
+    const auto candidateDocument = reinterpret_cast<LRESULT>(converted);
+    DocumentReference candidateGuard{*this, candidateDocument};
+
     endings.iEOLMode = static_cast<int>(Send(SCI_GETEOLMODE));
     for (int i = 0; i < 3; ++i)
         if (endings.linesCount[i] > endings.linesCount[endings.iEOLMode]) endings.iEOLMode = i;
-    stage(SCI_SETMODEVENTMASK, SC_MODEVENTMASKALL);
-    stage(SCI_SETUNDOCOLLECTION, TRUE);
-    stage(SCI_EMPTYUNDOBUFFER);
-    stage(SCI_SETSAVEPOINT);
+
     const auto oldDocument = Send(SCI_GETDOCPOINTER), readOnly = Send(SCI_GETREADONLY);
     const auto tabWidth = Send(SCI_GETTABWIDTH), indent = Send(SCI_GETINDENT), useTabs = Send(SCI_GETUSETABS);
     const auto oldPosition = Send(SCI_GETCURRENTPOS), oldAnchor = Send(SCI_GETANCHOR);
+    const auto oldFirstLine = Send(SCI_GETFIRSTVISIBLELINE), oldXOffset = Send(SCI_GETXOFFSET);
     const auto changeHistory = Send(SCI_GETCHANGEHISTORY), undoSelection = Send(SCI_GETUNDOSELECTIONHISTORY);
     Send(SCI_ADDREFDOCUMENT, 0, oldDocument);
-    struct DocumentReference {
-        const EditorDocument& editor;
-        LRESULT value;
-        ~DocumentReference() { editor.Send(SCI_RELEASEDOCUMENT, 0, value); }
-    } retained{*this, oldDocument};
-    const bool oldHighlightValid = style.highlightBlockValid;
-    const auto oldHighlightStart = style.highlightBlockStart, oldHighlightEnd = style.highlightBlockEnd;
+    DocumentReference retained{*this, oldDocument};
+
     style.highlightBlockValid = false;
     style.highlightBlockStart = -1;
     style.highlightBlockEnd = -1;
-    Send(SCI_SETDOCPOINTER, 0, stagedDocument);
-    tick = LoadClock::now();
-    try {
-        ConfigureLexer();
-        loadMetrics.configure = LoadElapsed(tick);
-    } catch (...) {
-        style.highlightBlockValid = oldHighlightValid;
-        style.highlightBlockStart = oldHighlightStart;
-        style.highlightBlockEnd = oldHighlightEnd;
+
+    Send(SCI_SETDOCPOINTER, 0, candidateDocument);
+    auto rollbackMount = [&]() noexcept {
+        style = oldStyle;
+        language = oldLanguage;
+        edgeMode = oldEdgeMode;
+        loadMetrics = oldMetrics;
         Send(SCI_SETDOCPOINTER, 0, oldDocument);
+        try {
+            ConfigureDocumentStyle(*this);
+        } catch (...) {
+        }
         Send(SCI_SETSEL, oldAnchor, oldPosition);
+        Send(SCI_SETFIRSTVISIBLELINE, oldFirstLine);
+        Send(SCI_SETXOFFSET, oldXOffset);
+    };
+    try {
+        auto mountedLength = Send(SCI_GETLENGTH);
+#ifdef MULTIPAD4_TESTING
+        if (std::exchange(LoadTestHooks::corruptLoadedLength, false)) ++mountedLength;
+#endif
+        if (mountedLength != static_cast<LRESULT>(loaded))
+            throw std::runtime_error("The complete document could not be loaded; the current document was retained.");
+        Send(SCI_SETCODEPAGE, SC_CP_UTF8);
+        tick = LoadClock::now();
+        ConfigureLexer();
+        nextMetrics.configure = LoadElapsed(tick);
+    } catch (...) {
+        rollbackMount();
         throw;
     }
+
     Send(SCI_SETTABWIDTH, tabWidth);
     Send(SCI_SETINDENT, indent);
     Send(SCI_SETUSETABS, useTabs);
@@ -326,6 +392,7 @@ void EditorDocument::LoadStream(size_t reserve, int additionalDocumentOptions,
     titleDirty = true;
     encoding = loadedEncoding;
     Send(SCI_SETEOLMODE, endings.iEOLMode);
+    Send(SCI_SETUNDOCOLLECTION, TRUE);
     Send(SCI_EMPTYUNDOBUFFER);
     Send(SCI_SETSAVEPOINT);
     Send(SCI_GOTOPOS, 0);
@@ -334,9 +401,11 @@ void EditorDocument::LoadStream(size_t reserve, int additionalDocumentOptions,
     style.occurrences = 0;
     style.occurrencePending = false;
     style.occurrenceRevision = style.revision;
-    loadMetrics.endings = endings;
-    loadMetrics.revision = style.revision;
-    loadMetrics.document = Send(SCI_GETDOCPOINTER);
+    nextMetrics.fileRead = loadMetrics.fileRead;
+    nextMetrics.endings = endings;
+    nextMetrics.revision = style.revision;
+    nextMetrics.document = Send(SCI_GETDOCPOINTER);
+    loadMetrics = nextMetrics;
 }
 void EditorDocument::SetEncoding(files::Encoding value) {
     if (FastView()) {
@@ -357,7 +426,14 @@ std::string EditorDocument::Text() const {
     return text;
 }
 void EditorDocument::ConfigureLexer() {
+#ifdef MULTIPAD4_TESTING
+    ++LoadTestHooks::configureLexerCalls;
+#endif
     ConfigureDocumentStyle(*this);
+#ifdef MULTIPAD4_TESTING
+    if (std::exchange(LoadTestHooks::failConfigureLexer, false))
+        throw std::runtime_error("Injected ConfigureLexer failure.");
+#endif
 }
 
 std::string EditorDocument::Range(size_t start, size_t length) const {
