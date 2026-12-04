@@ -61,6 +61,10 @@ void SearchResultsPane::CommitRows() {
     if (pendingRows.empty()) return;
     auto rows = std::move(pendingRows);
     std::string text;
+    size_t bytes = 0;
+    for (const auto& row : rows)
+        bytes += row.text.size() + 1;
+    text.reserve(bytes);
     for (const auto& row : rows) {
         text += row.text;
         text += '\n';
@@ -174,6 +178,7 @@ bool SearchResultsPane::LoadMore(size_t archive) {
     if (page.ordinary) {
         auto hits = page.hits->Page(page.next, 64);
         std::vector<SearchMatch> matches;
+        matches.reserve(hits.size());
         for (const auto& hit : hits) {
             const auto& sources = page.ordinary->lines;
             auto source = std::lower_bound(sources.begin(), sources.end(), hit.line, [](const auto& line, auto number) {
@@ -204,13 +209,15 @@ bool SearchResultsPane::LoadMore(size_t archive) {
     if (page.file) {
         auto hits = page.hits->Page(page.next, 64);
         std::vector<SearchMatch> matches;
+        matches.reserve(hits.size());
         const auto replacementTargets = page.disk.replacementTargets
                                             ? page.disk.replacementTargets->Page(page.next, hits.size())
                                             : std::vector<files::ReplacementTarget>{};
+        large::Document::ReadSession reader(page.snapshot);
         size_t targetIndex = 0;
         for (const auto& hit : hits) {
             auto begin = (std::max)(hit.lineStart, hit.start > 256 ? hit.start - 256 : 0);
-            auto preview = large::Document::Read(page.snapshot, begin, 2048);
+            auto preview = reader.Read(begin, 2048);
             size_t skip = 0;
             while (skip < preview.size() && (static_cast<unsigned char>(preview[skip]) & 0xC0) == 0x80)
                 ++skip;
