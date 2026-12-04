@@ -1,4 +1,5 @@
 #pragma once
+#include "../src/EditNumbers.h"
 #include "../src/EditorCommands.h"
 #include "../src/StyleManager.h"
 #include "EditDialogTests.h"
@@ -22,6 +23,105 @@ inline void RunEditScopeTests(EditorDocument &d) {
     require(d.Text() == "a   z\tx");
     d.Send(SCI_UNDO);
     require(d.Text() == "a\tz\tx");
+    load("\xF0\x9F\x98\x80\tz\n\xE4\xB8\xAD\tz");
+    ExecuteEditorCommand(d, IDM_EDIT_CONVERTTABS);
+    require(d.Text() == "\xF0\x9F\x98\x80  z\n\xE4\xB8\xAD   z");
+    d.Send(SCI_UNDO);
+    require(d.Text() == "\xF0\x9F\x98\x80\tz\n\xE4\xB8\xAD\tz");
+    load("\xF0\x9F\x98\x80  z\n\xE4\xB8\xAD   z");
+    ExecuteEditorCommand(d, IDM_EDIT_CONVERTSPACES);
+    require(d.Text() == "\xF0\x9F\x98\x80\tz\n\xE4\xB8\xAD\tz");
+    d.Send(SCI_UNDO);
+    require(d.Text() == "\xF0\x9F\x98\x80  z\n\xE4\xB8\xAD   z");
+    load("  a\t \r\n\t b  \r\tc\t");
+    d.Send(SCI_SETSEL, 3, 3);
+    ExecuteEditorCommand(d, IDM_EDIT_TRIMLINES);
+    require(d.Text() == "  a\r\n\t b\r\tc");
+    require(!d.Send(SCI_CANUNDO) || (d.Send(SCI_UNDO), d.Text() == "  a\t \r\n\t b  \r\tc\t" && !d.Send(SCI_CANUNDO)));
+    d.Send(SCI_SETSEL, 3, 3);
+    ExecuteEditorCommand(d, IDM_EDIT_TRIMLEAD);
+    require(d.Text() == "a\t \r\nb  \rc\t");
+    d.Send(SCI_UNDO);
+    require(d.Text() == "  a\t \r\n\t b  \r\tc\t" && !d.Send(SCI_CANUNDO));
+    // Multi-selection trim fallback (main selection [6, 11] only)
+    load("  a  \n  b  ");
+    d.Send(SCI_SETMULTIPLESELECTION, TRUE);
+    d.Send(SCI_CLEARSELECTIONS);
+    d.Send(SCI_SETSEL, 0, 5);
+    d.Send(SCI_ADDSELECTION, 6, 11);
+    ExecuteEditorCommand(d, IDM_EDIT_TRIMLINES);
+    require(d.Text() == "  a  \n  b");
+    d.Send(SCI_SETMULTIPLESELECTION, FALSE);
+    // Multi-line Modify Lines with variables, skip-empty, mixed EOLs, and single undo
+    load("alpha\r\n\nbeta\rgamma");
+    d.Send(SCI_SELECTALL);
+    EditDialogTest::Run(d, IDM_EDIT_MODIFYLINES, [](HWND dialog) {
+        SetDlgItemTextW(dialog, IDC_MODIFY_LINE_PREFIX, L"$(0L):$(0N):$(0I):");
+        SetDlgItemTextW(dialog, IDC_MODIFY_LINE_APPEND, L"!");
+        CheckDlgButton(dialog, IDC_MODIFY_LINE_SKIP_EMPTY, BST_CHECKED);
+    });
+    require(d.Text() == "1:1:0:alpha!\r\n\n3:2:1:beta!\r4:3:2:gamma!");
+    d.Send(SCI_UNDO);
+    require(d.Text() == "alpha\r\n\nbeta\rgamma" && !d.Send(SCI_CANUNDO));
+    // Invalid UTF-8 preserves error semantics
+    load("\xFF\xFE\na");
+    bool invalidUtf8Failed = false;
+    try {
+        ExecuteEditorCommand(d, IDM_EDIT_CONVERTTABS);
+    } catch (const std::runtime_error&) {
+        invalidUtf8Failed = true;
+    }
+    require(invalidUtf8Failed);
+    // Number conversions and increments
+    require(ConvertNumbers("0 10 0xFF 0O17 0b1111_0000 0", 16) == "0 0xa 0xFF 0xf 0xf0 0");
+    require(ConvertNumbers("0 10 0xFF 0O17 0b1010", 2) == "0 0b1010 0b11111111 0b1111 0b1010");
+    require(ConvertNumbers("0 255 0x100", 8) == "0 0O377 0O400");
+    require(ConvertNumbers("0x100", 2) == "0b1_00000000");
+    require(ConvertNumbers("0x1a 0O10 0b101", 10) == "26 8 5");
+    require(ModifyNumber("0x01", false) == "00");
+    require(ModifyNumber("0x00", true) == "0x1");
+    require(ModifyNumber("0x0f", true) == "0x10");
+    require(ModifyNumber("009", true) == "010");
+    // Bookmark/line-marker preservation across batched whitespace, padding, strip, and Modify Lines edits + undo/redo
+    auto testBookmarks = [&](UINT command, const char* input, LRESULT selStart, LRESULT selEnd, const char* expected) {
+        load(input);
+        d.Send(SCI_SETSEL, selStart, selEnd);
+        d.Send(SCI_MARKERDELETEALL, static_cast<WPARAM>(-1));
+        d.Send(SCI_MARKERADD, 0, 0);
+        d.Send(SCI_MARKERADD, 2, 0);
+        if (command == IDM_EDIT_MODIFYLINES) {
+            EditDialogTest::Run(d, command, [](HWND dialog) {
+                SetDlgItemTextW(dialog, IDC_MODIFY_LINE_PREFIX, L">");
+                SetDlgItemTextW(dialog, IDC_MODIFY_LINE_APPEND, L"<");
+                CheckDlgButton(dialog, IDC_MODIFY_LINE_SKIP_EMPTY, BST_UNCHECKED);
+            });
+        } else {
+            ExecuteEditorCommand(d, command);
+        }
+        require(d.Text() == expected);
+        require((d.Send(SCI_MARKERGET, 0) & 1) != 0 && (d.Send(SCI_MARKERGET, 1) & 1) == 0 && (d.Send(SCI_MARKERGET, 2) & 1) != 0);
+        d.Send(SCI_UNDO);
+        require(d.Text() == input && (d.Send(SCI_MARKERGET, 0) & 1) != 0 && (d.Send(SCI_MARKERGET, 2) & 1) != 0);
+        d.Send(SCI_REDO);
+        require(d.Text() == expected && (d.Send(SCI_MARKERGET, 0) & 1) != 0 && (d.Send(SCI_MARKERGET, 2) & 1) != 0);
+        d.Send(SCI_MARKERDELETEALL, static_cast<WPARAM>(-1));
+    };
+    testBookmarks(IDM_EDIT_TRIMLINES, "a  \nb \nc  ", 0, 0, "a\nb\nc");
+    testBookmarks(IDM_EDIT_TRIMLEAD, "  a\n b\n  c", 0, 0, "a\nb\nc");
+    testBookmarks(IDM_EDIT_TRIMLINES, "a  \nb  \nc  ", 0, 6, "a\nb  \nc  ");
+    testBookmarks(IDM_EDIT_PADWITHSPACES, "a\nbbb\nc", 1, 1, "a  \nbbb\nc  ");
+    testBookmarks(IDM_EDIT_STRIP1STCHAR, "ab\ncd\nef", 0, 8, "b\nd\nf");
+    testBookmarks(IDM_EDIT_STRIPLASTCHAR, "ab\ncd\nef", 0, 8, "a\nc\ne");
+    testBookmarks(IDM_EDIT_MODIFYLINES, "a\nb\nc", 0, 5, ">a<\n>b<\n>c<");
+    // Caret/anchor preservation for single-line and empty-selection Pad With Spaces without markers
+    load("a\nbbb");
+    d.Send(SCI_SETSEL, 1, 1);
+    ExecuteEditorCommand(d, IDM_EDIT_PADWITHSPACES);
+    require(d.Text() == "a  \nbbb" && d.Send(SCI_GETCURRENTPOS) == 1 && d.Send(SCI_GETANCHOR) == 1);
+    load("a\nbbb");
+    d.Send(SCI_SETSEL, 2, 4);
+    ExecuteEditorCommand(d, IDM_EDIT_PADWITHSPACES);
+    require(d.Text() == "a  \nbbb" && d.Send(SCI_GETSELECTIONSTART) == 4 && d.Send(SCI_GETSELECTIONEND) == 6);
     load("a   z    q");
     d.Send(SCI_SETSEL, 0, 5);
     ExecuteEditorCommand(d, IDM_EDIT_CONVERTSPACES);

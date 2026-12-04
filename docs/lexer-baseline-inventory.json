@@ -3807,20 +3807,20 @@
       "path": "src/EditAdvanced.cpp",
       "references": [
         {
-          "line": 418,
+          "line": 539,
           "symbols": [
             "GetDocumentLexer",
             "NP2LEX_XML"
           ]
         },
         {
-          "line": 614,
+          "line": 797,
           "symbols": [
             "GetDocumentLexer"
           ]
         },
         {
-          "line": 720,
+          "line": 970,
           "symbols": [
             "GetDocumentLexer"
           ]

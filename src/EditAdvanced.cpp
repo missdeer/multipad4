@@ -13,6 +13,7 @@
 #include "EditRichText.h"
 #include "EditSelection.h"
 #include "EditWhitespace.h"
+#include "SimdText.h"
 #include "StyleManager.h"
 #include "resource.h"
 #include <cctype>
@@ -26,6 +27,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #ifdef MULTIPAD4_TRANSFORM_TEST
 #include "../tests/hooks/EditAdvanced.cpp.01.inc"
 #else
@@ -84,10 +86,82 @@ void PadDocumentLines(EditorDocument& document) {
         --last;
         reduced = true;
     }
+    const auto nextMarked = document.Send(SCI_MARKERNEXT, (std::max)(LRESULT(0), first - 1), -1);
+    const bool hasMarkers = nextMarked >= 0 && nextMarked <= last + 1;
+    if (!hasMarkers && !rectangular && last > first && document.Send(SCI_GETSELECTIONS) <= 1) {
+        const auto rStart = document.Send(SCI_POSITIONFROMLINE, first);
+        const auto rEnd = document.Send(SCI_GETLINEENDPOSITION, last);
+        const auto source = document.Range(static_cast<size_t>(rStart), static_cast<size_t>(rEnd - rStart));
+        if (simd::IsValidUtf8(source)) {
+            const auto tabWidth = static_cast<size_t>(max<LRESULT>(1, document.Send(SCI_GETTABWIDTH)));
+            struct PadLine {
+                std::string_view text, eol;
+                size_t column;
+            };
+            std::vector<PadLine> padLines;
+            padLines.reserve(static_cast<size_t>(last - first + 1));
+            size_t width = 0;
+            size_t pos = 0;
+            while (pos < source.size()) {
+                const auto eolPos = source.find_first_of("\r\n", pos);
+                if (eolPos == std::string::npos) {
+                    const std::string_view lineText(source.data() + pos, source.size() - pos);
+                    const size_t col = simd::MeasureUtf8(lineText, 0, tabWidth).column;
+                    width = (std::max)(width, col);
+                    padLines.push_back({lineText, {}, col});
+                    break;
+                }
+                size_t next = eolPos + 1;
+                if (source[eolPos] == '\r' && next < source.size() && source[next] == '\n') ++next;
+                const std::string_view lineText(source.data() + pos, eolPos - pos);
+                const std::string_view lineEol(source.data() + eolPos, next - eolPos);
+                const size_t col = simd::MeasureUtf8(lineText, 0, tabWidth).column;
+                width = (std::max)(width, col);
+                padLines.push_back({lineText, lineEol, col});
+                pos = next;
+            }
+            if (source.empty() || source.back() == '\r' || source.back() == '\n') padLines.push_back({{}, {}, 0});
+            size_t extraSpaces = 0;
+            for (const auto& item : padLines)
+                extraSpaces += width - item.column;
+            if (extraSpaces > 0) {
+                LRESULT caretDelta = 0, anchorDelta = 0;
+                std::string out;
+                out.reserve(source.size() + extraSpaces);
+                size_t localOffset = 0;
+                for (const auto& item : padLines) {
+                    out.append(item.text);
+                    const size_t pad = width - item.column;
+                    if (pad > 0) {
+                        out.append(pad, ' ');
+                        if (!multipleLines) {
+                            const LRESULT insPos = rStart + static_cast<LRESULT>(localOffset + item.text.size());
+                            if (insPos < caret) caretDelta += static_cast<LRESULT>(pad);
+                            if (insPos < anchor) anchorDelta += static_cast<LRESULT>(pad);
+                        }
+                    }
+                    out.append(item.eol);
+                    localOffset += item.text.size() + item.eol.size();
+                }
+                document.Send(SCI_BEGINUNDOACTION);
+                document.Send(SCI_SETTARGETRANGE, rStart, rEnd);
+                document.Send(SCI_REPLACETARGET, out.size(), reinterpret_cast<LPARAM>(out.data()));
+                if (!multipleLines) document.Send(SCI_SETSEL, anchor + anchorDelta, caret + caretDelta);
+                document.Send(SCI_ENDUNDOACTION);
+            }
+            if (multipleLines) {
+                auto low = document.Send(SCI_POSITIONFROMLINE, first),
+                     high = document.Send(reduced ? SCI_POSITIONFROMLINE : SCI_GETLINEENDPOSITION,
+                                          reduced ? last + 1 : last);
+                document.Send(SCI_SETSEL, caret < anchor ? high : low, caret < anchor ? low : high);
+            }
+            return;
+        }
+    }
     LRESULT width = 0;
     for (auto line = first; line <= last; ++line) {
         auto position = document.Send(rectangular ? SCI_GETLINESELENDPOSITION : SCI_GETLINEENDPOSITION, line);
-        if (position >= 0) width = max(width, document.Send(SCI_GETCOLUMN, position));
+        if (position >= 0) width = max(width, document.Send(SCI_GETCOLUMN, position, line));
     }
     std::string padding(static_cast<size_t>(width), ' ');
     document.Send(SCI_BEGINUNDOACTION);
@@ -100,7 +174,7 @@ void PadDocumentLines(EditorDocument& document) {
                 continue;
             }
         }
-        auto count = width - document.Send(SCI_GETCOLUMN, position);
+        auto count = width - document.Send(SCI_GETCOLUMN, position, line);
         if (count > 0) {
             document.Send(SCI_SETTARGETRANGE, position, position);
             document.Send(SCI_REPLACETARGET, count, reinterpret_cast<LPARAM>(padding.data()));
@@ -121,18 +195,18 @@ std::string Eol(EditorDocument& d) {
     auto e = d.Send(SCI_GETEOLMODE);
     return e == SC_EOL_CRLF ? "\r\n" : e == SC_EOL_LF ? "\n" : "\r";
 }
-struct Line {
-    std::string text, eol;
+struct LineView {
+    std::string_view text, eol;
 };
-std::vector<Line> Lines(const std::string& text) {
+std::vector<LineView> Lines(std::string_view text) {
 #ifdef MULTIPAD4_TRANSFORM_TEST
 #include "../tests/hooks/EditAdvanced.cpp.03.inc"
 #endif
-    std::vector<Line> lines;
+    std::vector<LineView> lines;
     size_t pos = 0;
     while (pos < text.size()) {
         auto end = text.find_first_of("\r\n", pos);
-        if (end == std::string::npos) {
+        if (end == std::string_view::npos) {
             lines.push_back({text.substr(pos), {}});
             break;
         }
@@ -143,22 +217,69 @@ std::vector<Line> Lines(const std::string& text) {
     }
     return lines;
 }
-std::string Join(const std::vector<Line>& lines) {
-    std::string out;
-    for (const auto& line : lines)
-        out += line.text + line.eol;
-    return out;
+struct Utf8Profile {
+    bool validUtf8 = false;
+    bool ascii = false;
+    bool hasHighBmp = false;
+    bool hasSupplementary = false;
+};
+Utf8Profile InspectUtf8(std::string_view text, bool checkOrderConflict) noexcept {
+    Utf8Profile profile;
+    if (simd::IsAscii(text)) {
+        profile.validUtf8 = true;
+        profile.ascii = true;
+        return profile;
+    }
+    if (!simd::IsValidUtf8(text)) return profile;
+    profile.validUtf8 = true;
+    if (checkOrderConflict) {
+        for (unsigned char b : text) {
+            if (b >= 0xEE) {
+                if (b <= 0xEF)
+                    profile.hasHighBmp = true;
+                else
+                    profile.hasSupplementary = true;
+                if (profile.hasHighBmp && profile.hasSupplementary) break;
+            }
+        }
+    }
+    return profile;
 }
-bool Blank(const std::string& text) {
-    return text.find_first_not_of(" \t") == std::string::npos;
+size_t Utf16LengthFromValidUtf8(std::string_view text) noexcept {
+    size_t units = 0;
+    for (unsigned char b : text) {
+        units += ((b & 0xC0) != 0x80) + (b >= 0xF0);
+    }
+    return units;
 }
-void TrimLeft(std::string& text) {
-    auto p = text.find_first_not_of(" \t");
-    text.erase(0, p == std::string::npos ? text.size() : p);
+std::string_view SliceFromColumnUtf8(std::string_view text, LRESULT target, int tab) noexcept {
+    size_t pos = 0;
+    LRESULT column = 0;
+    while (pos < text.size() && column < target) {
+        const auto b = static_cast<unsigned char>(text[pos]);
+        if (b == '\t') {
+            const auto next = column + tab - column % tab;
+            if (next > target) break;
+            column = next;
+            ++pos;
+        } else {
+            ++column;
+            const size_t step = b < 0x80 ? 1 : b < 0xE0 ? 2 : b < 0xF0 ? 3 : 4;
+            pos = (std::min)(pos + step, text.size());
+        }
+    }
+    return text.substr(pos);
 }
-void TrimRight(std::string& text) {
-    auto p = text.find_last_not_of(" \t");
-    text.erase(p == std::string::npos ? 0 : p + 1);
+bool Blank(std::string_view text) noexcept {
+    return text.find_first_not_of(" \t") == std::string_view::npos;
+}
+std::string_view TrimLeftView(std::string_view text) noexcept {
+    const auto p = text.find_first_not_of(" \t");
+    return p == std::string_view::npos ? std::string_view{} : text.substr(p);
+}
+std::string_view TrimRightView(std::string_view text) noexcept {
+    const auto p = text.find_last_not_of(" \t");
+    return p == std::string_view::npos ? std::string_view{} : text.substr(0, p + 1);
 }
 std::string Clipboard(HWND owner) {
     std::wstring text;
@@ -448,6 +569,7 @@ std::string SelectionBytes(const EditorDocument& document, const std::string& te
 }
 std::string Hex(const std::string& text) {
     std::string out;
+    if (!text.empty()) out.reserve(text.size() * 3 - 1);
     for (unsigned char c : text) {
         if (!out.empty()) out += ' ';
         out += "0123456789ABCDEF"[c >> 4];
@@ -455,53 +577,114 @@ std::string Hex(const std::string& text) {
     }
     return out;
 }
-std::string ExpandLineVariables(std::string text, size_t line, size_t index, size_t count, size_t lastDocumentLine) {
-    for (const auto& pair : {std::pair{"L", line}, {"N", index + 1}, {"I", index}}) {
-        for (bool padded : {true, false}) {
-            std::string token = std::string("$(") + (padded ? "0" : "") + pair.first + ")";
-            auto replacement = std::to_string(pair.second);
-            const size_t maximum = std::string_view(pair.first) == "L"   ? lastDocumentLine
-                                   : std::string_view(pair.first) == "I" ? count - 1
-                                                                         : count;
-            if (padded) {
-                const auto width = std::to_string(maximum).size();
-                replacement.insert(0, width > replacement.size() ? width - replacement.size() : 0, '0');
+struct LineTemplate {
+    struct Part {
+        std::string_view literal;
+        enum Kind : uint8_t { Literal, Line, LinePad, Num, NumPad, Index, IndexPad } kind = Literal;
+    };
+    std::vector<Part> parts;
+    size_t widthL = 0, widthN = 0, widthI = 0;
+
+    static size_t Digits(size_t value) noexcept {
+        size_t digits = 1;
+        while (value >= 10) {
+            value /= 10;
+            ++digits;
+        }
+        return digits;
+    }
+
+    static LineTemplate Compile(std::string_view text, size_t count, size_t lastDocumentLine) {
+        LineTemplate tpl;
+        tpl.widthL = Digits(lastDocumentLine);
+        tpl.widthN = Digits(count);
+        tpl.widthI = Digits(count > 0 ? count - 1 : 0);
+        if (text.find("$(") == std::string_view::npos) {
+            if (!text.empty()) tpl.parts.push_back({text, Part::Literal});
+            return tpl;
+        }
+        size_t pos = 0;
+        while (pos < text.size()) {
+            const auto next = text.find("$(", pos);
+            if (next == std::string_view::npos) {
+                tpl.parts.push_back({text.substr(pos), Part::Literal});
+                break;
             }
-            size_t position = 0;
-            while ((position = text.find(token, position)) != std::string::npos) {
-                text.replace(position, token.size(), replacement);
-                position += replacement.size();
+            if (next > pos) tpl.parts.push_back({text.substr(pos, next - pos), Part::Literal});
+            const auto tail = text.substr(next);
+            Part::Kind kind = Part::Literal;
+            size_t tokLen = 0;
+            if (tail.starts_with("$(0L)")) {
+                kind = Part::LinePad;
+                tokLen = 5;
+            } else if (tail.starts_with("$(L)")) {
+                kind = Part::Line;
+                tokLen = 4;
+            } else if (tail.starts_with("$(0N)")) {
+                kind = Part::NumPad;
+                tokLen = 5;
+            } else if (tail.starts_with("$(N)")) {
+                kind = Part::Num;
+                tokLen = 4;
+            } else if (tail.starts_with("$(0I)")) {
+                kind = Part::IndexPad;
+                tokLen = 5;
+            } else if (tail.starts_with("$(I)")) {
+                kind = Part::Index;
+                tokLen = 4;
+            }
+            if (tokLen) {
+                tpl.parts.push_back({{}, kind});
+                pos = next + tokLen;
+            } else {
+                tpl.parts.push_back({text.substr(next, 2), Part::Literal});
+                pos = next + 2;
             }
         }
+        return tpl;
     }
-    return text;
-}
-std::string Justify(std::string text, size_t width) {
-    TrimLeft(text);
-    TrimRight(text);
-    std::vector<std::string> words;
-    for (size_t i = 0; i < text.size();) {
-        auto end = text.find_first_of(" \t", i);
-        if (end == std::string::npos) end = text.size();
-        if (end > i) words.push_back(text.substr(i, end - i));
-        i = text.find_first_not_of(" \t", end);
-        if (i == std::string::npos) break;
-    }
-    if (words.size() < 2) return text;
-    size_t letters = 0;
-    for (const auto& word : words)
-        letters += TRANSFORM_WIDE(word).size();
-    size_t spaces = width > letters ? width - letters : words.size() - 1;
-    std::string out;
-    for (size_t i = 0; i < words.size(); ++i) {
-        out += words[i];
-        if (i + 1 < words.size()) {
-            size_t gap = spaces / (words.size() - 1) + (i >= (words.size() - 1) - spaces % (words.size() - 1));
-            out.append(gap, ' ');
+
+    void AppendTo(std::string& out, size_t line, size_t index) const {
+        char buf[32];
+        for (const auto& part : parts) {
+            if (part.kind == Part::Literal) {
+                out.append(part.literal);
+                continue;
+            }
+            size_t value = 0, pad = 0;
+            switch (part.kind) {
+            case Part::Line:
+                value = line;
+                break;
+            case Part::LinePad:
+                value = line;
+                pad = widthL;
+                break;
+            case Part::Num:
+                value = index + 1;
+                break;
+            case Part::NumPad:
+                value = index + 1;
+                pad = widthN;
+                break;
+            case Part::Index:
+                value = index;
+                break;
+            case Part::IndexPad:
+                value = index;
+                pad = widthI;
+                break;
+            default:
+                break;
+            }
+            auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), value);
+            (void)ec;
+            const size_t len = static_cast<size_t>(ptr - buf);
+            if (pad > len) out.append(pad - len, '0');
+            out.append(buf, len);
         }
     }
-    return out;
-}
+};
 
 } // namespace
 void LoadEditPreferences(const AppSettings& settings) {
@@ -681,6 +864,73 @@ bool ExecuteAdvancedEdit(EditorDocument& d, UINT id) {
                 if (end < d.Send(SCI_GETLINEENDPOSITION, last)) --last;
             }
         }
+        const auto nextMarked = d.Send(SCI_MARKERNEXT, (std::max)(LRESULT(0), first - 1), -1);
+        const bool hasMarkers = nextMarked >= 0 && nextMarked <= last + 1;
+        if (!hasMarkers && first < last && d.Send(SCI_GETSELECTIONS) <= 1) {
+            const auto rStart = d.Send(SCI_POSITIONFROMLINE, first);
+            const auto rEnd = d.Send(SCI_GETLINEENDPOSITION, last);
+            const auto source = d.Range(static_cast<size_t>(rStart), static_cast<size_t>(rEnd - rStart));
+            if (simd::IsValidUtf8(source)) {
+                const auto oldCaret = d.Send(SCI_GETCURRENTPOS), oldAnchor = d.Send(SCI_GETANCHOR);
+                LRESULT caretDelta = 0, anchorDelta = 0;
+                std::string out;
+                out.reserve(source.size());
+                bool changed = false;
+                auto stripLine = [&](std::string_view lineText, std::string_view lineEol, size_t lineOffset) {
+                    if (!lineText.empty()) {
+                        changed = true;
+                        size_t delOffset = 0, delLen = 0;
+                        if (id == IDM_EDIT_STRIP1STCHAR) {
+                            const auto b = static_cast<unsigned char>(lineText.front());
+                            delLen = (std::min)(lineText.size(), size_t(b < 0x80   ? 1
+                                                                        : b < 0xE0 ? 2
+                                                                        : b < 0xF0 ? 3
+                                                                                   : 4));
+                            out.append(lineText.substr(delLen));
+                        } else {
+                            size_t charStart = lineText.size() - 1;
+                            while (charStart > 0 && (static_cast<unsigned char>(lineText[charStart]) & 0xC0) == 0x80)
+                                --charStart;
+                            delOffset = charStart;
+                            delLen = lineText.size() - charStart;
+                            out.append(lineText.substr(0, charStart));
+                        }
+                        const LRESULT delStart = rStart + static_cast<LRESULT>(lineOffset + delOffset);
+                        const LRESULT delEnd = delStart + static_cast<LRESULT>(delLen);
+                        if (oldCaret >= delEnd)
+                            caretDelta += static_cast<LRESULT>(delLen);
+                        else if (oldCaret > delStart)
+                            caretDelta += oldCaret - delStart;
+                        if (oldAnchor >= delEnd)
+                            anchorDelta += static_cast<LRESULT>(delLen);
+                        else if (oldAnchor > delStart)
+                            anchorDelta += oldAnchor - delStart;
+                    }
+                    out.append(lineEol);
+                };
+                size_t pos = 0;
+                while (pos < source.size()) {
+                    const auto eolPos = source.find_first_of("\r\n", pos);
+                    if (eolPos == std::string::npos) {
+                        stripLine(std::string_view(source.data() + pos, source.size() - pos), {}, pos);
+                        break;
+                    }
+                    size_t next = eolPos + 1;
+                    if (source[eolPos] == '\r' && next < source.size() && source[next] == '\n') ++next;
+                    stripLine(std::string_view(source.data() + pos, eolPos - pos),
+                              std::string_view(source.data() + eolPos, next - eolPos), pos);
+                    pos = next;
+                }
+                if (changed) {
+                    d.Send(SCI_BEGINUNDOACTION);
+                    d.Send(SCI_SETTARGETRANGE, rStart, rEnd);
+                    d.Send(SCI_REPLACETARGET, out.size(), reinterpret_cast<LPARAM>(out.data()));
+                    d.Send(SCI_SETSEL, oldAnchor - anchorDelta, oldCaret - caretDelta);
+                    d.Send(SCI_ENDUNDOACTION);
+                }
+                return true;
+            }
+        }
         d.Send(SCI_BEGINUNDOACTION);
         for (auto line = last; line >= first; --line) {
             auto begin = d.Send(SCI_POSITIONFROMLINE, line), finish = d.Send(SCI_GETLINEENDPOSITION, line);
@@ -854,6 +1104,7 @@ bool ExecuteAdvancedEdit(EditorDocument& d, UINT id) {
         r.start = d.Send(SCI_POSITIONFROMLINE, d.Send(SCI_LINEFROMPOSITION, r.start));
         const auto text = Text(d, r);
         out.clear();
+        out.reserve(text.size());
         const auto eol = Eol(d);
         for (size_t i = 0; i < text.size(); ++i) {
             if (text[i] == '\r' || text[i] == '\n') {
@@ -967,12 +1218,9 @@ bool ExecuteAdvancedEdit(EditorDocument& d, UINT id) {
         r.end = lastLine + 1 < d.Send(SCI_GETLINECOUNT) ? d.Send(SCI_POSITIONFROMLINE, lastLine + 1)
                                                         : d.Send(SCI_GETLENGTH);
     }
-    auto lines = Lines(Text(d, r));
+    const std::string source = Text(d, r);
+    auto lines = Lines(source);
     if (lines.empty() && id == IDM_EDIT_MODIFYLINES) lines.push_back({"", ""});
-    std::unordered_map<std::string, size_t> duplicateCount;
-    if (id == IDM_EDIT_MERGEDUPLICATELINE || id == IDM_EDIT_REMOVEDUPLICATELINE)
-        for (const auto& line : lines)
-            ++duplicateCount[line.text];
     Options options;
     options.columnSort = rectangular;
     if (id == IDM_EDIT_SORTLINES || id == IDM_EDIT_MODIFYLINES || id == IDM_EDIT_ALIGN || id == IDM_EDIT_COLUMNWRAP) {
@@ -984,50 +1232,129 @@ bool ExecuteAdvancedEdit(EditorDocument& d, UINT id) {
     }
     if (id == IDM_EDIT_MODIFYLINES) {
         if (options.prefix.empty() && options.suffix.empty()) return true;
-        struct Insertion {
-            LRESULT start, end;
-            std::string prefix, suffix;
-        };
-        std::vector<Insertion> lineInsertions;
-        lineInsertions.reserve(lines.size());
-        auto position = r.start;
-        size_t modified = 0;
         const auto firstLine = d.Send(SCI_LINEFROMPOSITION, r.start);
-        for (size_t i = 0; i < lines.size(); ++i) {
+        const size_t totalLines = lines.size();
+        const size_t lastDocLine = static_cast<size_t>(firstLine) + totalLines;
+        const auto prefixTpl = LineTemplate::Compile(options.prefix, totalLines, lastDocLine);
+        const auto suffixTpl = LineTemplate::Compile(options.suffix, totalLines, lastDocLine);
+        const auto nextMarked = d.Send(SCI_MARKERNEXT, (std::max)(LRESULT(0), firstLine - 1), -1);
+        const bool hasMarkers = nextMarked >= 0 && nextMarked <= firstLine + static_cast<LRESULT>(totalLines);
+        if (hasMarkers || (totalLines == 1 && oldCaret == oldAnchor)) {
+            struct LineEdit {
+                LRESULT start, end;
+                size_t lineNumber, modIndex;
+            };
+            std::vector<LineEdit> edits;
+            edits.reserve(totalLines);
+            LRESULT pos = r.start;
+            size_t modified = 0;
+            for (size_t i = 0; i < totalLines; ++i) {
+                const auto& line = lines[i];
+                const LRESULT lineEnd = pos + static_cast<LRESULT>(line.text.size());
+                if (!options.skip || !line.text.empty()) {
+                    edits.push_back({pos, lineEnd, static_cast<size_t>(firstLine) + i + 1, modified});
+                    ++modified;
+                }
+                pos = lineEnd + static_cast<LRESULT>(line.eol.size());
+            }
+            if (!edits.empty()) {
+                std::string prefixBuf, suffixBuf;
+                d.Send(SCI_BEGINUNDOACTION);
+                for (auto it = edits.rbegin(); it != edits.rend(); ++it) {
+                    suffixBuf.clear();
+                    suffixTpl.AppendTo(suffixBuf, it->lineNumber, it->modIndex);
+                    if (!suffixBuf.empty()) {
+                        d.Send(SCI_SETTARGETRANGE, it->end, it->end);
+                        d.Send(SCI_REPLACETARGET, suffixBuf.size(), reinterpret_cast<LPARAM>(suffixBuf.data()));
+                    }
+                    prefixBuf.clear();
+                    prefixTpl.AppendTo(prefixBuf, it->lineNumber, it->modIndex);
+                    if (!prefixBuf.empty()) {
+                        d.Send(SCI_SETTARGETRANGE, it->start, it->start);
+                        d.Send(SCI_REPLACETARGET, prefixBuf.size(), reinterpret_cast<LPARAM>(prefixBuf.data()));
+                    }
+                }
+                d.Send(SCI_ENDUNDOACTION);
+            }
+            if (oldCaret != oldAnchor) {
+                auto start = d.Send(SCI_POSITIONFROMLINE, firstLine),
+                     end = d.Send(SCI_POSITIONFROMLINE, firstLine + totalLines);
+                d.Send(SCI_SETSEL, oldCaret < oldAnchor ? end : start, oldCaret < oldAnchor ? start : end);
+            }
+            return true;
+        }
+        out.clear();
+        out.reserve(source.size() + totalLines * (options.prefix.size() + options.suffix.size()));
+        size_t modified = 0;
+        for (size_t i = 0; i < totalLines; ++i) {
             const auto& line = lines[i];
-            auto end = position + static_cast<LRESULT>(line.text.size());
             if (!options.skip || !line.text.empty()) {
-                lineInsertions.push_back({position, end,
-                                          ExpandLineVariables(options.prefix, firstLine + i + 1, modified, lines.size(),
-                                                              firstLine + lines.size()),
-                                          ExpandLineVariables(options.suffix, firstLine + i + 1, modified, lines.size(),
-                                                              firstLine + lines.size())});
+                prefixTpl.AppendTo(out, static_cast<size_t>(firstLine) + i + 1, modified);
+                out.append(line.text);
+                suffixTpl.AppendTo(out, static_cast<size_t>(firstLine) + i + 1, modified);
                 ++modified;
+            } else {
+                out.append(line.text);
             }
-            position = end + static_cast<LRESULT>(line.eol.size());
+            out.append(line.eol);
         }
-        d.Send(SCI_BEGINUNDOACTION);
-        for (auto item = lineInsertions.rbegin(); item != lineInsertions.rend(); ++item) {
-            if (!item->suffix.empty()) {
-                d.Send(SCI_SETTARGETRANGE, item->end, item->end);
-                d.Send(SCI_REPLACETARGET, item->suffix.size(), reinterpret_cast<LPARAM>(item->suffix.data()));
-            }
-            if (!item->prefix.empty()) {
-                d.Send(SCI_SETTARGETRANGE, item->start, item->start);
-                d.Send(SCI_REPLACETARGET, item->prefix.size(), reinterpret_cast<LPARAM>(item->prefix.data()));
-            }
-        }
-        d.Send(SCI_ENDUNDOACTION);
+        Replace(d, r, out);
         if (oldCaret != oldAnchor) {
             auto start = d.Send(SCI_POSITIONFROMLINE, firstLine),
-                 end = d.Send(SCI_POSITIONFROMLINE, firstLine + lines.size());
+                 end = d.Send(SCI_POSITIONFROMLINE, firstLine + totalLines);
             d.Send(SCI_SETSEL, oldCaret < oldAnchor ? end : start, oldCaret < oldAnchor ? start : end);
         }
         return true;
     }
     const int tab = static_cast<int>(d.Send(SCI_GETTABWIDTH));
-    size_t minIndent = SIZE_MAX;
-    if (id == IDM_EDIT_ALIGN) {
+    const auto finalEol = lines.empty() ? std::string_view{} : lines.back().eol;
+    const auto eol = Eol(d);
+    size_t emittedLines = 0;
+    out.clear();
+    if (id == IDM_EDIT_MERGEBLANKLINES || id == IDM_EDIT_REMOVEBLANKLINES) {
+        out.reserve(source.size());
+        bool wasBlank = false;
+        std::string_view pendingEol;
+        for (const auto& line : lines) {
+            if (Blank(line.text)) {
+                if (id == IDM_EDIT_REMOVEBLANKLINES) continue;
+                if (wasBlank) continue;
+                wasBlank = true;
+            } else
+                wasBlank = false;
+            if (emittedLines) out.append(pendingEol);
+            out.append(line.text);
+            pendingEol = line.eol;
+            ++emittedLines;
+        }
+        if (emittedLines) out.append(finalEol);
+    } else if (id == IDM_EDIT_MERGEDUPLICATELINE) {
+        out.reserve(source.size());
+        std::unordered_set<std::string_view> seen;
+        seen.reserve(lines.size());
+        for (const auto& line : lines) {
+            if (!seen.insert(line.text).second) continue;
+            if (emittedLines) out.append(eol);
+            out.append(line.text);
+            ++emittedLines;
+        }
+        if (emittedLines) out.append(finalEol);
+    } else if (id == IDM_EDIT_REMOVEDUPLICATELINE) {
+        out.reserve(source.size());
+        std::unordered_map<std::string_view, size_t> duplicateCount;
+        duplicateCount.reserve(lines.size());
+        for (const auto& line : lines)
+            ++duplicateCount[line.text];
+        for (const auto& line : lines) {
+            if (duplicateCount[line.text] > 1) continue;
+            if (emittedLines) out.append(eol);
+            out.append(line.text);
+            ++emittedLines;
+        }
+        if (emittedLines) out.append(finalEol);
+    } else if (id == IDM_EDIT_ALIGN) {
+        const auto profile = InspectUtf8(source, false);
+        size_t minIndent = SIZE_MAX;
         for (const auto& line : lines) {
             if (Blank(line.text)) continue;
             size_t indent = 0;
@@ -1042,235 +1369,231 @@ bool ExecuteAdvancedEdit(EditorDocument& d, UINT id) {
             minIndent = min(minIndent, indent);
         }
         if (minIndent == SIZE_MAX) minIndent = 0;
-    }
-    auto displayWidth = [&](const std::string& text) {
+        auto displayWidth = [&](std::string_view text) -> size_t {
 #ifdef MULTIPAD4_TRANSFORM_TEST
 #include "../tests/hooks/EditAdvanced.cpp.05.inc"
 #endif
-        auto wide = TRANSFORM_WIDE(text);
-        size_t column = 0;
-        for (size_t i = 0; i < wide.size(); ++i) {
-            if (wide[i] == L'\t')
-                column += tab - column % tab;
-            else {
-                ++column;
-                if (wide[i] >= 0xD800 && wide[i] <= 0xDBFF && i + 1 < wide.size()) ++i;
+            if (profile.ascii) {
+                size_t column = 0;
+                for (char ch : text)
+                    column += ch == '\t' ? (tab - column % tab) : 1;
+                return column;
             }
-        }
-        return column;
-    };
-    size_t width = 0;
-    if (id == IDM_EDIT_ALIGN)
+            if (profile.validUtf8) return simd::MeasureUtf8(text, 0, static_cast<size_t>(tab)).column;
+            auto wide = TRANSFORM_WIDE(std::string(text));
+            size_t column = 0;
+            for (size_t i = 0; i < wide.size(); ++i) {
+                if (wide[i] == L'\t')
+                    column += tab - column % tab;
+                else {
+                    ++column;
+                    if (wide[i] >= 0xD800 && wide[i] <= 0xDBFF && i + 1 < wide.size()) ++i;
+                }
+            }
+            return column;
+        };
+        size_t width = 0;
         for (const auto& line : lines)
             width = max(width, displayWidth(line.text));
-    const auto finalEol = lines.empty() ? std::string{} : lines.back().eol;
-    std::vector<Line> result;
-    result.reserve(lines.size());
-    std::set<std::string> seen;
-    bool wasBlank = false;
-    auto eol = Eol(d);
-    size_t lineIndex = 0, modifiedIndex = 0;
-    const auto firstDocumentLine = d.Send(SCI_LINEFROMPOSITION, r.start);
-    for (auto& line : lines) {
-        const size_t currentLine = firstDocumentLine + lineIndex++ + 1;
-        switch (id) {
-        case IDM_EDIT_TRIMLINES:
-            TrimRight(line.text);
-            break;
-        case IDM_EDIT_TRIMLEAD:
-            TrimLeft(line.text);
-            break;
-        case IDM_EDIT_STRIP1STCHAR: {
-            auto wide = TRANSFORM_WIDE(line.text);
-            if (!wide.empty()) {
-                size_t count = wide.size() > 1 && wide[0] >= 0xD800 && wide[0] <= 0xDBFF ? 2 : 1;
-                wide.erase(0, count);
+        const size_t contentWidth = width > minIndent ? width - minIndent : width;
+        out.reserve(source.size() + lines.size() * (minIndent + (options.align == IDC_ALIGN_LEFT ? 0 : 8)));
+        std::vector<std::string_view> words;
+        words.reserve(16);
+        for (size_t i = 0; i < lines.size(); ++i) {
+            const auto& line = lines[i];
+            const std::string_view trimmed = TrimRightView(TrimLeftView(line.text));
+            if (trimmed.empty()) {
+                out.append(line.eol);
+                ++emittedLines;
+                continue;
             }
-            line.text = files::ToUtf8(wide);
-            break;
-        }
-        case IDM_EDIT_STRIPLASTCHAR: {
-            auto wide = TRANSFORM_WIDE(line.text);
-            if (!wide.empty()) {
-                wchar_t last = wide.back();
-                wide.pop_back();
-                if (last >= 0xDC00 && last <= 0xDFFF && !wide.empty()) wide.pop_back();
-            }
-            line.text = files::ToUtf8(wide);
-            break;
-        }
-        case IDM_EDIT_PADWITHSPACES:
-            line.text.append(width - displayWidth(line.text), ' ');
-            break;
-        case IDM_EDIT_COMPRESSWS: {
-            TrimLeft(line.text);
-            TrimRight(line.text);
-            std::string compressed;
-            bool blank = false;
-            for (char c : line.text) {
-                if (c == ' ' || c == '\t') {
-                    if (!blank) compressed += ' ';
-                    blank = true;
-                } else {
-                    compressed += c;
-                    blank = false;
+            words.clear();
+            size_t letters = 0;
+            size_t wordUtf16Sum = 0;
+            for (size_t pos = 0; pos < trimmed.size();) {
+                const auto endPos = trimmed.find_first_of(" \t", pos);
+                const auto stop = endPos == std::string_view::npos ? trimmed.size() : endPos;
+                if (stop > pos) {
+                    const auto word = trimmed.substr(pos, stop - pos);
+                    words.push_back(word);
+                    letters += word.size();
+                    wordUtf16Sum += profile.ascii       ? word.size()
+                                    : profile.validUtf8 ? Utf16LengthFromValidUtf8(word)
+                                                        : TRANSFORM_WIDE(std::string(word)).size();
                 }
+                pos = trimmed.find_first_not_of(" \t", stop);
+                if (pos == std::string_view::npos) break;
             }
-            line.text = compressed;
-            break;
-        }
-        case IDM_EDIT_CONVERTTABS:
-        case IDM_EDIT_CONVERTTABS2: {
-            std::string converted;
-            int column = 0;
-            bool leading = true;
-            for (char c : line.text) {
-                if (c == '\t' && (id == IDM_EDIT_CONVERTTABS || leading)) {
-                    int spaces = tab - column % tab;
-                    converted.append(spaces, ' ');
-                    column += spaces;
-                } else {
-                    converted += c;
-                    ++column;
+            const size_t compactUtf16Len = wordUtf16Sum + (words.size() > 1 ? words.size() - 1 : 0);
+            if (options.align == IDC_ALIGN_RIGHT) {
+                const size_t pad = contentWidth > compactUtf16Len ? contentWidth - compactUtf16Len : 0;
+                out.append(minIndent + pad, ' ');
+                for (size_t w = 0; w < words.size(); ++w) {
+                    if (w) out.push_back(' ');
+                    out.append(words[w]);
                 }
-                if (c != ' ' && c != '\t') leading = false;
-            }
-            line.text = converted;
-            break;
-        }
-        case IDM_EDIT_CONVERTSPACES:
-        case IDM_EDIT_CONVERTSPACES2: {
-            std::string converted;
-            size_t column = 0;
-            bool leading = true;
-            for (size_t i = 0; i < line.text.size();) {
-                if (line.text[i] == ' ' && (id == IDM_EDIT_CONVERTSPACES || leading)) {
-                    size_t count = 0;
-                    while (i + count < line.text.size() && line.text[i + count] == ' ')
-                        ++count;
-                    while (count) {
-                        size_t step = tab - column % tab;
-                        if (count >= step && step > 1) {
-                            converted += '\t';
-                            column += step;
-                            i += step;
-                            count -= step;
-                        } else {
-                            converted += ' ';
-                            ++column;
-                            ++i;
-                            --count;
-                        }
+            } else if (options.align == IDC_ALIGN_CENTER) {
+                const size_t pad = contentWidth > compactUtf16Len ? (contentWidth - compactUtf16Len) / 2 : 0;
+                out.append(minIndent + pad, ' ');
+                for (size_t w = 0; w < words.size(); ++w) {
+                    if (w) out.push_back(' ');
+                    out.append(words[w]);
+                }
+            } else if ((options.align == IDC_ALIGN_JUSTIFY || options.align == IDC_ALIGN_JUSTIFY_PAR) &&
+                       words.size() >= 2) {
+                const bool finalParagraphLine = i + 1 >= lines.size() || Blank(lines[i + 1].text);
+                if (options.align != IDC_ALIGN_JUSTIFY_PAR || !finalParagraphLine || lines.size() == 1 ||
+                    letters * 4 > contentWidth * 3) {
+                    const size_t spaces = contentWidth > wordUtf16Sum ? contentWidth - wordUtf16Sum : words.size() - 1;
+                    out.append(minIndent, ' ');
+                    const size_t gaps = words.size() - 1;
+                    const size_t baseGap = spaces / gaps;
+                    const size_t extraThreshold = gaps - spaces % gaps;
+                    for (size_t w = 0; w < words.size(); ++w) {
+                        out.append(words[w]);
+                        if (w < gaps) out.append(baseGap + (w >= extraThreshold ? 1 : 0), ' ');
                     }
                 } else {
-                    char c = line.text[i++];
-                    converted += c;
-                    column = c == '\t' ? column + tab - column % tab : column + 1;
-                    if (c != '\t' && c != ' ') leading = false;
+                    out.append(minIndent, ' ');
+                    for (size_t w = 0; w < words.size(); ++w) {
+                        if (w) out.push_back(' ');
+                        out.append(words[w]);
+                    }
+                }
+            } else {
+                out.append(minIndent, ' ');
+                for (size_t w = 0; w < words.size(); ++w) {
+                    if (w) out.push_back(' ');
+                    out.append(words[w]);
                 }
             }
-            line.text = converted;
-            break;
+            out.append(line.eol);
+            ++emittedLines;
         }
-        case IDM_EDIT_MERGEBLANKLINES:
-            if (Blank(line.text)) {
-                if (wasBlank) continue;
-                wasBlank = true;
-            } else
-                wasBlank = false;
-            break;
-        case IDM_EDIT_REMOVEBLANKLINES:
-            if (Blank(line.text)) continue;
-            break;
-        case IDM_EDIT_MERGEDUPLICATELINE:
-            if (!seen.insert(line.text).second) continue;
-            break;
-        case IDM_EDIT_REMOVEDUPLICATELINE:
-            if (duplicateCount[line.text] > 1) continue;
-            break;
-        case IDM_EDIT_LINECOMMENT: {
-            std::string marker = d.language == L"Python" ? "#" : "//";
-            auto start = line.text.find_first_not_of(" \t");
-            if (start == std::string::npos) start = 0;
-            if (line.text.compare(start, marker.size(), marker) == 0) {
-                line.text.erase(start, marker.size());
-                if (start < line.text.size() && line.text[start] == ' ') line.text.erase(start, 1);
-            } else
-                line.text.insert(start, marker + " ");
-            break;
-        }
-        case IDM_EDIT_MODIFYLINES:
-            if (!(options.skip && line.text.empty())) {
-                line.text = ExpandLineVariables(options.prefix, currentLine, modifiedIndex, lines.size(),
-                                                firstDocumentLine + lines.size()) +
-                            line.text +
-                            ExpandLineVariables(options.suffix, currentLine, modifiedIndex, lines.size(),
-                                                firstDocumentLine + lines.size());
-                ++modifiedIndex;
-            }
-            break;
-        case IDM_EDIT_ALIGN: {
-            TrimLeft(line.text);
-            TrimRight(line.text);
-            if (line.text.empty()) break;
-            // Upstream normalizes word separators before measuring alignment.
-            line.text = Justify(line.text, TRANSFORM_WIDE(line.text).size());
-            auto normalized = line.text;
-            std::string compact;
-            bool whitespace = false;
-            for (char character : normalized) {
-                if (character == ' ' || character == '\t') {
-                    if (!whitespace) compact += ' ';
-                    whitespace = true;
-                } else {
-                    compact += character;
-                    whitespace = false;
-                }
-            }
-            line.text = compact;
-            size_t contentWidth = width > minIndent ? width - minIndent : width;
-            size_t length = TRANSFORM_WIDE(line.text).size();
-            if (options.align == IDC_ALIGN_RIGHT)
-                line.text.insert(0, contentWidth > length ? contentWidth - length : 0, ' ');
-            else if (options.align == IDC_ALIGN_CENTER)
-                line.text.insert(0, contentWidth > length ? (contentWidth - length) / 2 : 0, ' ');
-            else if (options.align == IDC_ALIGN_JUSTIFY || options.align == IDC_ALIGN_JUSTIFY_PAR) {
-                bool finalParagraphLine = lineIndex >= lines.size() || Blank(lines[lineIndex].text);
-                size_t letters = 0;
-                for (char character : line.text)
-                    if (character != ' ' && character != '\t') ++letters;
-                if (options.align != IDC_ALIGN_JUSTIFY_PAR || !finalParagraphLine || lines.size() == 1 ||
-                    letters * 4 > contentWidth * 3)
-                    line.text = Justify(line.text, contentWidth);
-            }
-            line.text.insert(0, minIndent, ' ');
-            break;
-        }
-        }
-        result.push_back(std::move(line));
-    }
-    if (id == IDM_EDIT_SORTLINES) {
-        auto fullKey = [&](const Line& line) {
-            auto wide = TRANSFORM_WIDE(line.text);
-            if (options.ignoreCase && !wide.empty()) {
-                int size = LCMapStringEx(LOCALE_NAME_USER_DEFAULT, LCMAP_UPPERCASE, wide.data(),
-                                         static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr, 0);
-                std::wstring mapped(size, L'\0');
-                if (size && LCMapStringEx(LOCALE_NAME_USER_DEFAULT, LCMAP_UPPERCASE, wide.data(),
-                                          static_cast<int>(wide.size()), mapped.data(), size, nullptr, nullptr, 0))
-                    wide = std::move(mapped);
-            }
-            return wide;
+    } else if (id == IDM_EDIT_SORTLINES) {
+        const auto profile = (!options.ignoreCase && !options.logical)
+                                 ? InspectUtf8(source, options.order == IDC_SORT_ASC || options.order == IDC_SORT_DESC)
+                                 : Utf8Profile{};
+        const bool canUseUtf8 = !options.ignoreCase && !options.logical && profile.validUtf8 &&
+                                (options.order == IDC_SORT_NONE || options.order == IDC_SORT_SHUFFLE ||
+                                 !(profile.hasHighBmp && profile.hasSupplementary));
+        const LRESULT targetCol = rectangular ? min(caretColumn, anchorColumn) : caretColumn;
+        const bool adjacentDup = (options.order == IDC_SORT_ASC || options.order == IDC_SORT_DESC) &&
+                                 !options.columnSort && !options.group && !options.logical;
+        out.reserve(source.size());
+        auto emitSortedLine = [&](std::string_view text) {
+            if (emittedLines) out.append(eol);
+            out.append(text);
+            ++emittedLines;
         };
-        auto key = [&](std::wstring wide) {
-            if (options.columnSort) {
+        if (canUseUtf8 && !options.columnSort && !options.group) {
+            std::vector<std::string_view> keys;
+            keys.reserve(lines.size());
+            for (const auto& line : lines)
+                keys.push_back(line.text);
+            if (options.order == IDC_SORT_SHUFFLE) {
+                std::mt19937 engine(std::random_device{}());
+                std::shuffle(keys.begin(), keys.end(), engine);
+            } else if (options.order != IDC_SORT_NONE) {
+                std::stable_sort(keys.begin(), keys.end(), [&](std::string_view a, std::string_view b) {
+                    return options.order == IDC_SORT_DESC ? a.compare(b) > 0 : a.compare(b) < 0;
+                });
+            }
+            if (adjacentDup && (options.remove || options.unique || options.merge)) {
+                for (size_t i = 0; i < keys.size();) {
+                    size_t j = i + 1;
+                    while (j < keys.size() && keys[j] == keys[i])
+                        ++j;
+                    const size_t runLen = j - i;
+                    if (!((options.remove && runLen > 1) || (options.unique && runLen == 1))) {
+                        if (options.merge)
+                            emitSortedLine(keys[i]);
+                        else
+                            for (size_t k = i; k < j; ++k)
+                                emitSortedLine(keys[k]);
+                    }
+                    i = j;
+                }
+            } else if (options.remove || options.unique || options.merge) {
+                std::unordered_map<std::string_view, size_t> count;
+                if (options.remove || options.unique) {
+                    count.reserve(keys.size());
+                    for (std::string_view k : keys)
+                        ++count[k];
+                }
+                std::unordered_set<std::string_view> emitted;
+                if (options.merge) emitted.reserve(keys.size());
+                for (std::string_view k : keys) {
+                    if ((options.remove && count[k] > 1) || (options.unique && count[k] == 1) ||
+                        (options.merge && !emitted.insert(k).second))
+                        continue;
+                    emitSortedLine(k);
+                }
+            } else {
+                for (std::string_view k : keys)
+                    emitSortedLine(k);
+            }
+        } else if (canUseUtf8) {
+            struct Utf8SortItem {
+                std::string_view full, key, ext;
+            };
+            std::vector<Utf8SortItem> items;
+            items.reserve(lines.size());
+            for (const auto& line : lines) {
+                const auto full = line.text;
+                const auto colKey = options.columnSort ? SliceFromColumnUtf8(full, targetCol, tab) : full;
+                std::string_view ext;
+                if (options.group) {
+                    const auto dot = colKey.rfind('.');
+                    if (dot != std::string_view::npos) ext = colKey.substr(dot);
+                }
+                items.push_back({full, colKey, ext});
+            }
+            if (options.order == IDC_SORT_SHUFFLE) {
+                std::mt19937 engine(std::random_device{}());
+                std::shuffle(items.begin(), items.end(), engine);
+            } else if (options.order != IDC_SORT_NONE) {
+                std::stable_sort(items.begin(), items.end(), [&](const Utf8SortItem& x, const Utf8SortItem& y) {
+                    int compare = options.group ? x.ext.compare(y.ext) : 0;
+                    if (!compare) compare = x.key.compare(y.key);
+                    if (!compare) compare = x.full.compare(y.full);
+                    return options.order == IDC_SORT_DESC ? compare > 0 : compare < 0;
+                });
+            }
+            std::unordered_map<std::string_view, size_t> count;
+            if (options.remove || options.unique) {
+                count.reserve(items.size());
+                for (const auto& item : items)
+                    ++count[item.full];
+            }
+            std::unordered_set<std::string_view> emitted;
+            if (options.merge) emitted.reserve(items.size());
+            for (const auto& item : items) {
+                if ((options.remove && count[item.full] > 1) || (options.unique && count[item.full] == 1) ||
+                    (options.merge && !emitted.insert(item.full).second))
+                    continue;
+                emitSortedLine(item.full);
+            }
+        } else {
+            auto fullKey = [&](std::string_view lineText) {
+                auto wide = TRANSFORM_WIDE(std::string(lineText));
+                if (options.ignoreCase && !wide.empty()) {
+                    int size = LCMapStringEx(LOCALE_NAME_USER_DEFAULT, LCMAP_UPPERCASE, wide.data(),
+                                             static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr, 0);
+                    std::wstring mapped(size, L'\0');
+                    if (size && LCMapStringEx(LOCALE_NAME_USER_DEFAULT, LCMAP_UPPERCASE, wide.data(),
+                                              static_cast<int>(wide.size()), mapped.data(), size, nullptr, nullptr, 0))
+                        wide = std::move(mapped);
+                }
+                return wide;
+            };
+            auto key = [&](std::wstring_view wide) {
                 size_t position = 0;
                 LRESULT column = 0;
-                const auto target = rectangular ? min(caretColumn, anchorColumn) : caretColumn;
-                while (position < wide.size() && column < target) {
+                while (position < wide.size() && column < targetCol) {
                     if (wide[position] == L'\t') {
                         auto next = column + tab - column % tab;
-                        if (next > target) break;
+                        if (next > targetCol) break;
                         column = next;
                         ++position;
                     } else {
@@ -1280,105 +1603,180 @@ bool ExecuteAdvancedEdit(EditorDocument& d, UINT id) {
                         ++position;
                     }
                 }
-                wide.erase(0, position);
-            }
-            return wide;
-        };
-        struct SortKeys {
-            std::wstring full, column, extension;
-        };
-        // Moves during sorting can change string storage (especially SSO).
-        // Sort stable indices and move the payloads only after comparisons.
-        std::vector<SortKeys> keys;
-        std::vector<size_t> order;
-        keys.reserve(result.size());
-        order.reserve(result.size());
-        for (size_t i = 0; i < result.size(); ++i) {
-            auto full = fullKey(result[i]);
-            auto column = options.columnSort ? key(full) : std::wstring{};
-            auto dot = (options.columnSort ? column : full).find_last_of(L'.');
-            keys.push_back({std::move(full), std::move(column), {}});
-            if (options.group && dot != std::wstring::npos)
-                keys.back().extension = (options.columnSort ? keys.back().column : keys.back().full).substr(dot);
-            order.push_back(i);
-        }
-        if (options.order == IDC_SORT_SHUFFLE) {
-            std::mt19937 engine(std::random_device{}());
-            std::shuffle(order.begin(), order.end(), engine);
-        } else if (options.order != IDC_SORT_NONE)
-            std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-                const auto& x = keys[a];
-                const auto& y = keys[b];
-                const auto& xKey = options.columnSort ? x.column : x.full;
-                const auto& yKey = options.columnSort ? y.column : y.full;
-                int compare = options.group ? x.extension.compare(y.extension) : 0;
-                if (!compare)
-                    compare = options.logical ? StrCmpLogicalW(xKey.c_str(), yKey.c_str()) : xKey.compare(yKey);
-                if (!compare && (options.columnSort || options.group))
-                    compare = options.logical ? StrCmpLogicalW(x.full.c_str(), y.full.c_str()) : x.full.compare(y.full);
-                return options.order == IDC_SORT_DESC ? compare > 0 : compare < 0;
-            });
-        std::map<std::wstring, size_t> count;
-        if (options.remove || options.unique)
-            for (const auto& k : keys)
-                ++count[k.full];
-        std::set<std::wstring> emitted;
-        std::vector<Line> sorted;
-        sorted.reserve(result.size());
-        for (size_t i : order) {
-            const auto& k = keys[i].full;
-            if ((options.remove && count[k] > 1) || (options.unique && count[k] == 1) ||
-                (options.merge && !emitted.insert(k).second))
-                continue;
-            sorted.push_back(std::move(result[i]));
-        }
-        result = std::move(sorted);
-        // EOL belongs to positions, not sorted payloads; preserve the original final-line state.
-        for (size_t i = 0; i < result.size(); ++i)
-            result[i].eol = i + 1 < result.size() ? eol : finalEol;
-    }
-    if (id == IDM_EDIT_MERGEDUPLICATELINE || id == IDM_EDIT_REMOVEDUPLICATELINE) {
-        for (size_t i = 0; i < result.size(); ++i)
-            result[i].eol = i + 1 < result.size() ? eol : finalEol;
-    }
-    if (id == IDM_EDIT_JOINLINESEX) {
-        out.clear();
-        for (auto& line : result) {
-            TrimLeft(line.text);
-            TrimRight(line.text);
-            if (!out.empty() && !line.text.empty()) out += ' ';
-            out += line.text;
-        }
-        if (!result.empty()) out += result.back().eol;
-    } else if (id == IDM_EDIT_COLUMNWRAP) {
-        out.clear();
-        for (auto& line : result) {
-            auto wide = TRANSFORM_WIDE(line.text);
-            size_t offset = 0;
-            while (wide.size() - offset > static_cast<size_t>(options.column)) {
-                size_t split = wide.rfind(L' ', offset + options.column);
-                if (split == std::wstring::npos || split <= offset) split = offset + options.column;
-                if (split < wide.size() && wide[split] >= 0xDC00 && wide[split] <= 0xDFFF) {
-                    if (split == offset + 1)
-                        ++split;
-                    else
-                        --split;
+                return std::wstring(wide.substr(position));
+            };
+            struct SortKeys {
+                std::wstring full, column, extension;
+            };
+            std::vector<SortKeys> keys;
+            std::vector<size_t> order;
+            keys.reserve(lines.size());
+            order.reserve(lines.size());
+            for (size_t i = 0; i < lines.size(); ++i) {
+                auto full = fullKey(lines[i].text);
+                auto column = options.columnSort ? key(full) : std::wstring{};
+                std::wstring extension;
+                if (options.group) {
+                    const auto& base = options.columnSort ? column : full;
+                    const auto dot = base.find_last_of(L'.');
+                    if (dot != std::wstring::npos) extension = base.substr(dot);
                 }
-                if (split == offset) split = min(wide.size(), offset + 2);
-                out += files::ToUtf8(wide.substr(offset, split - offset)) + eol;
-                offset = split;
-                while (offset < wide.size() && wide[offset] == L' ')
-                    ++offset;
+                keys.push_back({std::move(full), std::move(column), std::move(extension)});
+                order.push_back(i);
             }
-            out += files::ToUtf8(wide.substr(offset)) + line.eol;
+            if (options.order == IDC_SORT_SHUFFLE) {
+                std::mt19937 engine(std::random_device{}());
+                std::shuffle(order.begin(), order.end(), engine);
+            } else if (options.order != IDC_SORT_NONE) {
+                std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+                    const auto& x = keys[a];
+                    const auto& y = keys[b];
+                    const auto& xKey = options.columnSort ? x.column : x.full;
+                    const auto& yKey = options.columnSort ? y.column : y.full;
+                    int compare = options.group ? x.extension.compare(y.extension) : 0;
+                    if (!compare)
+                        compare = options.logical ? StrCmpLogicalW(xKey.c_str(), yKey.c_str()) : xKey.compare(yKey);
+                    if (!compare && (options.columnSort || options.group))
+                        compare =
+                            options.logical ? StrCmpLogicalW(x.full.c_str(), y.full.c_str()) : x.full.compare(y.full);
+                    return options.order == IDC_SORT_DESC ? compare > 0 : compare < 0;
+                });
+            }
+            if (adjacentDup && (options.remove || options.unique || options.merge)) {
+                for (size_t i = 0; i < order.size();) {
+                    size_t j = i + 1;
+                    while (j < order.size() && keys[order[j]].full == keys[order[i]].full)
+                        ++j;
+                    const size_t runLen = j - i;
+                    if (!((options.remove && runLen > 1) || (options.unique && runLen == 1))) {
+                        if (options.merge)
+                            emitSortedLine(lines[order[i]].text);
+                        else
+                            for (size_t k = i; k < j; ++k)
+                                emitSortedLine(lines[order[k]].text);
+                    }
+                    i = j;
+                }
+            } else {
+                std::unordered_map<std::wstring_view, size_t> count;
+                if (options.remove || options.unique) {
+                    count.reserve(keys.size());
+                    for (const auto& k : keys)
+                        ++count[k.full];
+                }
+                std::unordered_set<std::wstring_view> emitted;
+                if (options.merge) emitted.reserve(keys.size());
+                for (size_t i : order) {
+                    const std::wstring_view k = keys[i].full;
+                    if ((options.remove && count[k] > 1) || (options.unique && count[k] == 1) ||
+                        (options.merge && !emitted.insert(k).second))
+                        continue;
+                    emitSortedLine(lines[i].text);
+                }
+            }
+        }
+        if (emittedLines) out.append(finalEol);
+    } else if (id == IDM_EDIT_COLUMNWRAP) {
+        const auto profile = InspectUtf8(source, false);
+        const size_t colLimit = static_cast<size_t>(options.column);
+        out.reserve(source.size() + lines.size() * eol.size());
+        if (profile.validUtf8) {
+            for (const auto& line : lines) {
+                const auto lineText = line.text;
+                if (profile.ascii) {
+                    size_t offset = 0;
+                    while (lineText.size() - offset > colLimit) {
+                        size_t split = lineText.rfind(' ', offset + colLimit);
+                        if (split == std::string_view::npos || split <= offset) split = offset + colLimit;
+                        out.append(lineText.substr(offset, split - offset));
+                        out.append(eol);
+                        offset = split;
+                        while (offset < lineText.size() && lineText[offset] == ' ')
+                            ++offset;
+                    }
+                    out.append(lineText.substr(offset));
+                    out.append(line.eol);
+                } else {
+                    size_t offset = 0;
+                    while (offset < lineText.size()) {
+                        size_t pos = offset;
+                        size_t units = 0;
+                        size_t lastSpace = std::string_view::npos;
+                        size_t splitOver = offset;
+                        size_t unitsAtOver = 0;
+                        size_t overCharBytes = 0;
+                        bool exceeded = false;
+                        while (pos < lineText.size()) {
+                            const auto b = static_cast<unsigned char>(lineText[pos]);
+                            const size_t charBytes = b < 0x80 ? 1 : b < 0xE0 ? 2 : b < 0xF0 ? 3 : 4;
+                            const size_t charUnits = charBytes == 4 ? 2 : 1;
+                            if (units + charUnits > colLimit) {
+                                exceeded = true;
+                                splitOver = pos;
+                                unitsAtOver = units;
+                                overCharBytes = charBytes;
+                                break;
+                            }
+                            if (b == ' ') lastSpace = pos;
+                            units += charUnits;
+                            pos += charBytes;
+                        }
+                        if (!exceeded) break;
+                        if (lineText[splitOver] == ' ') lastSpace = splitOver;
+                        size_t splitByte = splitOver;
+                        if (lastSpace != std::string_view::npos && lastSpace > offset)
+                            splitByte = lastSpace;
+                        else if (overCharBytes == 4 && unitsAtOver < colLimit) {
+                            if (splitOver == offset) splitByte = (std::min)(lineText.size(), splitOver + overCharBytes);
+                        }
+                        if (splitByte == offset) splitByte = (std::min)(lineText.size(), offset + overCharBytes);
+                        out.append(lineText.substr(offset, splitByte - offset));
+                        out.append(eol);
+                        offset = splitByte;
+                        while (offset < lineText.size() && lineText[offset] == ' ')
+                            ++offset;
+                    }
+                    out.append(lineText.substr(offset));
+                    out.append(line.eol);
+                }
+                ++emittedLines;
+            }
+        } else {
+            for (const auto& line : lines) {
+                auto wide = TRANSFORM_WIDE(std::string(line.text));
+                size_t offset = 0;
+                while (wide.size() - offset > colLimit) {
+                    size_t split = wide.rfind(L' ', offset + colLimit);
+                    if (split == std::wstring::npos || split <= offset) split = offset + colLimit;
+                    if (split < wide.size() && wide[split] >= 0xDC00 && wide[split] <= 0xDFFF) {
+                        if (split == offset + 1)
+                            ++split;
+                        else
+                            --split;
+                    }
+                    if (split == offset) split = min(wide.size(), offset + 2);
+                    out.append(files::ToUtf8(wide.substr(offset, split - offset)));
+                    out.append(eol);
+                    offset = split;
+                    while (offset < wide.size() && wide[offset] == L' ')
+                        ++offset;
+                }
+                out.append(files::ToUtf8(wide.substr(offset)));
+                out.append(line.eol);
+                ++emittedLines;
+            }
         }
     } else {
-        if (!result.empty() && !lines.empty()) result.back().eol = finalEol;
-        out = Join(result);
+        out.reserve(source.size());
+        for (const auto& line : lines) {
+            out.append(line.text);
+            out.append(line.eol);
+            ++emittedLines;
+        }
     }
     Replace(d, r, out);
-    if (rectangular && !result.empty()) {
-        const auto first = min(caretLine, anchorLine), last = first + static_cast<LRESULT>(result.size()) - 1;
+    if (rectangular && emittedLines) {
+        const auto first = min(caretLine, anchorLine), last = first + static_cast<LRESULT>(emittedLines) - 1;
         auto newCaretLine = caretLine < anchorLine ? first : last;
         auto newAnchorLine = caretLine < anchorLine ? last : first;
         d.Send(SCI_SETSELECTIONMODE, SC_SEL_RECTANGLE);
