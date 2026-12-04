@@ -293,7 +293,6 @@ std::vector<Json> signatures;
 size_t signatureIndex = 0;
 UINT_PTR signatureBuffer = 0;
 LRESULT signatureAnchor = 0;
-PositionEncoding signatureEncoding = PositionEncoding::Utf16;
 
 void PostTransportWake() {
     if (timerWindow && !transportWakePending.exchange(true, std::memory_order_acq_rel))
@@ -532,10 +531,12 @@ void Sync(Document& d) {
     }
     if (!d.opened) {
         auto text = Text(h);
-        d.syncedEnd = EditorPosition(h, static_cast<LRESULT>(text.size()), s.encoding);
+        const auto nextEnd = EditorPosition(h, static_cast<LRESULT>(text.size()), s.encoding);
         s.Send("textDocument/didOpen",
                {{"textDocument",
-                 {{"uri", d.uri}, {"languageId", d.language}, {"version", ++d.version}, {"text", std::move(text)}}}});
+                 {{"uri", d.uri}, {"languageId", d.language}, {"version", d.version + 1}, {"text", std::move(text)}}}});
+        ++d.version;
+        d.syncedEnd = nextEnd;
         d.opened = true;
         d.pendingFullSync = false;
         d.pendingEdit.reset();
@@ -556,8 +557,9 @@ void Sync(Document& d) {
             if (kind == 2)
                 change["range"] = {{"start", {{"line", 0}, {"character", 0}}},
                                    {"end", {{"line", d.syncedEnd.line}, {"character", d.syncedEnd.character}}}};
-            s.Send("textDocument/didChange", {{"textDocument", {{"uri", d.uri}, {"version", ++d.version}}},
+            s.Send("textDocument/didChange", {{"textDocument", {{"uri", d.uri}, {"version", d.version + 1}}},
                                               {"contentChanges", Json::array({std::move(change)})}});
+            ++d.version;
             d.syncedEnd = newEnd;
             d.pendingFullSync = false;
             d.pendingEdit.reset();
@@ -565,14 +567,15 @@ void Sync(Document& d) {
             d.pendingChangeBytes = 0;
         } else if (!d.pendingChanges.empty()) {
             Json changes = Json::array();
-            for (auto& item : d.pendingChanges) {
+            for (const auto& item : d.pendingChanges) {
                 changes.push_back({{"range",
                                     {{"start", {{"line", item.start.line}, {"character", item.start.character}}},
                                      {"end", {{"line", item.end.line}, {"character", item.end.character}}}}},
-                                   {"text", std::move(item.text)}});
+                                   {"text", item.text}});
             }
-            s.Send("textDocument/didChange", {{"textDocument", {{"uri", d.uri}, {"version", ++d.version}}},
+            s.Send("textDocument/didChange", {{"textDocument", {{"uri", d.uri}, {"version", d.version + 1}}},
                                               {"contentChanges", std::move(changes)}});
+            ++d.version;
             d.syncedEnd = EditorPosition(h, Sci(h, SCI_GETLENGTH), s.encoding);
             d.pendingChanges.clear();
             d.pendingChangeBytes = 0;
@@ -670,8 +673,9 @@ void Signature() {
         const auto& parameter = parameters[active].at("label");
         size_t start = 0, end = 0;
         if (parameter.is_array() && parameter.size() == 2) {
-            start = Offset(label, {{"line", 0}, {"character", parameter[0]}}, signatureEncoding);
-            end = Offset(label, {{"line", 0}, {"character", parameter[1]}}, signatureEncoding);
+            // ParameterInformation.label offsets are always UTF-16 code units regardless of positionEncoding.
+            start = Offset(label, {{"line", 0}, {"character", parameter[0]}}, PositionEncoding::Utf16);
+            end = Offset(label, {{"line", 0}, {"character", parameter[1]}}, PositionEncoding::Utf16);
         } else if (parameter.is_string()) {
             auto value = parameter.get<std::string>();
             start = label.find(value);
@@ -1072,7 +1076,6 @@ void Receive(Session& session, const Json& message) {
                 result.contains("activeParameter") ? result["activeParameter"] : Json(0u);
         signatureBuffer = request.buffer;
         signatureAnchor = request.caret;
-        signatureEncoding = session.encoding;
         Signature();
     } else if (request.method == "textDocument/documentHighlight") {
         ClearHighlights(h);

@@ -264,10 +264,20 @@ int main(int argc, char** argv) {
                                    "中文 / café / 😀.\n\n```cpp\nconstexpr quint16 kDevToolsPortFirst = 9222;\n```"}}}};
                         }
                         Require(value.at("params").contains("position"));
-                    } else if (method == "textDocument/signatureHelp")
-                        result = Json::parse(
-                            R"json({"signatures":[{"label":"hello(int value)","parameters":[{"label":[6,15]}]},{"label":"hello(double value)","parameters":[{"label":[6,18]}]}],"activeSignature":null,"activeParameter":null})json");
-                    else if (method == "textDocument/onTypeFormatting") {
+                    } else if (method == "textDocument/signatureHelp") {
+                        const auto& curText = documents.at(value["params"]["textDocument"]["uri"].get<std::string>());
+                        if (curText.starts_with("verify-sync:")) {
+                            result = {
+                                {"signatures",
+                                 Json::array({{{"label", "fn_\xe4\xb8\xad\xe6\x96\x87\xf0\x9f\x98\x80(int x)"},
+                                               {"parameters", Json::array({{{"label", Json::array({8, 13})}}})}}})},
+                                {"activeSignature", 0},
+                                {"activeParameter", 0}};
+                        } else {
+                            result = Json::parse(
+                                R"json({"signatures":[{"label":"hello(int value)","parameters":[{"label":[6,15]}]},{"label":"hello(double value)","parameters":[{"label":[6,18]}]}],"activeSignature":null,"activeParameter":null})json");
+                        }
+                    } else if (method == "textDocument/onTypeFormatting") {
                         const auto& params = value.at("params");
                         Require(params.at("ch") == "\n" && params.at("position").at("character") == 4);
                         result = Json::parse(

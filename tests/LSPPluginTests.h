@@ -495,6 +495,9 @@ inline void RunLSPPluginTests(MainFrame& frame, const std::filesystem::path& dir
         frame.plugins.ScintillaNotification(encDwell);
         require(pump([&] { return other->Send(SCI_CALLTIPACTIVE) != 0; }));
         other->Send(SCI_CALLTIPCANCEL);
+        command(L"Signature Help");
+        require(pump([&] { return other->Send(SCI_CALLTIPACTIVE) != 0; }));
+        other->Send(SCI_CALLTIPCANCEL);
         command(L"Format");
         require(pump([&] { return other->Text() == "VERIFIED:" + expected; }));
         // CRLF -> LF conversion deletes CR individually via SCI_CONVERTEOLS; must fall back to full sync cleanly.
