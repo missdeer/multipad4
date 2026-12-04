@@ -156,6 +156,8 @@ int main(int argc, char** argv) {
             bool diagnosticsOnly = false;
             PositionEncoding serverEnc = PositionEncoding::Utf16;
             int delayFormatMs = 0;
+            int pauseOnOpenMs = 0;
+            bool overflowTestMode = false;
             std::map<std::string, std::string> documents;
             while (ReadFile(GetStdHandle(STD_INPUT_HANDLE), bytes, sizeof(bytes), &count, nullptr) && count) {
                 decoder.Feed({bytes, count}, [&](Json value) {
@@ -171,6 +173,8 @@ int main(int argc, char** argv) {
                         diagnosticsOnly = options.is_object() && options.value("diagnosticsOnly", false);
                         const int syncKind = options.is_object() ? options.value("syncKind", 2) : 2;
                         delayFormatMs = options.is_object() ? options.value("delayFormatMs", 0) : 0;
+                        pauseOnOpenMs = options.is_object() ? options.value("pauseOnOpenMs", 0) : 0;
+                        overflowTestMode = pauseOnOpenMs > 0;
                         const std::string encName =
                             options.is_object() ? options.value("positionEncoding", std::string{}) : std::string{};
                         if (encName == "utf-8")
@@ -179,8 +183,10 @@ int main(int argc, char** argv) {
                             serverEnc = PositionEncoding::Utf32;
                         else
                             serverEnc = PositionEncoding::Utf16;
+                        Json syncCaps = {{"openClose", true}, {"change", syncKind}, {"save", true}};
+                        if (pauseOnOpenMs > 0) syncCaps["save"] = {{"includeText", true}};
                         result = {{"capabilities",
-                                   {{"textDocumentSync", {{"openClose", true}, {"change", syncKind}, {"save", true}}},
+                                   {{"textDocumentSync", std::move(syncCaps)},
                                     {"completionProvider", Json::object()},
                                     {"hoverProvider", true},
                                     {"definitionProvider", true},
@@ -202,6 +208,11 @@ int main(int argc, char** argv) {
                         notification["params"]["diagnostics"].insert(notification["params"]["diagnostics"].begin(),
                                                                      malformed);
                         send(notification);
+                    } else if (method == "textDocument/didSave") {
+                        if (pauseOnOpenMs > 0) {
+                            Sleep(static_cast<DWORD>(pauseOnOpenMs));
+                            pauseOnOpenMs = 0;
+                        }
                     } else if (method == "textDocument/didChange") {
                         auto& text = documents.at(value["params"]["textDocument"]["uri"].get<std::string>());
                         for (const auto& change : value["params"]["contentChanges"]) {
@@ -214,6 +225,16 @@ int main(int argc, char** argv) {
                             }
                         }
                         if (text == "exit-server") ExitProcess(37);
+                        if (overflowTestMode && text.starts_with("verify-sync:INC_")) {
+                            send({{"jsonrpc", "2.0"},
+                                  {"method", "textDocument/publishDiagnostics"},
+                                  {"params",
+                                   {{"uri", value["params"]["textDocument"]["uri"]},
+                                    {"diagnostics", Json::array({{{"range",
+                                                                   {{"start", {{"line", 0}, {"character", 0}}},
+                                                                    {"end", {{"line", 0}, {"character", 4}}}}},
+                                                                  {"message", "inc-overflow-ok"}}})}}}});
+                        }
                     } else if (method == "textDocument/completion") {
                         if (diagnosticsOnly) ExitProcess(38);
                         Sleep(100);

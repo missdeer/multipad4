@@ -1228,9 +1228,16 @@ void ProcessIncoming() {
 void FlushDirtyDocuments() {
     if (!enabled) return;
     const auto now = GetTickCount64();
-    for (auto& [id, d] : documents)
-        if (d.dirty && !d.disabled && d.session->ready && !d.session->failed && now - d.changed >= SyncDebounceMs)
-            Sync(d);
+    for (auto& [id, d] : documents) {
+        if (d.dirty && !d.disabled && d.session->ready && !d.session->failed && now - d.changed >= SyncDebounceMs) {
+            try {
+                Sync(d);
+            } catch (const std::exception& e) {
+                Error(e);
+                d.changed = now - SyncDebounceMs + 50;
+            }
+        }
+    }
     ScheduleSyncTimer();
 }
 UINT_PTR inputSequence = 0;

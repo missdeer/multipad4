@@ -507,6 +507,47 @@ inline void RunLSPPluginTests(MainFrame& frame, const std::filesystem::path& dir
         command(L"Format");
         require(pump([&] { return other->Text() == "VERIFIED:verify-sync:a\nb\nc"; }));
     }
+    // Verify recoverable send-queue overflow preserves pending incremental edits and rearms TimerSync.
+    {
+        settings["servers"][0]["initializationOptions"] = {
+            {"positionEncoding", "utf-8"}, {"syncKind", 2}, {"pauseOnOpenMs", 1500}};
+        files::WriteAtomic(directory / L"LSPClient.json", {settings.dump()});
+        const std::string basePayload = "verify-sync:" + std::string(5550000, 'a');
+        other->Send(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>(basePayload.c_str()));
+        command(L"Restart All LSP Servers");
+        require(pump([&] {
+            return other->externalCompletion &&
+                   other->Send(SCI_INDICATORVALUEAT, frame.plugins.nextIndicator - 1, 0) != 0;
+        }));
+        SetFocus(other->hwnd);
+        // 1st didSave triggers mock-lsp's 1500 ms Sleep; wait for mock-lsp to enter Sleep,
+        // then send a 2nd didSave so writer pops it and blocks in WriteFile with queued == 0.
+        SCNotification saved{};
+        saved.nmhdr.hwndFrom = frame.m_hWnd;
+        saved.nmhdr.idFrom = frame.plugins.Buffer(other);
+        saved.nmhdr.code = NPPN_FILESAVED;
+        plugin->notify(&saved);
+        const auto waitServerSleep = GetTickCount64() + 120;
+        pump([&] { return GetTickCount64() >= waitServerSleep; });
+        plugin->notify(&saved);
+        const auto waitWriterBlock = GetTickCount64() + 40;
+        pump([&] { return GetTickCount64() >= waitWriterBlock; });
+        const auto logBeforeSize =
+            fs::exists(directory / L"LSPClient-client.log") ? fs::file_size(directory / L"LSPClient-client.log") : 0;
+        for (int i = 0; i < 6; ++i)
+            plugin->notify(&saved);
+        const std::string incPayload = "INC_" + std::string(260000, 'b');
+        other->Send(SCI_INSERTTEXT, 12, reinterpret_cast<LPARAM>(incPayload.c_str()));
+        // 1) TimerSync hits overflow while writer is blocked, preserves incPayload, and rearms.
+        require(pump([&] {
+            const auto log = files::ReadWithEncoding(directory / L"LSPClient-client.log", files::Encoding::Utf8).utf8;
+            return log.size() > logBeforeSize &&
+                   std::string_view(log).substr(logBeforeSize).find("LSP send queue overflow") !=
+                       std::string_view::npos;
+        }));
+        // 2) Once the 1500 ms server pause ends, rearmed TimerSync flushes incPayload and server publishes diagnostic at [0..4].
+        require(pump([&] { return other->Send(SCI_INDICATORVALUEAT, frame.plugins.nextIndicator - 1, 2) != 0; }));
+    }
     // Verify syncKind=1 (full sync) and format-on-save timeout fallback.
     settings["servers"][0]["initializationOptions"] = {
         {"positionEncoding", "utf-8"}, {"syncKind", 1}, {"delayFormatMs", 1300}};
