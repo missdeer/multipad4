@@ -157,6 +157,7 @@ int main(int argc, char** argv) {
             PositionEncoding serverEnc = PositionEncoding::Utf16;
             int delayFormatMs = 0;
             int pauseOnOpenMs = 0;
+            int pauseOnInitMs = 0;
             bool overflowTestMode = false;
             std::map<std::string, std::string> documents;
             while (ReadFile(GetStdHandle(STD_INPUT_HANDLE), bytes, sizeof(bytes), &count, nullptr) && count) {
@@ -174,6 +175,7 @@ int main(int argc, char** argv) {
                         const int syncKind = options.is_object() ? options.value("syncKind", 2) : 2;
                         delayFormatMs = options.is_object() ? options.value("delayFormatMs", 0) : 0;
                         pauseOnOpenMs = options.is_object() ? options.value("pauseOnOpenMs", 0) : 0;
+                        pauseOnInitMs = options.is_object() ? options.value("pauseOnInitMs", 0) : 0;
                         overflowTestMode = pauseOnOpenMs > 0;
                         const std::string encName =
                             options.is_object() ? options.value("positionEncoding", std::string{}) : std::string{};
@@ -199,6 +201,10 @@ int main(int argc, char** argv) {
                     } else if (method == "textDocument/didOpen") {
                         uri = value["params"]["textDocument"]["uri"].get<std::string>();
                         documents[uri] = value["params"]["textDocument"]["text"].get<std::string>();
+                        if (pauseOnInitMs > 0) {
+                            Sleep(static_cast<DWORD>(pauseOnInitMs));
+                            pauseOnInitMs = 0;
+                        }
                         auto notification = Json::parse(
                             R"({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"","version":1,"diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"message":"mock diagnostic","severity":1}]}})");
                         notification["params"]["uri"] = uri;

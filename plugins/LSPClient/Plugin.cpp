@@ -511,6 +511,7 @@ void Attach(UINT_PTR id = Active()) {
         return;
     }
 }
+void ScheduleSyncTimer();
 void Sync(Document& d) {
     auto& s = *d.session;
     auto h = Editor(d.id);
@@ -529,59 +530,67 @@ void Sync(Document& d) {
         lastError = "Document left LSP limits; restart LSP after reducing its size.";
         return;
     }
-    if (!d.opened) {
-        auto text = Text(h);
-        const auto nextEnd = EditorPosition(h, static_cast<LRESULT>(text.size()), s.encoding);
-        s.Send("textDocument/didOpen",
-               {{"textDocument",
-                 {{"uri", d.uri}, {"languageId", d.language}, {"version", d.version + 1}, {"text", std::move(text)}}}});
-        ++d.version;
-        d.syncedEnd = nextEnd;
-        d.opened = true;
-        d.pendingFullSync = false;
-        d.pendingEdit.reset();
-        d.pendingChanges.clear();
-        d.pendingChangeBytes = 0;
-        if (s.CanComplete()) Host(MPM_SETEXTERNALCOMPLETION, d.id, TRUE);
-    } else {
-        const int kind = s.SyncKind();
-        if (kind == 0) {
-            d.pendingFullSync = false;
-            d.pendingEdit.reset();
-            d.pendingChanges.clear();
-            d.pendingChangeBytes = 0;
-        } else if (d.pendingFullSync || !options[Incremental] || kind == 1) {
+    try {
+        if (!d.opened) {
             auto text = Text(h);
-            const auto newEnd = EditorPosition(h, static_cast<LRESULT>(text.size()), s.encoding);
-            Json change{{"text", std::move(text)}};
-            if (kind == 2)
-                change["range"] = {{"start", {{"line", 0}, {"character", 0}}},
-                                   {"end", {{"line", d.syncedEnd.line}, {"character", d.syncedEnd.character}}}};
-            s.Send("textDocument/didChange", {{"textDocument", {{"uri", d.uri}, {"version", d.version + 1}}},
-                                              {"contentChanges", Json::array({std::move(change)})}});
+            const auto nextEnd = EditorPosition(h, static_cast<LRESULT>(text.size()), s.encoding);
+            s.Send("textDocument/didOpen", {{"textDocument",
+                                             {{"uri", d.uri},
+                                              {"languageId", d.language},
+                                              {"version", d.version + 1},
+                                              {"text", std::move(text)}}}});
             ++d.version;
-            d.syncedEnd = newEnd;
+            d.syncedEnd = nextEnd;
+            d.opened = true;
             d.pendingFullSync = false;
             d.pendingEdit.reset();
             d.pendingChanges.clear();
             d.pendingChangeBytes = 0;
-        } else if (!d.pendingChanges.empty()) {
-            Json changes = Json::array();
-            for (const auto& item : d.pendingChanges) {
-                changes.push_back({{"range",
-                                    {{"start", {{"line", item.start.line}, {"character", item.start.character}}},
-                                     {"end", {{"line", item.end.line}, {"character", item.end.character}}}}},
-                                   {"text", item.text}});
+            if (s.CanComplete()) Host(MPM_SETEXTERNALCOMPLETION, d.id, TRUE);
+        } else {
+            const int kind = s.SyncKind();
+            if (kind == 0) {
+                d.pendingFullSync = false;
+                d.pendingEdit.reset();
+                d.pendingChanges.clear();
+                d.pendingChangeBytes = 0;
+            } else if (d.pendingFullSync || !options[Incremental] || kind == 1) {
+                auto text = Text(h);
+                const auto newEnd = EditorPosition(h, static_cast<LRESULT>(text.size()), s.encoding);
+                Json change{{"text", std::move(text)}};
+                if (kind == 2)
+                    change["range"] = {{"start", {{"line", 0}, {"character", 0}}},
+                                       {"end", {{"line", d.syncedEnd.line}, {"character", d.syncedEnd.character}}}};
+                s.Send("textDocument/didChange", {{"textDocument", {{"uri", d.uri}, {"version", d.version + 1}}},
+                                                  {"contentChanges", Json::array({std::move(change)})}});
+                ++d.version;
+                d.syncedEnd = newEnd;
+                d.pendingFullSync = false;
+                d.pendingEdit.reset();
+                d.pendingChanges.clear();
+                d.pendingChangeBytes = 0;
+            } else if (!d.pendingChanges.empty()) {
+                Json changes = Json::array();
+                for (const auto& item : d.pendingChanges) {
+                    changes.push_back({{"range",
+                                        {{"start", {{"line", item.start.line}, {"character", item.start.character}}},
+                                         {"end", {{"line", item.end.line}, {"character", item.end.character}}}}},
+                                       {"text", item.text}});
+                }
+                s.Send("textDocument/didChange", {{"textDocument", {{"uri", d.uri}, {"version", d.version + 1}}},
+                                                  {"contentChanges", std::move(changes)}});
+                ++d.version;
+                d.syncedEnd = EditorPosition(h, Sci(h, SCI_GETLENGTH), s.encoding);
+                d.pendingChanges.clear();
+                d.pendingChangeBytes = 0;
             }
-            s.Send("textDocument/didChange", {{"textDocument", {{"uri", d.uri}, {"version", d.version + 1}}},
-                                              {"contentChanges", std::move(changes)}});
-            ++d.version;
-            d.syncedEnd = EditorPosition(h, Sci(h, SCI_GETLENGTH), s.encoding);
-            d.pendingChanges.clear();
-            d.pendingChangeBytes = 0;
         }
+        d.dirty = false;
+    } catch (...) {
+        d.changed = GetTickCount64() - SyncDebounceMs + 50;
+        ScheduleSyncTimer();
+        throw;
     }
-    d.dirty = false;
 }
 Json FormatOptions(HWND h) {
     return {{"tabSize", Sci(h, SCI_GETTABWIDTH)}, {"insertSpaces", !Sci(h, SCI_GETUSETABS)}};
@@ -1030,8 +1039,16 @@ void Receive(Session& session, const Json& message) {
         session.Send("initialized", Json::object());
         session.Send("workspace/didChangeConfiguration", {{"settings", session.settings}});
         session.ready = true;
-        for (auto& [docId, doc] : documents)
-            if (doc.session == &session && doc.dirty && !doc.opened) Sync(doc);
+        for (auto& [docId, doc] : documents) {
+            if (doc.session == &session && doc.dirty && !doc.opened) {
+                try {
+                    Sync(doc);
+                } catch (const std::exception& e) {
+                    Error(e);
+                }
+            }
+        }
+        ScheduleSyncTimer();
         ScheduleHousekeepingTimer();
         return;
     }

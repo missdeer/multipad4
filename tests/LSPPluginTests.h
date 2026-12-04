@@ -548,6 +548,38 @@ inline void RunLSPPluginTests(MainFrame& frame, const std::filesystem::path& dir
         // 2) Once the 1500 ms server pause ends, rearmed TimerSync flushes incPayload and server publishes diagnostic at [0..4].
         require(pump([&] { return other->Send(SCI_INDICATORVALUEAT, frame.plugins.nextIndicator - 1, 2) != 0; }));
     }
+    // Verify unopened documents left behind during initialize overflow are retried via ScheduleSyncTimer().
+    {
+        settings["servers"][0]["initializationOptions"] = {
+            {"positionEncoding", "utf-8"}, {"syncKind", 2}, {"pauseOnInitMs", 350}};
+        files::WriteAtomic(directory / L"LSPClient.json", {settings.dump()});
+        const std::string initPayload(6800000, 'z');
+        std::vector<EditorDocument*> extraDocs;
+        for (int i = 0; i < 6; ++i) {
+            const auto extraPath = directory / (L"init_overflow_" + std::to_wstring(i) + L".lsptest");
+            files::WriteAtomic(extraPath, {initPayload});
+            require(frame.Open(extraPath));
+            extraDocs.push_back(frame.Active());
+        }
+        const auto logBeforeInit =
+            fs::exists(directory / L"LSPClient-client.log") ? fs::file_size(directory / L"LSPClient-client.log") : 0;
+        command(L"Restart All LSP Servers");
+        require(pump([&] {
+            const auto log = files::ReadWithEncoding(directory / L"LSPClient-client.log", files::Encoding::Utf8).utf8;
+            return log.size() > logBeforeInit &&
+                   std::string_view(log).substr(logBeforeInit).find("LSP send queue overflow") !=
+                       std::string_view::npos;
+        }));
+        require(pump([&] {
+            return std::all_of(extraDocs.begin(), extraDocs.end(),
+                               [](const EditorDocument* d) { return d->externalCompletion; });
+        }));
+        for (auto* extra : extraDocs) {
+            const auto page = frame.plugins.Message(NPPM_GETPOSFROMBUFFERID, frame.plugins.Buffer(extra), 0);
+            require(frame.Close(static_cast<int>(page)));
+        }
+        require(frame.Active() == other);
+    }
     // Verify syncKind=1 (full sync) and format-on-save timeout fallback.
     settings["servers"][0]["initializationOptions"] = {
         {"positionEncoding", "utf-8"}, {"syncKind", 1}, {"delayFormatMs", 1300}};
