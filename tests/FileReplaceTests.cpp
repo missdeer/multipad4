@@ -300,6 +300,18 @@ int main(int argc, char** argv) {
                 auto expectedU = editor.Replace(allUnicode, pat);
                 Require(actualU.replacements == expectedU.second && actualU.text.utf8 == expectedU.first);
             }
+
+            // Pre-cancelled dense case-insensitive replacement must abort promptly.
+            {
+                std::atomic<bool> preCancelled{true};
+                bool aborted = false;
+                try {
+                    (void)files::ReplaceContents({std::string(65536, 'a')}, {"a", "b", 0, false}, preCancelled);
+                } catch (const std::runtime_error& err) {
+                    aborted = std::string_view(err.what()) == "Replacement cancelled.";
+                }
+                Require(aborted);
+            }
         }
         bool regexFailed = false;
         try { files::ReplaceContents({"x\n" + std::string(100, 'a') + "!"}, {"x|(?:a+)+$", "_", regex, true}, cancel); }

@@ -70,6 +70,16 @@ constexpr bool IsCandidateNonAsciiLead(unsigned char leadByte, unsigned char fol
 constexpr unsigned char FoldAsciiByte(unsigned char ch) noexcept {
     return (ch >= 'A' && ch <= 'Z') ? static_cast<unsigned char>(ch + ('a' - 'A')) : ch;
 }
+// MatchCaseInsensitiveAt adapts the UTF-8 case-folded matching loop from
+// Scintilla's Document::FindText (3rdparty/notepad4-scintilla/scintilla/src/Document.cxx).
+//
+// Copyright 1998-2026 by Neil Hodgson <neilh@scintilla.org>
+//
+// Permission to use, copy, modify, and distribute this software and its
+// documentation for any purpose and without fee is hereby granted,
+// provided that the above copyright notice appear in all copies and that
+// both that copyright notice and this permission notice appear in
+// supporting documentation.
 bool MatchCaseInsensitiveAt(std::string_view view, size_t pos, std::string_view foldedNeedle,
                             const Scintilla::Internal::CaseFolderUnicode& caseFolder, size_t& matchEnd,
                             size_t& nextPos) {
@@ -123,7 +133,7 @@ bool MatchCaseInsensitiveAt(std::string_view view, size_t pos, std::string_view 
 }
 bool FindNextCaseInsensitive(std::string_view view, size_t& pos, std::string_view foldedNeedle,
                              const Scintilla::Internal::CaseFolderUnicode& caseFolder, const std::atomic<bool>& cancel,
-                             size_t& matchStart, size_t& matchEnd) {
+                             size_t& nextCancel, size_t& matchStart, size_t& matchEnd) {
     constexpr size_t CancelChunk = 1024 * 1024;
     const unsigned char f0 = static_cast<unsigned char>(foldedNeedle[0]);
     const bool asciiF0 = f0 < 0x80;
@@ -131,7 +141,6 @@ bool FindNextCaseInsensitive(std::string_view view, size_t& pos, std::string_vie
     const bool nonAsciiCanStartF0 = asciiF0 && IsCandidateAsciiFoldStart(f0);
     const __m128i bit32 = _mm_set1_epi8(32);
     const __m128i vF0 = _mm_set1_epi8(static_cast<char>(f0));
-    size_t nextCancel = pos + CancelChunk;
 
     while (pos < view.size()) {
         if (pos >= nextCancel) {
@@ -269,6 +278,7 @@ ReplaceResult ReplaceContents(Text text, const ReplacePattern& pattern, const st
     ReplaceResult result;
     result.text.encoding = text.encoding;
     if (pattern.needle.empty()) return result;
+    if (cancel.load(std::memory_order_relaxed)) throw std::runtime_error("Replacement cancelled.");
     auto source = std::make_shared<const std::string>(std::move(text.utf8));
     result.hits.snapshot =
         std::make_shared<const large::Document::Snapshot>(large::Document::FromUtf8(source)->Capture());
@@ -283,6 +293,8 @@ ReplaceResult ReplaceContents(Text text, const ReplacePattern& pattern, const st
         size_t originalLine = 0, originalLineStart = 0, nextBreak = source->find_first_of("\r\n");
         size_t copied = 0;
         auto recordMatch = [&](size_t matchStart, size_t matchEnd) {
+            if ((result.replacements & 1023) == 0 && cancel.load(std::memory_order_relaxed))
+                throw std::runtime_error("Replacement cancelled.");
             while (nextBreak < matchStart) {
                 const size_t width =
                     (*source)[nextBreak] == '\r' && nextBreak + 1 < source->size() && (*source)[nextBreak + 1] == '\n'
@@ -345,8 +357,9 @@ ReplaceResult ReplaceContents(Text text, const ReplacePattern& pattern, const st
                 caseFolder.Fold(foldedNeedle.data(), foldedNeedle.size(), pattern.needle.data(), pattern.needle.size());
             foldedNeedle.resize(foldedSize);
             if (!foldedNeedle.empty()) {
-                size_t pos = 0, matchStart = 0, matchEnd = 0;
-                while (FindNextCaseInsensitive(view, pos, foldedNeedle, caseFolder, cancel, matchStart, matchEnd)) {
+                size_t pos = 0, nextCancel = 0, matchStart = 0, matchEnd = 0;
+                while (FindNextCaseInsensitive(view, pos, foldedNeedle, caseFolder, cancel, nextCancel, matchStart,
+                                               matchEnd)) {
                     recordMatch(matchStart, matchEnd);
                 }
             }
