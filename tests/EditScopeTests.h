@@ -82,6 +82,46 @@ inline void RunEditScopeTests(EditorDocument &d) {
     require(ModifyNumber("0x00", true) == "0x1");
     require(ModifyNumber("0x0f", true) == "0x10");
     require(ModifyNumber("009", true) == "010");
+    // Bookmark/line-marker preservation across batched whitespace, padding, strip, and Modify Lines edits + undo/redo
+    auto testBookmarks = [&](UINT command, const char* input, LRESULT selStart, LRESULT selEnd, const char* expected) {
+        load(input);
+        d.Send(SCI_SETSEL, selStart, selEnd);
+        d.Send(SCI_MARKERDELETEALL, static_cast<WPARAM>(-1));
+        d.Send(SCI_MARKERADD, 0, 0);
+        d.Send(SCI_MARKERADD, 2, 0);
+        if (command == IDM_EDIT_MODIFYLINES) {
+            EditDialogTest::Run(d, command, [](HWND dialog) {
+                SetDlgItemTextW(dialog, IDC_MODIFY_LINE_PREFIX, L">");
+                SetDlgItemTextW(dialog, IDC_MODIFY_LINE_APPEND, L"<");
+                CheckDlgButton(dialog, IDC_MODIFY_LINE_SKIP_EMPTY, BST_UNCHECKED);
+            });
+        } else {
+            ExecuteEditorCommand(d, command);
+        }
+        require(d.Text() == expected);
+        require((d.Send(SCI_MARKERGET, 0) & 1) != 0 && (d.Send(SCI_MARKERGET, 1) & 1) == 0 && (d.Send(SCI_MARKERGET, 2) & 1) != 0);
+        d.Send(SCI_UNDO);
+        require(d.Text() == input && (d.Send(SCI_MARKERGET, 0) & 1) != 0 && (d.Send(SCI_MARKERGET, 2) & 1) != 0);
+        d.Send(SCI_REDO);
+        require(d.Text() == expected && (d.Send(SCI_MARKERGET, 0) & 1) != 0 && (d.Send(SCI_MARKERGET, 2) & 1) != 0);
+        d.Send(SCI_MARKERDELETEALL, static_cast<WPARAM>(-1));
+    };
+    testBookmarks(IDM_EDIT_TRIMLINES, "a  \nb \nc  ", 0, 0, "a\nb\nc");
+    testBookmarks(IDM_EDIT_TRIMLEAD, "  a\n b\n  c", 0, 0, "a\nb\nc");
+    testBookmarks(IDM_EDIT_TRIMLINES, "a  \nb  \nc  ", 0, 6, "a\nb  \nc  ");
+    testBookmarks(IDM_EDIT_PADWITHSPACES, "a\nbbb\nc", 1, 1, "a  \nbbb\nc  ");
+    testBookmarks(IDM_EDIT_STRIP1STCHAR, "ab\ncd\nef", 0, 8, "b\nd\nf");
+    testBookmarks(IDM_EDIT_STRIPLASTCHAR, "ab\ncd\nef", 0, 8, "a\nc\ne");
+    testBookmarks(IDM_EDIT_MODIFYLINES, "a\nb\nc", 0, 5, ">a<\n>b<\n>c<");
+    // Caret/anchor preservation for single-line and empty-selection Pad With Spaces without markers
+    load("a\nbbb");
+    d.Send(SCI_SETSEL, 1, 1);
+    ExecuteEditorCommand(d, IDM_EDIT_PADWITHSPACES);
+    require(d.Text() == "a  \nbbb" && d.Send(SCI_GETCURRENTPOS) == 1 && d.Send(SCI_GETANCHOR) == 1);
+    load("a\nbbb");
+    d.Send(SCI_SETSEL, 2, 4);
+    ExecuteEditorCommand(d, IDM_EDIT_PADWITHSPACES);
+    require(d.Text() == "a  \nbbb" && d.Send(SCI_GETSELECTIONSTART) == 4 && d.Send(SCI_GETSELECTIONEND) == 6);
     load("a   z    q");
     d.Send(SCI_SETSEL, 0, 5);
     ExecuteEditorCommand(d, IDM_EDIT_CONVERTSPACES);

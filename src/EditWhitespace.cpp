@@ -26,19 +26,31 @@ bool ExecuteWhitespaceEdit(EditorDocument& d, UINT id) {
             const auto start = selection ? d.Send(SCI_GETSELECTIONSTART) : 0;
             const auto end = selection ? d.Send(SCI_GETSELECTIONEND) : total;
             if (start >= end) return true;
+            const auto firstLine = d.Send(SCI_LINEFROMPOSITION, start);
+            const auto lastLine = d.Send(SCI_LINEFROMPOSITION, end);
+            const auto nextMarked = d.Send(SCI_MARKERNEXT, (std::max)(LRESULT(0), firstLine - 1), -1);
+            const bool hasMarkers = nextMarked >= 0 && nextMarked <= lastLine + 1;
             const auto input = d.Range(static_cast<size_t>(start), static_cast<size_t>(end - start));
             const auto oldCaret = d.Send(SCI_GETCURRENTPOS), oldAnchor = d.Send(SCI_GETANCHOR);
             LRESULT caretDelta = 0, anchorDelta = 0;
             std::string output;
+            struct DelSpan {
+                LRESULT start, len;
+            };
+            std::vector<DelSpan> deletions;
             size_t copied = 0;
             auto recordDelete = [&](size_t localStart, size_t localEnd) {
                 if (localStart >= localEnd) return;
-                if (output.empty() && copied == 0) output.reserve(input.size());
-                output.append(input.data() + copied, localStart - copied);
-                copied = localEnd;
                 const LRESULT delStart = start + static_cast<LRESULT>(localStart);
                 const LRESULT delEnd = start + static_cast<LRESULT>(localEnd);
                 const LRESULT delLen = delEnd - delStart;
+                if (hasMarkers) {
+                    deletions.push_back({delStart, delLen});
+                    return;
+                }
+                if (output.empty() && copied == 0) output.reserve(input.size());
+                output.append(input.data() + copied, localStart - copied);
+                copied = localEnd;
                 if (oldCaret >= delEnd)
                     caretDelta += delLen;
                 else if (oldCaret > delStart)
@@ -84,6 +96,15 @@ bool ExecuteWhitespaceEdit(EditorDocument& d, UINT id) {
                     if (input[eol] == '\r' && pos < input.size() && input[pos] == '\n') ++pos;
                     atLineStart = true;
                 }
+            }
+            if (hasMarkers) {
+                if (!deletions.empty()) {
+                    d.Send(SCI_BEGINUNDOACTION);
+                    for (auto it = deletions.rbegin(); it != deletions.rend(); ++it)
+                        d.Send(SCI_DELETERANGE, it->start, it->len);
+                    d.Send(SCI_ENDUNDOACTION);
+                }
+                return true;
             }
             if (copied > 0) {
                 output.append(input.data() + copied, input.size() - copied);

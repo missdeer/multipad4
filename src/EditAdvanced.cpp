@@ -86,7 +86,9 @@ void PadDocumentLines(EditorDocument& document) {
         --last;
         reduced = true;
     }
-    if (!rectangular && last > first && document.Send(SCI_GETSELECTIONS) <= 1) {
+    const auto nextMarked = document.Send(SCI_MARKERNEXT, (std::max)(LRESULT(0), first - 1), -1);
+    const bool hasMarkers = nextMarked >= 0 && nextMarked <= last + 1;
+    if (!hasMarkers && !rectangular && last > first && document.Send(SCI_GETSELECTIONS) <= 1) {
         const auto rStart = document.Send(SCI_POSITIONFROMLINE, first);
         const auto rEnd = document.Send(SCI_GETLINEENDPOSITION, last);
         const auto source = document.Range(static_cast<size_t>(rStart), static_cast<size_t>(rEnd - rStart));
@@ -123,16 +125,28 @@ void PadDocumentLines(EditorDocument& document) {
             for (const auto& item : padLines)
                 extraSpaces += width - item.column;
             if (extraSpaces > 0) {
+                LRESULT caretDelta = 0, anchorDelta = 0;
                 std::string out;
                 out.reserve(source.size() + extraSpaces);
+                size_t localOffset = 0;
                 for (const auto& item : padLines) {
                     out.append(item.text);
-                    if (width > item.column) out.append(width - item.column, ' ');
+                    const size_t pad = width - item.column;
+                    if (pad > 0) {
+                        out.append(pad, ' ');
+                        if (!multipleLines) {
+                            const LRESULT insPos = rStart + static_cast<LRESULT>(localOffset + item.text.size());
+                            if (insPos < caret) caretDelta += static_cast<LRESULT>(pad);
+                            if (insPos < anchor) anchorDelta += static_cast<LRESULT>(pad);
+                        }
+                    }
                     out.append(item.eol);
+                    localOffset += item.text.size() + item.eol.size();
                 }
                 document.Send(SCI_BEGINUNDOACTION);
                 document.Send(SCI_SETTARGETRANGE, rStart, rEnd);
                 document.Send(SCI_REPLACETARGET, out.size(), reinterpret_cast<LPARAM>(out.data()));
+                if (!multipleLines) document.Send(SCI_SETSEL, anchor + anchorDelta, caret + caretDelta);
                 document.Send(SCI_ENDUNDOACTION);
             }
             if (multipleLines) {
@@ -850,7 +864,9 @@ bool ExecuteAdvancedEdit(EditorDocument& d, UINT id) {
                 if (end < d.Send(SCI_GETLINEENDPOSITION, last)) --last;
             }
         }
-        if (first < last && d.Send(SCI_GETSELECTIONS) <= 1) {
+        const auto nextMarked = d.Send(SCI_MARKERNEXT, (std::max)(LRESULT(0), first - 1), -1);
+        const bool hasMarkers = nextMarked >= 0 && nextMarked <= last + 1;
+        if (!hasMarkers && first < last && d.Send(SCI_GETSELECTIONS) <= 1) {
             const auto rStart = d.Send(SCI_POSITIONFROMLINE, first);
             const auto rEnd = d.Send(SCI_GETLINEENDPOSITION, last);
             const auto source = d.Range(static_cast<size_t>(rStart), static_cast<size_t>(rEnd - rStart));
@@ -1221,23 +1237,49 @@ bool ExecuteAdvancedEdit(EditorDocument& d, UINT id) {
         const size_t lastDocLine = static_cast<size_t>(firstLine) + totalLines;
         const auto prefixTpl = LineTemplate::Compile(options.prefix, totalLines, lastDocLine);
         const auto suffixTpl = LineTemplate::Compile(options.suffix, totalLines, lastDocLine);
-        if (totalLines == 1 && oldCaret == oldAnchor) {
-            const auto& line = lines[0];
-            if (!options.skip || !line.text.empty()) {
-                std::string prefixOut, suffixOut;
-                prefixTpl.AppendTo(prefixOut, static_cast<size_t>(firstLine) + 1, 0);
-                suffixTpl.AppendTo(suffixOut, static_cast<size_t>(firstLine) + 1, 0);
-                const auto lineEnd = r.start + static_cast<LRESULT>(line.text.size());
-                d.Send(SCI_BEGINUNDOACTION);
-                if (!suffixOut.empty()) {
-                    d.Send(SCI_SETTARGETRANGE, lineEnd, lineEnd);
-                    d.Send(SCI_REPLACETARGET, suffixOut.size(), reinterpret_cast<LPARAM>(suffixOut.data()));
+        const auto nextMarked = d.Send(SCI_MARKERNEXT, (std::max)(LRESULT(0), firstLine - 1), -1);
+        const bool hasMarkers = nextMarked >= 0 && nextMarked <= firstLine + static_cast<LRESULT>(totalLines);
+        if (hasMarkers || (totalLines == 1 && oldCaret == oldAnchor)) {
+            struct LineEdit {
+                LRESULT start, end;
+                size_t lineNumber, modIndex;
+            };
+            std::vector<LineEdit> edits;
+            edits.reserve(totalLines);
+            LRESULT pos = r.start;
+            size_t modified = 0;
+            for (size_t i = 0; i < totalLines; ++i) {
+                const auto& line = lines[i];
+                const LRESULT lineEnd = pos + static_cast<LRESULT>(line.text.size());
+                if (!options.skip || !line.text.empty()) {
+                    edits.push_back({pos, lineEnd, static_cast<size_t>(firstLine) + i + 1, modified});
+                    ++modified;
                 }
-                if (!prefixOut.empty()) {
-                    d.Send(SCI_SETTARGETRANGE, r.start, r.start);
-                    d.Send(SCI_REPLACETARGET, prefixOut.size(), reinterpret_cast<LPARAM>(prefixOut.data()));
+                pos = lineEnd + static_cast<LRESULT>(line.eol.size());
+            }
+            if (!edits.empty()) {
+                std::string prefixBuf, suffixBuf;
+                d.Send(SCI_BEGINUNDOACTION);
+                for (auto it = edits.rbegin(); it != edits.rend(); ++it) {
+                    suffixBuf.clear();
+                    suffixTpl.AppendTo(suffixBuf, it->lineNumber, it->modIndex);
+                    if (!suffixBuf.empty()) {
+                        d.Send(SCI_SETTARGETRANGE, it->end, it->end);
+                        d.Send(SCI_REPLACETARGET, suffixBuf.size(), reinterpret_cast<LPARAM>(suffixBuf.data()));
+                    }
+                    prefixBuf.clear();
+                    prefixTpl.AppendTo(prefixBuf, it->lineNumber, it->modIndex);
+                    if (!prefixBuf.empty()) {
+                        d.Send(SCI_SETTARGETRANGE, it->start, it->start);
+                        d.Send(SCI_REPLACETARGET, prefixBuf.size(), reinterpret_cast<LPARAM>(prefixBuf.data()));
+                    }
                 }
                 d.Send(SCI_ENDUNDOACTION);
+            }
+            if (oldCaret != oldAnchor) {
+                auto start = d.Send(SCI_POSITIONFROMLINE, firstLine),
+                     end = d.Send(SCI_POSITIONFROMLINE, firstLine + totalLines);
+                d.Send(SCI_SETSEL, oldCaret < oldAnchor ? end : start, oldCaret < oldAnchor ? start : end);
             }
             return true;
         }

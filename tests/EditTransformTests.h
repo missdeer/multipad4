@@ -166,6 +166,9 @@ inline void RunEditTransformTests(MainFrame& frame, bool benchmark) {
     cases.push_back({"wrap-surrogate-col2", IDM_EDIT_COLUMNWRAP, "a\xF0\x9F\x98\x80" "b\xE4\xB8\xAD\xF0\x9F\x98\x80", 0, -1, SC_EOL_LF, IDC_ALIGN_RIGHT, 2});
     cases.push_back({"mixed-eol-no-trailing", IDM_EDIT_REMOVEBLANKLINES, "a\r\n \t\r\nb\r \nc", 0, -1, SC_EOL_LF});
     cases.push_back({"pad-with-spaces", IDM_EDIT_PADWITHSPACES, "a\t\xF0\x9F\x98\x80\r\n\xE4\xB8\xAD\nxyz", 0, -1, SC_EOL_LF});
+    cases.push_back({"pad-empty-sel-caret0", IDM_EDIT_PADWITHSPACES, "a\nbbb", 1, 1});
+    cases.push_back({"pad-empty-sel-caret1", IDM_EDIT_PADWITHSPACES, "a\nbbb", 4, 4});
+    cases.push_back({"pad-single-line-sel", IDM_EDIT_PADWITHSPACES, "a\nbbb", 2, 4});
     cases.push_back({"strip-1st-utf8", IDM_EDIT_STRIP1STCHAR, "\xF0\x9F\x98\x80" "ab\r\n\xE4\xB8\xAD" "x\n\xc3\xa9\n", 0, -1, SC_EOL_LF});
     cases.push_back({"strip-last-utf8", IDM_EDIT_STRIPLASTCHAR, "ab\xF0\x9F\x98\x80\r\nx\xE4\xB8\xAD\n\xc3\xa9\n", 0, -1, SC_EOL_LF});
     for (UINT command : {IDM_EDIT_ALIGN, IDM_EDIT_SORTLINES, IDM_EDIT_COLUMNWRAP})
