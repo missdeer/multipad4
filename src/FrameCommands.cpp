@@ -977,8 +977,8 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
 void SaveFramePreferences(MainFrame& frame) {
     if (frame.settings.persistent) {
         try {
-            SaveStylePreferences(frame.settings.path);
-            SaveEditPreferences(frame.settings.path);
+            SaveStylePreferences(frame.settings);
+            SaveEditPreferences(frame.settings);
         } catch (const std::exception& error) {
             frame.Error(error);
         }

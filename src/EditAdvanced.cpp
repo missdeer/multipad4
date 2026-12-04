@@ -2,6 +2,7 @@
 // Document-scoped adaptations of operations dispatched by notepad4 Edit.cpp.
 // See THIRD_PARTY.md for the pinned upstream authors and license.
 #include "EditAdvanced.h"
+#include "AppSettings.h"
 #include "DialogResizeGrip.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
 #include "EditCaseMapping.h"
@@ -241,6 +242,7 @@ struct Options {
     std::vector<Control> controls;
 };
 std::map<UINT, Options> savedOptions;
+std::set<UINT> dirtyEditResources;
 INT_PTR CALLBACK OptionsProc(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto* o = reinterpret_cast<Options*>(GetWindowLongPtrW(window, DWLP_USER));
     if (message == WM_INITDIALOG) {
@@ -437,6 +439,7 @@ bool Dialog(EditorDocument& d, Options& options) {
     saved.controls.clear();
     saved.layoutWidth = saved.layoutHeight = 0;
     savedOptions[resource] = std::move(saved);
+    dirtyEditResources.insert(resource);
     return true;
 }
 
@@ -501,8 +504,7 @@ std::string Justify(std::string text, size_t width) {
 }
 
 } // namespace
-void LoadEditPreferences(const std::filesystem::path& path) {
-    if (path.empty()) return;
+void LoadEditPreferences(const AppSettings& settings) {
     auto decode = [](const std::wstring& input) {
         std::wstring output;
         if (input.size() % 4) return std::string{};
@@ -526,13 +528,10 @@ void LoadEditPreferences(const std::filesystem::path& path) {
         auto section = L"EditDialog" + std::to_wstring(resource);
         Options options;
         options.resource = resource;
-        auto get = [&](const wchar_t* name, int fallback) {
-            return static_cast<int>(GetPrivateProfileIntW(section.c_str(), name, fallback, path.c_str()));
-        };
-        options.order = get(L"Order", IDC_SORT_ASC);
-        options.align = get(L"Align", IDC_ALIGN_LEFT);
-        options.column = std::clamp(get(L"Column", 80), 1, 1000000);
-        int flags = get(L"Flags", 0);
+        options.order = settings.ReadInt(section.c_str(), L"Order", IDC_SORT_ASC);
+        options.align = settings.ReadInt(section.c_str(), L"Align", IDC_ALIGN_LEFT);
+        options.column = std::clamp(settings.ReadInt(section.c_str(), L"Column", 80), 1, 1000000);
+        int flags = settings.ReadInt(section.c_str(), L"Flags", 0);
         options.skip = flags & 1;
         options.merge = flags & 2;
         options.remove = flags & 4;
@@ -540,28 +539,21 @@ void LoadEditPreferences(const std::filesystem::path& path) {
         options.ignoreCase = flags & 16;
         options.logical = flags & 32;
         options.group = flags & 64;
-        wchar_t buffer[16384]{};
-        GetPrivateProfileStringW(section.c_str(), L"PrefixHex", L"", buffer, 16384, path.c_str());
-        options.prefix = decode(buffer);
-        GetPrivateProfileStringW(section.c_str(), L"SuffixHex", L"", buffer, 16384, path.c_str());
-        options.suffix = decode(buffer);
+        options.prefix = decode(settings.ReadRawString(section.c_str(), L"PrefixHex", L""));
+        options.suffix = decode(settings.ReadRawString(section.c_str(), L"SuffixHex", L""));
         savedOptions[resource] = std::move(options);
     }
+    dirtyEditResources.clear();
 }
-void SaveEditPreferences(const std::filesystem::path& path) {
+void LoadEditPreferences(const std::filesystem::path& path) {
     if (path.empty()) return;
-    std::error_code error;
-    if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), error);
-    if (!std::filesystem::exists(path)) {
-        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
-                                  FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file != INVALID_HANDLE_VALUE) {
-            const wchar_t bom = 0xFEFF;
-            DWORD written = 0;
-            WriteFile(file, &bom, sizeof(bom), &written, nullptr);
-            CloseHandle(file);
-        }
-    }
+    AppSettings settings;
+    settings.Initialize(true);
+    settings.path = path;
+    settings.persistent = true;
+    LoadEditPreferences(settings);
+}
+void SaveEditPreferences(AppSettings& settings, bool onlyIfDirty) {
     auto encode = [](const std::string& input) {
         std::wstring out;
         wchar_t hex[5];
@@ -572,21 +564,29 @@ void SaveEditPreferences(const std::filesystem::path& path) {
         return out;
     };
     for (const auto& [resource, options] : savedOptions) {
+        if (onlyIfDirty && !dirtyEditResources.contains(resource)) continue;
         auto section = L"EditDialog" + std::to_wstring(resource);
-        auto put = [&](const wchar_t* name, int value) {
-            auto text = std::to_wstring(value);
-            WritePrivateProfileStringW(section.c_str(), name, text.c_str(), path.c_str());
-        };
-        put(L"Order", options.order);
-        put(L"Align", options.align);
-        put(L"Column", options.column);
-        put(L"Flags", static_cast<int>(options.skip) | (options.merge << 1) | (options.remove << 2) |
-                          (options.unique << 3) | (options.ignoreCase << 4) | (options.logical << 5) |
-                          (options.group << 6));
-        auto prefix = encode(options.prefix), suffix = encode(options.suffix);
-        WritePrivateProfileStringW(section.c_str(), L"PrefixHex", prefix.c_str(), path.c_str());
-        WritePrivateProfileStringW(section.c_str(), L"SuffixHex", suffix.c_str(), path.c_str());
+        settings.WriteRawString(section.c_str(), L"Order", std::to_wstring(options.order));
+        settings.WriteRawString(section.c_str(), L"Align", std::to_wstring(options.align));
+        settings.WriteRawString(section.c_str(), L"Column", std::to_wstring(options.column));
+        settings.WriteRawString(section.c_str(), L"Flags",
+                                std::to_wstring(static_cast<int>(options.skip) | (options.merge << 1) |
+                                                (options.remove << 2) | (options.unique << 3) |
+                                                (options.ignoreCase << 4) | (options.logical << 5) |
+                                                (options.group << 6)));
+        settings.WriteRawString(section.c_str(), L"PrefixHex", encode(options.prefix));
+        settings.WriteRawString(section.c_str(), L"SuffixHex", encode(options.suffix));
     }
+    dirtyEditResources.clear();
+}
+void SaveEditPreferences(const std::filesystem::path& path) {
+    if (path.empty()) return;
+    AppSettings settings;
+    settings.Initialize(true);
+    settings.path = path;
+    settings.persistent = true;
+    SaveEditPreferences(settings, false);
+    settings.Save();
 }
 CommandState AdvancedEditState(const EditorDocument* d, UINT id) {
     bool supported = false, modifies = true;

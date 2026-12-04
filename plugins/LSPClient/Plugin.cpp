@@ -4,6 +4,7 @@
 #include "../PluginApi.h"
 #include "FileIO.h"
 #include "Transport.h"
+#include "../../src/IniStore.h"
 #include <shlwapi.h>
 #include <algorithm>
 #include <fstream>
@@ -1158,8 +1159,9 @@ template <Option option> void Toggle() {
     try {
         auto& item = (&Item(Toggle<Documentation>))[option];
         auto path = Config().parent_path() / L"LSPClient.ini";
-        if (!WritePrivateProfileStringW(L"Options", item._itemName, options[option] ? L"0" : L"1", path.c_str()))
-            throw std::runtime_error("Cannot save LSP menu options");
+        ini::PendingChanges changes;
+        changes.SetRaw(L"Options", item._itemName, options[option] ? L"0" : L"1");
+        if (!ini::IniStore::CommitMutations(path, changes)) throw std::runtime_error("Cannot save LSP menu options");
         options[option] = !options[option];
         Host(NPPM_SETMENUITEMCHECK, item._cmdID, options[option]);
         if constexpr (option == AutoHover) {
@@ -1175,6 +1177,8 @@ void BuildOptionsMenu(HMENU root) {
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
     const auto path = Config().parent_path() / L"LSPClient.ini";
+    ini::IniDocument doc;
+    ini::IniDocument::LoadFromFile(path, doc);
     for (auto i = first; i < std::ssize(commands); ++i) {
         auto& item = commands[i];
         DeleteMenu(root, static_cast<UINT>(first), MF_BYPOSITION);
@@ -1182,7 +1186,7 @@ void BuildOptionsMenu(HMENU root) {
         UINT flags = item._pFunc ? MF_STRING : MF_SEPARATOR;
         if (i - first < OptionCount) {
             auto& flag = options[i - first];
-            flag = GetPrivateProfileIntW(L"Options", item._itemName, flag, path.c_str()) != 0;
+            flag = doc.GetInt(L"Options", item._itemName, flag) != 0;
             if (flag) flags |= MF_CHECKED;
         }
         AppendMenuW(menu, flags, item._cmdID, item._itemName);

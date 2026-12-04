@@ -24,5 +24,8 @@ void ProcessStyleBackground(EditorDocument& document, unsigned budgetMillisecond
 bool CompletionInputPending();
 void ForgetDocumentStyle(EditorDocument& document);
 size_t DocumentSchemeCount();
+class AppSettings;
 void LoadStylePreferences(const std::filesystem::path& path);
 void SaveStylePreferences(const std::filesystem::path& path);
+void LoadStylePreferences(const AppSettings& settings);
+void SaveStylePreferences(AppSettings& settings, bool onlyIfDirty = true);

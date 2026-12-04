@@ -1,44 +1,21 @@
 #include "AppSettings.h"
 #include <shlobj.h>
-#include <cwctype>
 #include <algorithm>
-namespace {
-constexpr wchar_t EncodedPrefix[] = L"@MultiPad4:utf16:";
-std::wstring ProfileValue(const std::wstring& value) {
-    bool encode = value.starts_with(EncodedPrefix) || value.find_first_of(L"\r\n") != std::wstring::npos ||
-                  value.find(L'\0') != std::wstring::npos;
-    if (!value.empty())
-        encode |= iswspace(value.front()) || iswspace(value.back()) || value.front() == L'"' || value.front() == L'\'';
-    if (!encode) return value;
-    constexpr wchar_t digits[] = L"0123456789ABCDEF";
-    std::wstring result = EncodedPrefix;
-    for (wchar_t character : value)
-        for (int shift : {12, 8, 4, 0})
-            result += digits[(static_cast<unsigned>(character) >> shift) & 15];
-    return result;
-}
-std::wstring DecodeProfileValue(const std::wstring& value) {
-    constexpr size_t prefixLength = std::size(EncodedPrefix) - 1;
-    if (!value.starts_with(EncodedPrefix) || (value.size() - prefixLength) % 4) return value;
-    std::wstring result;
-    for (size_t i = prefixLength; i < value.size(); i += 4) {
-        unsigned code = 0;
-        for (size_t j = 0; j < 4; ++j) {
-            wchar_t digit = value[i + j];
-            unsigned number = digit >= L'0' && digit <= L'9'   ? digit - L'0'
-                              : digit >= L'A' && digit <= L'F' ? digit - L'A' + 10
-                                                               : 99;
-            if (number > 15) return value;
-            code = code * 16 + number;
-        }
-        result += static_cast<wchar_t>(code);
-    }
-    return result;
-}
-} // namespace
+#include <cwctype>
+
 void AppSettings::Initialize(bool testMode) {
     persistent = !testMode;
     portable = false;
+    values.clear();
+    dirtyOptions.clear();
+    defaultOptions.clear();
+    strings.clear();
+    dirtyStrings.clear();
+    missingStrings.clear();
+    recentSlots.clear();
+    recentValid = false;
+    store = ini::IniStore{};
+    syncedPath.clear();
     if (testMode) {
         path = std::filesystem::temp_directory_path() /
                (L"MultiPad4-test-settings-" + std::to_wstring(GetCurrentProcessId())) / L"Settings.ini";
@@ -70,7 +47,29 @@ void AppSettings::Initialize(bool testMode) {
     else
         path = std::filesystem::absolute(path);
 }
+
+void AppSettings::SyncStorePath() const {
+    if (syncedPath == path) return;
+    store.SetPath(path);
+    syncedPath = path;
+    for (auto it = values.begin(); it != values.end();) {
+        if (!dirtyOptions.contains(it->first) && !defaultOptions.contains(it->first))
+            it = values.erase(it);
+        else
+            ++it;
+    }
+    for (auto it = strings.begin(); it != strings.end();) {
+        if (!dirtyStrings.contains(it->first))
+            it = strings.erase(it);
+        else
+            ++it;
+    }
+    missingStrings.clear();
+    recentValid = false;
+}
+
 int AppSettings::Get(UINT command, int fallback) const {
+    SyncStorePath();
     if (auto found = values.find(command); found != values.end()) return found->second;
     auto key = L"Command" + std::to_wstring(command);
     auto text = ReadString(L"Options", key.c_str(), std::to_wstring(fallback).c_str());
@@ -78,35 +77,32 @@ int AppSettings::Get(UINT command, int fallback) const {
     auto value = wcstol(text.c_str(), &end, 10);
     int result = end != text.c_str() && !*end ? static_cast<int>(value) : fallback;
     values.emplace(command, result);
-    if (missingStrings.contains({L"Options", key}) || end == text.c_str() || *end) dirtyOptions.insert(command);
+    if (missingStrings.contains({L"Options", key}) || end == text.c_str() || *end) defaultOptions.insert(command);
     return result;
 }
+
 void AppSettings::Set(UINT command, int value) {
+    SyncStorePath();
     auto found = values.find(command);
-    if (found == values.end() || found->second != value) dirtyOptions.insert(command);
+    if (found == values.end() || found->second != value || defaultOptions.contains(command)) {
+        dirtyOptions.insert(command);
+        defaultOptions.erase(command);
+    }
     values[command] = value;
 }
+
 std::wstring AppSettings::ReadString(const wchar_t* section, const wchar_t* key, const wchar_t* fallback) const {
+    SyncStorePath();
     auto name = std::make_pair(std::wstring(section), std::wstring(key));
     if (auto found = strings.find(name); found != strings.end()) return found->second;
     std::wstring text;
     if (persistent) {
-        if (readBuffer.empty()) readBuffer.resize(256);
-        auto read = [&](const wchar_t* defaultValue) {
-            for (;;) {
-                auto length = GetPrivateProfileStringW(section, key, defaultValue, readBuffer.data(),
-                                                       static_cast<DWORD>(readBuffer.size()), path.c_str());
-                if (length < readBuffer.size() - 1 || readBuffer.size() >= 1024 * 1024)
-                    return std::wstring(readBuffer.data(), length);
-                readBuffer.resize(readBuffer.size() * 2);
-            }
-        };
-        text = read(L"\x1");
-        if (text == L"\x1" && read(L"\x2") == L"\x2") {
+        if (auto raw = store.TryGetRaw(section, key)) {
+            text = ini::DecodeProfileValue(*raw);
+        } else {
             missingStrings.insert(name);
-            text = read(fallback);
+            text = fallback;
         }
-        text = DecodeProfileValue(text);
     } else {
         text = fallback;
         missingStrings.insert(name);
@@ -114,67 +110,153 @@ std::wstring AppSettings::ReadString(const wchar_t* section, const wchar_t* key,
     strings.emplace(std::move(name), text);
     return text;
 }
+
 void AppSettings::WriteString(const wchar_t* section, const wchar_t* key, const std::wstring& value) {
+    SyncStorePath();
     auto name = std::make_pair(std::wstring(section), std::wstring(key));
     auto old = ReadString(section, key);
-    if (old != value || missingStrings.contains(name)) dirtyStrings.insert(name);
+    if (old != value || missingStrings.contains(name)) {
+        dirtyStrings.insert(name);
+        if (persistent && !ini::EqualsIgnoreCase(name.first, L"Options"))
+            store.SetRaw(section, key, ini::EncodeProfileValue(value));
+    }
     strings[name] = value;
     missingStrings.erase(name);
-    if (name.first == L"Recent Files") recentValid = false;
+    if (ini::EqualsIgnoreCase(name.first, L"Recent Files")) recentValid = false;
 }
-bool AppSettings::EnsureProfile() const {
-    if (!persistent) return true;
-    std::error_code error;
-    std::filesystem::create_directories(path.parent_path(), error);
-    if (error) return false;
-    // A UTF-16 BOM lets the profile APIs preserve non-ASCII fonts and paths.
-    HANDLE file =
-        CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file != INVALID_HANDLE_VALUE) {
-        WORD bom = 0xFEFF;
-        DWORD written = 0;
-        WriteFile(file, &bom, sizeof(bom), &written, nullptr);
-        CloseHandle(file);
+
+std::wstring AppSettings::ReadRawString(const wchar_t* section, const wchar_t* key, const wchar_t* fallback) const {
+    if (auto found = TryReadRawString(section, key)) return *found;
+    return fallback ? std::wstring(fallback) : std::wstring{};
+}
+
+std::optional<std::wstring> AppSettings::TryReadRawString(const wchar_t* section, const wchar_t* key) const {
+    SyncStorePath();
+    if (!persistent) {
+        auto it = strings.find(std::make_pair(std::wstring(section), std::wstring(key)));
+        if (it != strings.end()) return it->second;
+        return std::nullopt;
     }
-    return true;
+    return store.TryGetRaw(section, key);
 }
+
+int AppSettings::ReadInt(const wchar_t* section, const wchar_t* key, int fallback) const {
+    auto found = TryReadRawString(section, key);
+    if (!found) return fallback;
+    return ini::ParseProfileInt(*found, fallback);
+}
+
+void AppSettings::WriteRawString(const wchar_t* section, const wchar_t* key, const std::wstring& value) {
+    SyncStorePath();
+    auto name = std::make_pair(std::wstring(section), std::wstring(key));
+    if (persistent) store.SetRaw(section, key, value);
+    strings[name] = ini::ExtractProfileValue(value);
+    missingStrings.erase(name);
+    dirtyStrings.erase(name);
+    if (ini::EqualsIgnoreCase(name.first, L"Recent Files")) recentValid = false;
+}
+
+void AppSettings::DeleteKey(const wchar_t* section, const wchar_t* key) {
+    SyncStorePath();
+    auto name = std::make_pair(std::wstring(section), std::wstring(key));
+    strings.erase(name);
+    dirtyStrings.erase(name);
+    missingStrings.erase(name);
+    if (persistent) store.DeleteKey(section, key);
+    if (ini::EqualsIgnoreCase(name.first, L"Recent Files")) recentValid = false;
+}
+
+void AppSettings::DeleteSection(const wchar_t* section) {
+    SyncStorePath();
+    for (auto it = strings.begin(); it != strings.end();) {
+        if (ini::EqualsIgnoreCase(it->first.first, section))
+            it = strings.erase(it);
+        else
+            ++it;
+    }
+    for (auto it = dirtyStrings.begin(); it != dirtyStrings.end();) {
+        if (ini::EqualsIgnoreCase(it->first, section))
+            it = dirtyStrings.erase(it);
+        else
+            ++it;
+    }
+    for (auto it = missingStrings.begin(); it != missingStrings.end();) {
+        if (ini::EqualsIgnoreCase(it->first, section))
+            it = missingStrings.erase(it);
+        else
+            ++it;
+    }
+    if (ini::EqualsIgnoreCase(section, L"Options")) {
+        values.clear();
+        dirtyOptions.clear();
+        defaultOptions.clear();
+    }
+    if (ini::EqualsIgnoreCase(section, L"Recent Files")) recentValid = false;
+    if (persistent) store.DeleteSection(section);
+}
+
+bool AppSettings::HasSection(const wchar_t* section) const {
+    SyncStorePath();
+    if (!persistent) return false;
+    return store.HasSection(section);
+}
+
+bool AppSettings::HasKey(const wchar_t* section, const wchar_t* key) const {
+    SyncStorePath();
+    if (!persistent) return strings.contains(std::make_pair(std::wstring(section), std::wstring(key)));
+    return store.HasKey(section, key);
+}
+
 bool AppSettings::SaveOption(UINT command) const {
     if (!persistent) return true;
-    if (!EnsureProfile()) return false;
-    auto key = L"Command" + std::to_wstring(command), value = std::to_wstring(Get(command));
-    bool ok = WritePrivateProfileStringW(L"Options", key.c_str(), value.c_str(), path.c_str()) != FALSE;
-    if (ok) dirtyOptions.erase(command);
-    return ok;
+    SyncStorePath();
+    auto key = L"Command" + std::to_wstring(command);
+    auto value = std::to_wstring(Get(command));
+    ini::PendingChanges single;
+    single.SetRaw(L"Options", key, value);
+    ini::IniDocument merged;
+    if (!ini::IniStore::CommitMutations(path, single, &merged)) return false;
+    dirtyOptions.erase(command);
+    defaultOptions.erase(command);
+    store.RefreshDocumentPreservingPending(std::move(merged));
+    return true;
 }
+
 bool AppSettings::Save() const {
     if (!persistent) return true;
-    if (!EnsureProfile()) return false;
-    bool ok = true;
-    for (auto it = dirtyOptions.begin(); it != dirtyOptions.end();) {
-        auto key = L"Command" + std::to_wstring(*it), text = std::to_wstring(values.at(*it));
-        if (WritePrivateProfileStringW(L"Options", key.c_str(), text.c_str(), path.c_str()))
-            it = dirtyOptions.erase(it);
-        else {
-            ok = false;
-            ++it;
-        }
+    SyncStorePath();
+
+    for (UINT command : defaultOptions) {
+        if (dirtyOptions.contains(command)) continue;
+        auto key = L"Command" + std::to_wstring(command);
+        auto text = std::to_wstring(values.at(command));
+        store.SetRawIfMissing(L"Options", key, text);
+    }
+    for (UINT command : dirtyOptions) {
+        auto key = L"Command" + std::to_wstring(command);
+        auto text = std::to_wstring(values.at(command));
+        store.SetRaw(L"Options", key, text);
     }
     for (auto it = dirtyStrings.begin(); it != dirtyStrings.end();) {
         const auto& name = *it;
-        if (name.first == L"Options") {
+        if (ini::EqualsIgnoreCase(name.first, L"Options")) {
             it = dirtyStrings.erase(it);
             continue;
         }
-        auto encoded = ProfileValue(strings.at(name));
-        if (WritePrivateProfileStringW(name.first.c_str(), name.second.c_str(), encoded.c_str(), path.c_str()))
-            it = dirtyStrings.erase(it);
-        else {
-            ok = false;
-            ++it;
-        }
+        store.SetRaw(name.first, name.second, ini::EncodeProfileValue(strings.at(name)));
+        ++it;
     }
-    WritePrivateProfileStringW(nullptr, nullptr, nullptr, path.c_str());
-    return ok;
+
+    if (!store.Commit()) return false;
+
+    dirtyOptions.clear();
+    defaultOptions.clear();
+    dirtyStrings.clear();
+    missingStrings.clear();
+    values.clear();
+    strings.clear();
+    recentValid = false;
+    return true;
 }
 
 void AppSettings::RecordRecentFile(const std::filesystem::path& file, int count) {

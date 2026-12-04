@@ -10,49 +10,38 @@ std::unique_ptr<MatepathPane> pane;
 std::wstring configPath;
 bool initialized = false;
 bool testMode = false;
-std::wstring Read(const wchar_t* key, const wchar_t* fallback = L"") {
+std::wstring Read(const ini::IniDocument& doc, const wchar_t* key, const wchar_t* fallback = L"") {
     if (testMode) return fallback;
-    wchar_t value[32768]{};
-    GetPrivateProfileStringW(L"Matepath", key, fallback, value, _countof(value), configPath.c_str());
-    return value;
-}
-void Write(const wchar_t* key, const std::wstring& value) {
-    // Create Unicode INI files so Chinese paths and filters round-trip.
-    HANDLE file = CreateFileW(configPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW,
-                              FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file != INVALID_HANDLE_VALUE) {
-        const WORD bom = 0xFEFF;
-        DWORD written = 0;
-        WriteFile(file, &bom, sizeof(bom), &written, nullptr);
-        CloseHandle(file);
-    }
-    WritePrivateProfileStringW(L"Matepath", key, value.c_str(), configPath.c_str());
+    return doc.GetRaw(L"Matepath", key, fallback);
 }
 void Start() {
     if (pane || !initialized) return;
     configPath = pluginLayout::ConfigPath(host._nppHandle, L"Matepath.ini").wstring();
     testMode = configPath.empty();
+    ini::IniDocument doc;
+    if (!testMode) ini::IniDocument::LoadFromFile(configPath, doc);
     pane = std::make_unique<MatepathPane>();
     pane->CreatePane(host._nppHandle, instance);
     if (!pane->IsWindow()) {
         pane.reset();
         return;
     }
-    pane->fileSpec = Read(L"Filter", L"*.*");
+    pane->fileSpec = Read(doc, L"Filter", L"*.*");
     if (pane->fileSpec.empty() || pane->fileSpec.size() > 126) pane->fileSpec = L"*.*";
     SetWindowTextW(pane->pattern, pane->fileSpec.c_str());
-    pane->showHidden = Read(L"Hidden") == L"1";
-    pane->reverse = Read(L"Reverse") == L"1";
-    const auto sort = Read(L"Sort", L"0");
+    pane->showHidden = Read(doc, L"Hidden") == L"1";
+    pane->reverse = Read(doc, L"Reverse") == L"1";
+    const auto sort = Read(doc, L"Sort", L"0");
     if (sort.size() == 1 && sort[0] >= L'0' && sort[0] <= L'3') pane->sort = sort[0] - L'0';
-    const auto folder = Read(L"Directory");
+    const auto folder = Read(doc, L"Directory");
     if (folder.empty() || !pane->Navigate(folder)) pane->RefreshItems();
-    if (!pluginLayout::Restore(configPath, L"Matepath", *pane, host._nppHandle, pane->visible)) {
-        const auto side = Read(L"Side", L"1");
+    const auto layout = Read(doc, L"DockLayout");
+    if (!pluginLayout::RestoreFromValue(layout, *pane, host._nppHandle, pane->visible)) {
+        const auto side = Read(doc, L"Side", L"1");
         const auto dockSide = side.size() == 1 && side[0] >= L'0' && side[0] <= L'3'
                                   ? static_cast<DockSide>(side[0] - L'0')
                                   : DockSide::Right;
-        pane->SetSide(dockSide, Read(L"Visible", L"1") != L"0");
+        pane->SetSide(dockSide, Read(doc, L"Visible", L"1") != L"0");
     } else {
         pane->side = pane->CurrentSide();
         pane->Layout();
@@ -61,14 +50,16 @@ void Start() {
 void Stop() {
     if (pane) {
         if (!testMode) {
-            pluginLayout::Save(configPath, L"Matepath", *pane, pane->visible);
-            Write(L"Directory", pane->directory.wstring());
-            Write(L"Filter", pane->fileSpec);
-            Write(L"Hidden", pane->showHidden ? L"1" : L"0");
-            Write(L"Reverse", pane->reverse ? L"1" : L"0");
-            Write(L"Sort", std::to_wstring(pane->sort));
-            Write(L"Side", std::to_wstring(static_cast<int>(pane->CurrentSide())));
-            Write(L"Visible", pane->visible ? L"1" : L"0");
+            ini::PendingChanges changes;
+            changes.SetRaw(L"Matepath", L"DockLayout", pluginLayout::FormatLayout(*pane, pane->visible));
+            changes.SetRaw(L"Matepath", L"Directory", pane->directory.wstring());
+            changes.SetRaw(L"Matepath", L"Filter", pane->fileSpec);
+            changes.SetRaw(L"Matepath", L"Hidden", pane->showHidden ? L"1" : L"0");
+            changes.SetRaw(L"Matepath", L"Reverse", pane->reverse ? L"1" : L"0");
+            changes.SetRaw(L"Matepath", L"Sort", std::to_wstring(pane->sort));
+            changes.SetRaw(L"Matepath", L"Side", std::to_wstring(static_cast<int>(pane->CurrentSide())));
+            changes.SetRaw(L"Matepath", L"Visible", pane->visible ? L"1" : L"0");
+            ini::IniStore::CommitMutations(configPath, changes);
         }
         pane->DestroyPane();
         pane.reset();
