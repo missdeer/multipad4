@@ -3,42 +3,81 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
+#include <string_view>
 #include <algorithm>
+#include <cstring>
 
 namespace {
+#ifdef MULTIPAD4_DIRECTORY_WATCH_TEST
+std::atomic<DirectoryWatch::IdentityQueryHook> identityQueryHook{nullptr};
+std::atomic<void*> identityQueryHookContext{nullptr};
+#endif
+
 std::wstring Fold(std::wstring value) {
     if (!value.empty()) CharUpperBuffW(value.data(), static_cast<DWORD>(value.size()));
     return value;
 }
-std::string FileIdentity(HANDLE file) {
+
+struct FileIdKey {
     FILE_ID_INFO info{};
-    if (!GetFileInformationByHandleEx(file, FileIdInfo, &info, sizeof(info))) return {};
-    return std::string(reinterpret_cast<const char*>(&info), sizeof(info));
+    bool valid = false;
+    bool operator==(const FileIdKey& other) const noexcept {
+        return valid == other.valid && (!valid || std::memcmp(&info, &other.info, sizeof(info)) == 0);
+    }
+    explicit operator bool() const noexcept { return valid; }
+};
+
+struct FileIdKeyHash {
+    size_t operator()(const FileIdKey& key) const noexcept {
+        if (!key.valid) return 0;
+        return std::hash<std::string_view>{}(
+            std::string_view(reinterpret_cast<const char*>(&key.info), sizeof(key.info)));
+    }
+};
+
+FileIdKey FileIdentity(HANDLE file) {
+    FileIdKey key;
+    if (GetFileInformationByHandleEx(file, FileIdInfo, &key.info, sizeof(key.info))) key.valid = true;
+    return key;
 }
-std::string FileIdentity(const std::filesystem::path& path) {
+
+FileIdKey FileIdentity(const std::filesystem::path& path) {
     HANDLE file =
         CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                     OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     if (file == INVALID_HANDLE_VALUE) return {};
-    auto identity = FileIdentity(file);
+    const auto identity = FileIdentity(file);
     CloseHandle(file);
     return identity;
 }
+
 struct Pending {
     bool posted = false;
     std::unordered_map<UINT_PTR, DirectoryWatch::Change> changes;
 };
 std::mutex pendingMutex;
 std::unordered_map<HWND, Pending> pending;
-void Queue(HWND owner, DirectoryWatch::Change change) {
+
+void QueueBatch(HWND owner, const std::vector<DirectoryWatch::Change>& changes) {
+    if (changes.empty()) return;
     std::lock_guard lock(pendingMutex);
     auto& batch = pending[owner];
-    batch.changes[change.token] = change;
+    for (const auto& change : changes)
+        batch.changes[change.token] = change;
     if (!batch.posted) batch.posted = PostMessageW(owner, WM_FILE_CHANGE, 0, 0) != FALSE;
 }
 } // namespace
+
 struct DirectoryWatch::State {
     inline static std::unordered_map<HWND, std::unordered_map<std::string, std::weak_ptr<State>>> registry;
+    static constexpr size_t maxNegativeCacheEntries = 4096;
+
+    struct EventItem {
+        DWORD action;
+        std::wstring name;
+        std::wstring folded;
+    };
+
     HWND owner;
     std::filesystem::path path;
     std::string registryKey;
@@ -47,12 +86,18 @@ struct DirectoryWatch::State {
     OVERLAPPED overlapped{};
     alignas(DWORD) BYTE buffer[16384]{};
     std::mutex mutex;
-    bool stopping = false, armed = false;
+    std::atomic<bool> stopping{false};
+    bool armed = false;
     DWORD error = ERROR_SUCCESS;
+    uint64_t cacheGeneration = 0;
     std::unordered_map<UINT_PTR, Change> subscribers;
     std::unordered_map<std::wstring, std::vector<UINT_PTR>> names;
-    std::unordered_map<UINT_PTR, std::string> identities;
-    std::unordered_map<std::string, std::vector<UINT_PTR>> tokensByFile;
+    std::unordered_map<UINT_PTR, FileIdKey> identities;
+    std::unordered_map<FileIdKey, std::vector<UINT_PTR>, FileIdKeyHash> tokensByFile;
+    // Candidate negative cache for unfamiliar names; invalidated on create, delete,
+    // rename, relink, overflow rescan, and subscription/identity changes.
+    std::unordered_map<std::wstring, std::vector<std::wstring>> negativeCache;
+
     State(HWND owner, HANDLE directory, const std::filesystem::path& path, const std::string& registryKey)
         : owner(owner), path(path), registryKey(registryKey), directory(directory) {
         io = CreateThreadpoolIo(directory, Complete, this, nullptr);
@@ -61,7 +106,7 @@ struct DirectoryWatch::State {
     ~State() {
         {
             std::lock_guard lock(mutex);
-            stopping = true;
+            stopping.store(true, std::memory_order_release);
             if (io) CancelIoEx(directory, &overlapped);
         }
         if (io) {
@@ -77,8 +122,27 @@ struct DirectoryWatch::State {
             if (batch->second.empty()) registry.erase(batch);
         }
     }
+    void InvalidateNegativeCache() {
+        negativeCache.clear();
+        ++cacheGeneration;
+    }
+    void InvalidateNegativeCacheEntry(const std::wstring& folded) {
+        negativeCache.erase(folded);
+        ++cacheGeneration;
+    }
+    bool IsNegativeCached(const std::wstring& folded, const std::wstring& exact) const {
+        const auto found = negativeCache.find(folded);
+        if (found == negativeCache.end()) return false;
+        return std::find(found->second.begin(), found->second.end(), exact) != found->second.end();
+    }
+    void InsertNegativeCache(const std::wstring& folded, const std::wstring& exact) {
+        if (negativeCache.size() >= maxNegativeCacheEntries && !negativeCache.contains(folded)) negativeCache.clear();
+        auto& bucket = negativeCache[folded];
+        if (bucket.size() >= 16) bucket.clear();
+        if (std::find(bucket.begin(), bucket.end(), exact) == bucket.end()) bucket.push_back(exact);
+    }
     bool Arm() {
-        if (stopping || error != ERROR_SUCCESS) return false;
+        if (stopping.load(std::memory_order_relaxed) || error != ERROR_SUCCESS) return false;
         if (armed) return true;
         overlapped = {};
         StartThreadpoolIo(io);
@@ -95,79 +159,150 @@ struct DirectoryWatch::State {
     }
     static void CALLBACK Complete(PTP_CALLBACK_INSTANCE, void* context, void*, ULONG status, ULONG_PTR bytes, PTP_IO) {
         auto& self = *static_cast<State*>(context);
-        std::lock_guard lock(self.mutex);
-        self.armed = false;
-        if (self.stopping || status == ERROR_OPERATION_ABORTED) return;
-        bool reconcile = status != ERROR_SUCCESS || bytes == 0 || bytes > sizeof(self.buffer);
-        std::vector<std::wstring> changed;
-        if (!reconcile) {
-            size_t offset = 0;
-            for (;;) {
-                constexpr size_t header = offsetof(FILE_NOTIFY_INFORMATION, FileName);
-                if (offset + header > bytes) {
-                    reconcile = true;
-                    break;
+        std::vector<std::wstring> queryNames;
+        std::vector<DirectoryWatch::Change> notifications;
+        uint64_t capturedGeneration = 0;
+
+        {
+            std::lock_guard lock(self.mutex);
+            self.armed = false;
+            if (self.stopping.load(std::memory_order_relaxed) || status == ERROR_OPERATION_ABORTED) return;
+
+            bool reconcile = status != ERROR_SUCCESS || bytes == 0 || bytes > sizeof(self.buffer);
+            std::vector<EventItem> events;
+            if (!reconcile) {
+                size_t offset = 0;
+                for (;;) {
+                    constexpr size_t header = offsetof(FILE_NOTIFY_INFORMATION, FileName);
+                    if (offset + header > bytes) {
+                        reconcile = true;
+                        break;
+                    }
+                    const auto& item = *reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(self.buffer + offset);
+                    if (item.FileNameLength % sizeof(wchar_t) || item.FileNameLength > bytes - offset - header) {
+                        reconcile = true;
+                        break;
+                    }
+                    std::wstring name(item.FileName, item.FileNameLength / sizeof(wchar_t));
+                    std::wstring folded = Fold(name);
+                    if (item.Action == FILE_ACTION_RENAMED_OLD_NAME || item.Action == FILE_ACTION_RENAMED_NEW_NAME ||
+                        name.find(L'~') != std::wstring::npos ||
+                        ((item.Action == FILE_ACTION_ADDED || item.Action == FILE_ACTION_REMOVED) &&
+                         self.names.contains(folded)))
+                        reconcile = true;
+                    events.push_back({item.Action, std::move(name), std::move(folded)});
+                    if (!item.NextEntryOffset) break;
+                    if (item.NextEntryOffset < header + item.FileNameLength || item.NextEntryOffset % alignof(DWORD) ||
+                        item.NextEntryOffset > bytes - offset) {
+                        reconcile = true;
+                        break;
+                    }
+                    offset += item.NextEntryOffset;
                 }
-                const auto& item = *reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(self.buffer + offset);
-                if (item.FileNameLength % sizeof(wchar_t) || item.FileNameLength > bytes - offset - header) {
-                    reconcile = true;
-                    break;
-                }
-                std::wstring name(item.FileName, item.FileNameLength / sizeof(wchar_t));
-                if (item.Action == FILE_ACTION_RENAMED_OLD_NAME || item.Action == FILE_ACTION_RENAMED_NEW_NAME ||
-                    name.find(L'~') != std::wstring::npos ||
-                    ((item.Action == FILE_ACTION_ADDED || item.Action == FILE_ACTION_REMOVED) &&
-                     self.names.contains(Fold(name))))
-                    reconcile = true;
-                changed.push_back(std::move(name));
-                if (!item.NextEntryOffset) break;
-                if (item.NextEntryOffset < header + item.FileNameLength || item.NextEntryOffset % alignof(DWORD) ||
-                    item.NextEntryOffset > bytes - offset) {
-                    reconcile = true;
-                    break;
-                }
-                offset += item.NextEntryOffset;
             }
-        }
-        self.error = status == ERROR_NOTIFY_ENUM_DIR ? ERROR_SUCCESS : status;
-        // Rearm under the same mutex teardown uses, before any UI or disk queries.
-        if (!self.Arm()) reconcile = true;
-        if (reconcile) {
-            for (auto [token, change] : self.subscribers) {
-                change.error = self.error;
-                Queue(self.owner, change);
+
+            self.error = status == ERROR_NOTIFY_ENUM_DIR ? ERROR_SUCCESS : status;
+            // Rearm under the same mutex teardown uses, before any UI or disk queries.
+            if (!self.Arm()) reconcile = true;
+
+            if (reconcile) {
+                self.InvalidateNegativeCache();
+                notifications.reserve(self.subscribers.size());
+                for (auto [token, change] : self.subscribers) {
+                    change.error = self.error;
+                    notifications.push_back(change);
+                }
+                QueueBatch(self.owner, notifications);
+                return;
             }
-        } else {
-            for (const auto& name : changed) {
-                const auto found = self.names.find(Fold(name));
+
+            if (self.subscribers.empty()) return;
+
+            std::unordered_set<FileIdKey, FileIdKeyHash> expanded;
+            std::unordered_set<std::wstring> queuedQueryNames;
+            for (const auto& event : events) {
+                const auto found = self.names.find(event.folded);
                 if (found != self.names.end()) {
-                    std::unordered_set<std::string> expanded;
                     for (auto token : found->second) {
                         const auto& identity = self.identities.at(token);
-                        if (identity.empty())
-                            Queue(self.owner, self.subscribers.at(token));
-                        else if (expanded.insert(identity).second)
+                        if (!identity) {
+                            notifications.push_back(self.subscribers.at(token));
+                        } else if (expanded.insert(identity).second) {
                             for (auto sibling : self.tokensByFile.at(identity))
-                                Queue(self.owner, self.subscribers.at(sibling));
+                                notifications.push_back(self.subscribers.at(sibling));
+                        }
                     }
                     continue;
                 }
-                // A newly introduced hard link can notify under a name not yet subscribed.
-                const auto identity = FileIdentity(self.path / name);
-                if (identity.empty()) {
-                    for (const auto& [token, change] : self.subscribers)
-                        Queue(self.owner, change);
-                    break;
-                } else {
-                    const auto aliases = self.tokensByFile.find(identity);
-                    if (aliases != self.tokensByFile.end())
-                        for (auto token : aliases->second)
-                            Queue(self.owner, self.subscribers.at(token));
+
+                const bool lifecycleChange = event.action == FILE_ACTION_ADDED || event.action == FILE_ACTION_REMOVED;
+                if (lifecycleChange) self.InvalidateNegativeCacheEntry(event.folded);
+                if (event.action == FILE_ACTION_REMOVED) continue;
+                if (!lifecycleChange && self.IsNegativeCached(event.folded, event.name)) continue;
+                if (queuedQueryNames.insert(event.name).second) queryNames.push_back(event.name);
+            }
+
+            QueueBatch(self.owner, notifications);
+            notifications.clear();
+            if (queryNames.empty()) return;
+            capturedGeneration = self.cacheGeneration;
+        }
+
+        struct QueryResult {
+            std::wstring name;
+            FileIdKey identity;
+        };
+        std::vector<QueryResult> results;
+        results.reserve(queryNames.size());
+        bool anyEmpty = false;
+        for (const auto& name : queryNames) {
+            if (self.stopping.load(std::memory_order_acquire)) return;
+            const auto targetPath = self.path / name;
+#ifdef MULTIPAD4_DIRECTORY_WATCH_TEST
+            if (const auto hook = identityQueryHook.load(std::memory_order_acquire))
+                hook(identityQueryHookContext.load(std::memory_order_acquire), targetPath);
+            if (self.stopping.load(std::memory_order_acquire)) return;
+#endif
+            const auto identity = FileIdentity(targetPath);
+            if (!identity) {
+                anyEmpty = true;
+                break;
+            }
+            results.push_back({name, identity});
+        }
+
+        std::lock_guard lock(self.mutex);
+        if (self.stopping.load(std::memory_order_relaxed)) return;
+
+        if (anyEmpty) {
+            self.InvalidateNegativeCache();
+            notifications.reserve(self.subscribers.size());
+            for (const auto& [token, change] : self.subscribers)
+                notifications.push_back(change);
+            QueueBatch(self.owner, notifications);
+            return;
+        }
+
+        std::unordered_set<FileIdKey, FileIdKeyHash> notifiedIdentities;
+        for (const auto& result : results) {
+            const auto folded = Fold(result.name);
+            const auto aliases = self.tokensByFile.find(result.identity);
+            if (aliases != self.tokensByFile.end()) {
+                self.negativeCache.erase(folded);
+                if (notifiedIdentities.insert(result.identity).second) {
+                    for (auto token : aliases->second) {
+                        const auto subscriber = self.subscribers.find(token);
+                        if (subscriber != self.subscribers.end()) notifications.push_back(subscriber->second);
+                    }
                 }
+            } else if (self.cacheGeneration == capturedGeneration) {
+                self.InsertNegativeCache(folded, result.name);
             }
         }
+        QueueBatch(self.owner, notifications);
     }
 };
+
 DirectoryWatch::DirectoryWatch(HWND owner, UINT_PTR document, const std::filesystem::path& path)
     : path(path), token([] {
           static UINT_PTR next = 0;
@@ -191,16 +326,17 @@ DirectoryWatch::DirectoryWatch(HWND owner, UINT_PTR document, const std::filesys
     key.resize(length);
     const auto directoryIdentity = FileIdentity(directory);
     const auto registryKey =
-        directoryIdentity.empty()
-            ? "path:" + std::string(reinterpret_cast<const char*>(key.data()), key.size() * sizeof(wchar_t))
-            : "id:" + directoryIdentity;
+        directoryIdentity
+            ? "id:" +
+                  std::string(reinterpret_cast<const char*>(&directoryIdentity.info), sizeof(directoryIdentity.info))
+            : "path:" + std::string(reinterpret_cast<const char*>(key.data()), key.size() * sizeof(wchar_t));
     // Subscriptions are created and destroyed on the UI thread; callbacks never touch the registry.
     state = State::registry[owner][registryKey].lock();
     if (state) {
         bool usable;
         {
             std::lock_guard lock(state->mutex);
-            usable = state->error == ERROR_SUCCESS && !state->stopping;
+            usable = state->error == ERROR_SUCCESS && !state->stopping.load(std::memory_order_relaxed);
         }
         if (!usable) state.reset();
     }
@@ -210,31 +346,35 @@ DirectoryWatch::DirectoryWatch(HWND owner, UINT_PTR document, const std::filesys
         state = std::make_shared<State>(owner, directory, path.parent_path(), registryKey);
         State::registry[owner][registryKey] = state;
     }
+    const auto identity = FileIdentity(path);
+    std::wstring alias(32768, L'\0');
+    const auto count = GetLongPathNameW(path.c_str(), alias.data(), static_cast<DWORD>(alias.size()));
+    if (count && count < alias.size())
+        alias.resize(count);
+    else
+        alias.clear();
+
     std::lock_guard lock(state->mutex);
     state->subscribers.emplace(token, Change{document, token, ERROR_SUCCESS});
-    const auto identity = FileIdentity(path);
     state->identities.emplace(token, identity);
-    if (!identity.empty()) state->tokensByFile[identity].push_back(token);
+    if (identity) state->tokensByFile[identity].push_back(token);
     auto addName = [&](const std::filesystem::path& name) {
         auto& tokens = state->names[Fold(name.filename().wstring())];
         if (tokens.empty() || tokens.back() != token) tokens.push_back(token);
     };
     addName(path);
     // Cache subscription names only; other hard links resolve their current identity on demand.
-    std::wstring alias(32768, L'\0');
-    auto count = GetLongPathNameW(path.c_str(), alias.data(), static_cast<DWORD>(alias.size()));
-    if (count && count < alias.size()) {
-        alias.resize(count);
-        addName(alias);
-    }
+    if (!alias.empty()) addName(alias);
+    state->InvalidateNegativeCache();
 }
+
 DirectoryWatch::~DirectoryWatch() {
     if (!state) return;
     {
         std::lock_guard lock(state->mutex);
         state->subscribers.erase(token);
         const auto identity = state->identities.at(token);
-        if (!identity.empty()) {
+        if (identity) {
             auto& tokens = state->tokensByFile.at(identity);
             std::erase(tokens, token);
             if (tokens.empty()) state->tokensByFile.erase(identity);
@@ -243,6 +383,7 @@ DirectoryWatch::~DirectoryWatch() {
         for (auto& [name, tokens] : state->names)
             std::erase(tokens, token);
         std::erase_if(state->names, [](const auto& entry) { return entry.second.empty(); });
+        state->InvalidateNegativeCache();
     }
     std::lock_guard lock(pendingMutex);
     auto found = pending.find(state->owner);
@@ -251,30 +392,42 @@ DirectoryWatch::~DirectoryWatch() {
         if (found->second.changes.empty()) pending.erase(found);
     }
 }
+
 bool DirectoryWatch::Arm(bool* replaced) {
     if (!state) return false;
-    std::lock_guard lock(state->mutex);
+    {
+        std::lock_guard lock(state->mutex);
+        if (!state->Arm()) {
+            error = state->error;
+            if (replaced) *replaced = false;
+            return false;
+        }
+    }
     const auto identity = FileIdentity(path);
+    std::lock_guard lock(state->mutex);
     auto& previous = state->identities.at(token);
-    if (replaced) *replaced = !previous.empty() && !identity.empty() && identity != previous;
+    if (replaced) *replaced = previous && identity && identity != previous;
     if (previous != identity) {
-        if (!previous.empty()) {
+        if (previous) {
             auto& tokens = state->tokensByFile.at(previous);
             std::erase(tokens, token);
             if (tokens.empty()) state->tokensByFile.erase(previous);
         }
         previous = identity;
-        if (!identity.empty()) state->tokensByFile[identity].push_back(token);
+        if (identity) state->tokensByFile[identity].push_back(token);
+        state->InvalidateNegativeCache();
     }
     const auto ok = state->Arm();
     error = state->error;
     return ok;
 }
+
 std::vector<DirectoryWatch::Change> DirectoryWatch::Drain(HWND owner) {
     std::lock_guard lock(pendingMutex);
     std::vector<Change> result;
     auto found = pending.find(owner);
     if (found == pending.end()) return result;
+    result.reserve(found->second.changes.size());
     for (const auto& [token, change] : found->second.changes)
         result.push_back(change);
     pending.erase(found);
