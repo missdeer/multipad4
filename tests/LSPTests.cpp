@@ -55,6 +55,40 @@ int main(int argc, char** argv) {
                 Sleep(INFINITE);
                 return 0;
             }
+            if (mode == "--descendant-server") {
+                wchar_t exe[32768]{};
+                Require(GetModuleFileNameW(nullptr, exe, 32768) != 0);
+                auto command = Quote(exe) + L" --idle-server";
+                STARTUPINFOW startup{sizeof(startup)};
+                startup.dwFlags = STARTF_USESTDHANDLES;
+                startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+                startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+                startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+                PROCESS_INFORMATION child{};
+                Require(CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+                                       nullptr, &startup, &child) != FALSE);
+                CloseHandle(child.hThread);
+                CloseHandle(child.hProcess);
+                std::cout << Frame({{"jsonrpc", "2.0"}, {"pid", child.dwProcessId}}) << std::flush;
+                return 0;
+            }
+            if (mode == "--slow-server") {
+                Decoder slow;
+                char byte;
+                DWORD got = 0;
+                while (ReadFile(GetStdHandle(STD_INPUT_HANDLE), &byte, 1, &got, nullptr) && got) {
+                    slow.Feed({&byte, 1}, [](Json value) {
+                        const auto reply =
+                            Frame({{"jsonrpc", "2.0"}, {"id", value.at("id")}, {"result", value.at("params")}});
+                        for (char c : reply) {
+                            DWORD sent = 0;
+                            Require(WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), &c, 1, &sent, nullptr) && sent == 1);
+                            if (c == ':') Sleep(1);
+                        }
+                    });
+                }
+                return 0;
+            }
             Decoder decoder;
             char bytes[8192];
             DWORD count;
@@ -554,6 +588,48 @@ int main(int argc, char** argv) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
             Require(returned);
+        }
+        // Failed process creation exercises pipe/job/callback rollback.
+        {
+            bool failed = false;
+            try {
+                Transport invalid(L"Z:/missing-multipad4-server.exe", std::filesystem::path(executable).parent_path());
+            } catch (const std::runtime_error&) {
+                failed = true;
+            }
+            Require(failed);
+        }
+        // Slow bytewise output splits headers and payloads while sends remain FIFO.
+        {
+            Transport transport(Quote(executable) + L" --slow-server", std::filesystem::path(executable).parent_path());
+            for (int i = 0; i < 3; ++i)
+                transport.Send({{"jsonrpc", "2.0"}, {"id", i}, {"params", i}});
+            int got = 0;
+            const auto deadline = GetTickCount64() + 5000;
+            while (got < 3 && GetTickCount64() < deadline) {
+                Require(WaitForSingleObject(transport.EventHandle(), 1000) == WAIT_OBJECT_0);
+                for (const auto& reply : transport.Poll()) {
+                    Require(reply.at("id") == got && reply.at("result") == got);
+                    ++got;
+                }
+            }
+            Require(got == 3 && transport.Error().empty());
+        }
+        // A grandchild holding both pipes cannot keep destruction blocked.
+        {
+            HANDLE descendant = nullptr;
+            {
+                Transport transport(Quote(executable) + L" --descendant-server",
+                                    std::filesystem::path(executable).parent_path());
+                Require(WaitForSingleObject(transport.EventHandle(), 5000) == WAIT_OBJECT_0);
+                const auto replies = transport.Poll();
+                Require(replies.size() == 1);
+                descendant = OpenProcess(SYNCHRONIZE, FALSE, replies.front().at("pid").get<DWORD>());
+                Require(descendant != nullptr);
+            }
+            const DWORD ended = WaitForSingleObject(descendant, 5000);
+            CloseHandle(descendant);
+            Require(ended == WAIT_OBJECT_0);
         }
         // Destruction must cancel a reader blocked on an idle server.
         {

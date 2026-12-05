@@ -11,10 +11,11 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
-double Ms(Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); }
+double Ms(Clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+}
 void Require(bool value) {
-    if (!value)
-        throw std::runtime_error("Baseline correctness/API check failed");
+    if (!value) throw std::runtime_error("Baseline correctness/API check failed");
 }
 using baseline::Resources;
 Resources Sample(bool switches = false) {
@@ -27,6 +28,25 @@ void ResourceRow(const char* phase, int servers, int run, double elapsed, const 
               << ',' << after.threads << ',' << after.privateBytes << ',' << after.workingSet << ','
               << (after.contextSwitches < 0 ? -1 : after.contextSwitches - before.contextSwitches) << ','
               << after.observerCpuMs << '\n';
+}
+using ProcessHandle = std::unique_ptr<void, decltype(&CloseHandle)>;
+std::vector<ProcessHandle> HoldChildren(size_t expected, const wchar_t* executable) {
+    const HANDLE raw = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    Require(raw != INVALID_HANDLE_VALUE);
+    ProcessHandle snapshot(raw, &CloseHandle);
+    std::vector<ProcessHandle> children;
+    const auto filename = std::filesystem::path(executable).filename();
+    PROCESSENTRY32W entry{sizeof(entry)};
+    Require(Process32FirstW(snapshot.get(), &entry) != FALSE);
+    do {
+        if (entry.th32ParentProcessID == GetCurrentProcessId() && _wcsicmp(entry.szExeFile, filename.c_str()) == 0) {
+            ProcessHandle child(OpenProcess(SYNCHRONIZE, FALSE, entry.th32ProcessID), &CloseHandle);
+            Require(child != nullptr);
+            children.push_back(std::move(child));
+        }
+    } while (Process32NextW(snapshot.get(), &entry));
+    Require(GetLastError() == ERROR_NO_MORE_FILES && children.size() == expected);
+    return children;
 }
 int Server() {
     const auto input = GetStdHandle(STD_INPUT_HANDLE), output = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -105,8 +125,7 @@ void LspBaseline() {
             const auto idleDeadline = GetTickCount64() + 1000;
             while (GetTickCount64() < idleDeadline) {
                 const auto now = GetTickCount64();
-                if (now >= idleDeadline)
-                    break;
+                if (now >= idleDeadline) break;
                 const auto remaining = idleDeadline - now;
                 const auto wait =
                     MsgWaitForMultipleObjects(0, nullptr, FALSE, static_cast<DWORD>(remaining), QS_ALLINPUT);
@@ -137,9 +156,13 @@ void LspBaseline() {
                   << ',' << contextAfter.contextSwitches - contextBefore.contextSwitches << ',' << contextAfter.threads
                   << ',' << contextAfter.privateBytes << ',' << contextAfter.workingSet << ','
                   << contextAfter.observerCpuMs << '\n';
+        const auto children = HoldChildren(servers.size(), exe);
         auto before = Sample();
         auto start = Clock::now();
         servers.clear();
+        // Cancellation completion does not establish that a child process has exited.
+        for (const auto& child : children)
+            Require(WaitForSingleObject(child.get(), 10000) == WAIT_OBJECT_0);
         ResourceRow("exit", count, 0, Ms(start), before);
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
         }
@@ -310,8 +333,7 @@ void FileBaseline(const std::filesystem::path& root) {
             files::ReadChunks(
                 path,
                 [&](std::string_view part) {
-                    if (first < 0)
-                        first = Ms(start);
+                    if (first < 0) first = Ms(start);
                     result.append(part);
                 },
                 {}, encoding, &stats);
@@ -337,8 +359,7 @@ int main() {
                                                                   LocalFree);
         Require(arguments != nullptr);
         auto argv = arguments.get();
-        if (argc == 2 && std::wstring_view(argv[1]) == L"--server")
-            return Server();
+        if (argc == 2 && std::wstring_view(argv[1]) == L"--server") return Server();
         std::cerr << "workload,wall_ms,cpu_tree_ms,context_switches_observed,threads_tree,private_tree_bytes,working_"
                      "set_tree_bytes,observer_cpu_ms\n";
         const auto workloadBefore = Sample(true);
