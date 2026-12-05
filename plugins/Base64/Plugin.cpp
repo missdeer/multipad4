@@ -17,6 +17,9 @@ std::string Encode(const std::string& input, bool urlSafe) {
     const char* alphabet = urlSafe ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
                                    : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string output;
+    const auto groups = input.size() / 3 + (input.size() % 3 != 0);
+    if (groups > output.max_size() / 4) throw std::length_error("Base64 output is too large.");
+    output.reserve(groups * 4);
     unsigned accumulator = 0;
     int bits = 0;
     for (unsigned char byte : input) {
@@ -35,6 +38,7 @@ std::string Encode(const std::string& input, bool urlSafe) {
 
 std::string Decode(const std::string& input) {
     std::string output;
+    output.reserve(input.size() / 4 * 3 + input.size() % 4 * 3 / 4);
     unsigned accumulator = 0;
     int bits = 0;
     bool padded = false;

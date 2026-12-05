@@ -71,6 +71,25 @@ inline void RunBase64PluginTests(MainFrame& frame, EditorDocument& document) {
     run(3);
     require(document.Text() == bytes);
 
+    for (const auto& text : {std::string("x"), std::string("xy"), std::string(1024 * 1024, 'z')}) {
+        for (const auto position : {0, 1}) {
+            load(text);
+            run(position);
+            require(document.Text().size() == (text.size() / 3 + (text.size() % 3 != 0)) * 4);
+            run(3);
+            require(document.Text() == text);
+            document.Send(SCI_UNDO);
+            document.Send(SCI_UNDO);
+            require(document.Text() == text && !document.Modified());
+        }
+    }
+    load(" Z g = = \r\n\t");
+    run(3);
+    require(document.Text() == "f");
+    load(std::string(512 * 1024, ' ') + "Zg==" + std::string(512 * 1024, '\n'));
+    run(3);
+    require(document.Text() == "f");
+
     load("a");
     document.path = L"image.png";
     run(2);
@@ -83,14 +102,16 @@ inline void RunBase64PluginTests(MainFrame& frame, EditorDocument& document) {
     run(4);
     require(document.Text() == "00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F\r\n10");
 
-    load("bad!");
-    bool rejected = false;
-    try {
-        frame.plugins.Execute(command(3));
-    } catch (const std::runtime_error&) {
-        rejected = true;
+    for (const auto* invalid : {"bad!", "A", "Zg==A"}) {
+        load(invalid);
+        bool rejected = false;
+        try {
+            frame.plugins.Execute(command(3));
+        } catch (const std::runtime_error&) {
+            rejected = true;
+        }
+        require(rejected && document.Text() == invalid && !document.Modified());
     }
-    require(rejected && document.Text() == "bad!" && !document.Modified());
 
     load("abc\ndef");
     document.Send(SCI_SETSELECTIONMODE, SC_SEL_RECTANGLE);
