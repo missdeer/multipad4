@@ -29,6 +29,7 @@ class PluginPane : public PaneWindow<PluginPane> {
 };
 class PluginHost {
   public:
+    ~PluginHost();
     struct Plugin {
         HMODULE library = nullptr;
         std::wstring name, module;

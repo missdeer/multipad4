@@ -27,6 +27,7 @@
 #include "OrdinarySearchTests.h"
 #include "LargeFileTests.h"
 #include "PluginFeatureTests.h"
+#include "PluginShutdownTests.h"
 #include "LexerBaselineTests.h"
 #include "ConfigurationBenchmark.h"
 #include "QAArtifacts.h"
@@ -149,15 +150,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     webToolsTest = count == 2 && wcscmp(args[1], L"--web-tools-test") == 0;
     webToolsBenchmark = count == 2 && wcscmp(args[1], L"--web-tools-benchmark") == 0;
 #endif
-    bool smoke = lspTest || p108Benchmark || webToolsTest || webToolsBenchmark || dpiFontTest || pluginIndexTest ||
-                 settingsProfileTest || sessionCaptureTest || saveWhitespaceTest || themeEnumerationTest ||
-                 autosaveCaptureTest || richTextTest || richTextBenchmark || modelineTest || modelineBenchmark ||
-                 tabStripTest || transformTest || transformBenchmark || searchRetirementTest || fileSearchWakeupTest ||
-                 fileSearchBenchmark || fileReplaceWakeupTest || fileReplaceBenchmark || refreshTest ||
-                 refreshBenchmark || p005Benchmark || indentTest || indentBenchmark || replacementTest || statusTest ||
-                 statusBenchmark || ordinaryTest || ordinaryBenchmark || configurationMode || lexerBaseline ||
-                 noPluginsTest || (count == 2 && wcscmp(args[1], L"--smoke-test") == 0) || printingSeparatorTest ||
-                 deferredQueueTest;
+    const bool pluginShutdownTest = count == 2 && wcscmp(args[1], L"--plugin-shutdown-test") == 0;
+    PluginShutdownState pluginShutdownState;
+    bool smoke = pluginShutdownTest || lspTest || p108Benchmark || webToolsTest || webToolsBenchmark || dpiFontTest ||
+                 pluginIndexTest || settingsProfileTest || sessionCaptureTest || saveWhitespaceTest ||
+                 themeEnumerationTest || autosaveCaptureTest || richTextTest || richTextBenchmark || modelineTest ||
+                 modelineBenchmark || tabStripTest || transformTest || transformBenchmark || searchRetirementTest ||
+                 fileSearchWakeupTest || fileSearchBenchmark || fileReplaceWakeupTest || fileReplaceBenchmark ||
+                 refreshTest || refreshBenchmark || p005Benchmark || indentTest || indentBenchmark || replacementTest ||
+                 statusTest || statusBenchmark || ordinaryTest || ordinaryBenchmark || configurationMode ||
+                 lexerBaseline || noPluginsTest || (count == 2 && wcscmp(args[1], L"--smoke-test") == 0) ||
+                 printingSeparatorTest || deferredQueueTest;
     bool report = count == 3 && wcscmp(args[1], L"--migration-report") == 0;
     if (statusPresentation || statusPresentationBenchmark) smoke = true;
     const bool fileWindowsTest = count == 2 && wcscmp(args[1], L"--file-windows-test") == 0;
@@ -167,7 +170,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     ApplicationStartup startup;
     startup.isolated = fileWindowsTest || largeTest || p203Benchmark || smoke || report || render || pluginTest;
     startup.pluginsEnabled =
-        !fileWindowsTest &&
+        !fileWindowsTest && !pluginShutdownTest &&
         !(themeEnumerationTest || autosaveCaptureTest || sessionCaptureTest || saveWhitespaceTest || richTextTest ||
           richTextBenchmark || modelineTest || modelineBenchmark || tabStripTest || transformTest ||
           transformBenchmark || searchRetirementTest || fileSearchWakeupTest || fileSearchBenchmark ||
@@ -198,8 +201,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             }
             frame.plugins.Ready();
             try {
+                if (pluginShutdownTest) {
+                    RunPluginShutdownTests(frame, pluginShutdownState);
+                } else
 #ifdef MULTIPAD4_INDENT_TEST
-                if (indentTest || indentBenchmark) {
+                    if (indentTest || indentBenchmark) {
                     RunIndentReadTests(frame, indentBenchmark);
                 } else
 #endif
@@ -321,20 +327,30 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 result = 4;
             }
             frame.plugins.Shutdown();
-            if ((smoke || render) && (MatepathTestWindow() || GetModuleHandleW(L"Matepath.dll"))) {
-                fprintf(stderr, "Matepath plugin did not unload cleanly\n");
+            if ((smoke || render) && MatepathTestWindow()) {
+                fprintf(stderr, "Matepath plugin window survived shutdown\n");
                 result = 4;
             }
-            if ((smoke || render) && (OpenDocumentsTestWindow() || GetModuleHandleW(L"OpenDocuments.dll"))) {
-                fprintf(stderr, "OpenDocuments plugin did not unload cleanly\n");
+            if ((smoke || render) && OpenDocumentsTestWindow()) {
+                fprintf(stderr, "OpenDocuments plugin window survived shutdown\n");
                 result = 4;
             }
             if (frame.IsWindow()) frame.DestroyWindow();
             return result;
         };
-    if (privateClipboard)
+    if (smoke || render || privateClipboard)
         startup.beforeOleShutdown = [&](int result) {
-            if (!privateClipboard->RestoreClipboard()) {
+            if ((smoke || render) && (MatepathTestWindow() || GetModuleHandleW(L"Matepath.dll") ||
+                                      OpenDocumentsTestWindow() || GetModuleHandleW(L"OpenDocuments.dll"))) {
+                fprintf(stderr, "Bundled pane plugin did not unload after frame destruction.\n");
+                result = 4;
+            }
+            if (pluginShutdownTest &&
+                (pluginShutdownState.returnedAfterShutdown != 1 || GetModuleHandleW(L"PluginShutdownFixture.dll"))) {
+                fprintf(stderr, "Plugin callback did not return safely or its module did not unload.\n");
+                result = 4;
+            }
+            if (privateClipboard && !privateClipboard->RestoreClipboard()) {
                 fprintf(stderr, "Cannot restore private test clipboard.\n");
                 return 4;
             }
