@@ -4974,7 +4974,7 @@
       "path": "src/PluginHost.cpp",
       "references": [
         {
-          "line": 424,
+          "line": 427,
           "symbols": [
             "GetDocumentLexer"
           ]

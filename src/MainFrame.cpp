@@ -15,6 +15,10 @@
 #include "Session.h"
 #include "AutoSave.h"
 
+MainFrame::~MainFrame() {
+    if (plugins.frame) plugins.Shutdown();
+    if (IsWindow()) DestroyWindow();
+}
 HWND MainFrame::Create(const RECT& position, HINSTANCE instance) {
     constexpr auto name = L"MultiPad4.MainFrame";
     WNDCLASSEXW type{sizeof(type)};

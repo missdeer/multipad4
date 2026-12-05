@@ -277,6 +277,11 @@ void PluginHost::Activated() {
     activeBuffer = id;
     if (id) Notify(NPPN_BUFFERACTIVATED, id);
 }
+PluginHost::~PluginHost() {
+    // Frame destruction follows message dispatch, after plugin subclasses have returned.
+    for (auto it = plugins.rbegin(); it != plugins.rend(); ++it)
+        if (it->library) FreeLibrary(it->library);
+}
 void PluginHost::Shutdown() {
     if (stopped) return;
     Notify(NPPN_SHUTDOWN);
@@ -293,9 +298,6 @@ void PluginHost::Shutdown() {
     commands.clear();
     modules.clear();
     pretranslators.clear();
-    for (auto it = plugins.rbegin(); it != plugins.rend(); ++it)
-        FreeLibrary(it->library);
-    plugins.clear();
     if (accelerators) {
         DestroyAcceleratorTable(accelerators);
         accelerators = nullptr;
@@ -304,6 +306,7 @@ void PluginHost::Shutdown() {
     if (::IsWindow(secondProxy)) ::DestroyWindow(secondProxy);
 }
 void PluginHost::UpdateMenu(HMENU submenu) {
+    if (stopped) return;
     const auto* document = frame->Active();
     for (const auto& plugin : plugins) {
         if (plugin.submenu != submenu || !plugin.commandEnabled) continue;
@@ -319,7 +322,7 @@ void PluginHost::UpdateMenu(HMENU submenu) {
     }
 }
 void PluginHost::PopulateEditorContextMenu(HMENU submenu) {
-    if (!submenu) return;
+    if (stopped || !submenu) return;
     const auto* document = frame->Active();
     for (const auto& plugin : plugins)
         if (plugin.populateEditorContextMenu && (!document || !document->FastView() || plugin.supportsFastView))
