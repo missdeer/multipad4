@@ -163,11 +163,51 @@ std::wstring ResolveLockMutexName(const std::filesystem::path& absolute) {
     return MutexNameForNormalizedPath(absolute);
 }
 
+std::wstring ResolveDirectoryMutexName(const std::filesystem::path& absolute) {
+    // Replacement can temporarily hide even a short-name leaf; serialize its stable directory.
+    const auto parent = absolute.parent_path();
+    HANDLE probe =
+        CreateFileW(parent.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (probe == INVALID_HANDLE_VALUE) return MutexNameForNormalizedPath(parent);
+    wchar_t finalPath[32768];
+    const DWORD length = GetFinalPathNameByHandleW(probe, finalPath, _countof(finalPath), FILE_NAME_NORMALIZED);
+    CloseHandle(probe);
+    if (length && length < _countof(finalPath)) {
+        return MutexNameForNormalizedPath(std::filesystem::path(std::wstring(finalPath, length)));
+    }
+    return MutexNameForNormalizedPath(parent);
+}
+
+class ScopedDirectoryMutex {
+  public:
+    explicit ScopedDirectoryMutex(const std::wstring& name) {
+        handle = CreateMutexW(nullptr, FALSE, name.c_str());
+        if (handle) {
+            const auto wait = WaitForSingleObject(handle, 15000);
+            owned = wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED;
+        }
+    }
+    ~ScopedDirectoryMutex() {
+        if (owned) ReleaseMutex(handle);
+        if (handle) CloseHandle(handle);
+    }
+    ScopedDirectoryMutex(const ScopedDirectoryMutex&) = delete;
+    ScopedDirectoryMutex& operator=(const ScopedDirectoryMutex&) = delete;
+    bool IsOwned() const noexcept { return owned; }
+
+  private:
+    HANDLE handle = nullptr;
+    bool owned = false;
+};
+
 class ScopedIniMutex {
   public:
-    explicit ScopedIniMutex(const std::filesystem::path& absolute) {
+    explicit ScopedIniMutex(const std::filesystem::path& absolute)
+        : directoryLock(ResolveDirectoryMutexName(absolute)) {
+        // Keep directory entries serialized after replacement changes the file identity.
+        if (!directoryLock.IsOwned()) return;
         // Atomic replacement changes identity; bound acquisition time rather than the number of races.
-        const auto started = GetTickCount64();
         for (;;) {
             const std::wstring candidateName = ResolveLockMutexName(absolute);
             HANDLE candidate = CreateMutexW(nullptr, FALSE, candidateName.c_str());
@@ -201,6 +241,8 @@ class ScopedIniMutex {
     bool IsOwned() const noexcept { return owned; }
 
   private:
+    const ULONGLONG started = GetTickCount64();
+    ScopedDirectoryMutex directoryLock;
     HANDLE handle = nullptr;
     bool owned = false;
 };
