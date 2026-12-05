@@ -243,23 +243,73 @@ inline void RunSettingsProfileTests(const std::filesystem::path& root) {
             wchar_t selfExe[32768]{};
             const DWORD exeLen = GetModuleFileNameW(nullptr, selfExe, _countof(selfExe));
             require(exeLen > 0 && exeLen < _countof(selfExe));
-            std::vector<HANDLE> workers;
+            struct Workers {
+                std::vector<HANDLE> handles;
+                void Reap() {
+                    for (HANDLE process : handles) {
+                        if (WaitForSingleObject(process, 0) == WAIT_TIMEOUT) {
+                            TerminateProcess(process, 5);
+                            WaitForSingleObject(process, 30000);
+                        }
+                        CloseHandle(process);
+                    }
+                    handles.clear();
+                }
+                ~Workers() { Reap(); }
+            } workers;
+            workers.handles.reserve(4);
+            SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
+            HANDLE input = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit,
+                                       OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            require(input != INVALID_HANDLE_VALUE);
+            UniqueHandle inputOwner(input);
             for (int w = 0; w < 4; ++w) {
                 std::wstring cmd = L"\"" + std::wstring(selfExe) + L"\" --ini-merge-worker \"" + multiPath.wstring() +
                                    L"\" " + std::to_wstring(w) + L" " + std::to_wstring(mergeIterations);
                 STARTUPINFOW si{sizeof(si)};
+                const auto logPath = directory / (L"worker-" + std::to_wstring(w) + L".log");
+                HANDLE log = CreateFileW(logPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit,
+                                         CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                require(log != INVALID_HANDLE_VALUE);
+                UniqueHandle logOwner(log);
+                si.dwFlags = STARTF_USESTDHANDLES;
+                si.hStdInput = input;
+                si.hStdOutput = si.hStdError = log;
                 PROCESS_INFORMATION pi{};
-                require(CreateProcessW(selfExe, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
+                require(CreateProcessW(selfExe, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr,
                                        &si, &pi) != FALSE);
                 CloseHandle(pi.hThread);
-                workers.push_back(pi.hProcess);
+                workers.handles.push_back(pi.hProcess);
             }
-            for (HANDLE proc : workers) {
-                require(WaitForSingleObject(proc, 30000) == WAIT_OBJECT_0);
+            bool succeeded = true;
+            for (HANDLE proc : workers.handles) {
+                const DWORD waited = WaitForSingleObject(proc, 30000);
                 DWORD code = 1;
-                require(GetExitCodeProcess(proc, &code) && code == 0);
-                CloseHandle(proc);
+                const bool exited = GetExitCodeProcess(proc, &code) != FALSE;
+                if (waited != WAIT_OBJECT_0 || !exited || code != 0) {
+                    fprintf(stderr, "INI merge child exit %lu (queried=%d, wait=%lu)\n", code, exited, waited);
+                    succeeded = false;
+                }
             }
+            workers.Reap();
+            if (!succeeded) {
+                const auto evidence =
+                    std::filesystem::path(selfExe).parent_path() / L"failed-settings-profiles" / directory.filename();
+                fprintf(stderr, "Preserving INI failure profile outside runtime cleanup: %ls\n", evidence.c_str());
+                std::error_code copyError;
+                std::filesystem::create_directories(evidence.parent_path(), copyError);
+                if (!copyError)
+                    std::filesystem::copy(directory, evidence, std::filesystem::copy_options::recursive, copyError);
+                fprintf(stderr, "INI failure profile copy result %d: %s\n", copyError.value(),
+                        copyError.message().c_str());
+                for (int w = 0; w < 4; ++w) {
+                    std::ifstream log(directory / (L"worker-" + std::to_wstring(w) + L".log"));
+                    std::string line;
+                    while (std::getline(log, line))
+                        fprintf(stderr, "%s\n", line.c_str());
+                }
+            }
+            require(succeeded);
             AppSettings finalCheck;
             finalCheck.Initialize(true);
             finalCheck.path = multiPath;

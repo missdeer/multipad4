@@ -80,12 +80,25 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 s.WriteString(L"Workers", (L"W" + workerId + L".Key").c_str(), L"val-" + std::to_wstring(iter));
                 s.WriteString(L"Workers", (L"W" + workerId + L".Temp").c_str(), L"temp");
                 s.Set(61000u + static_cast<UINT>(_wtoi(workerId.c_str())), iter);
-                if (!s.Save()) return 2;
+                if (!s.Save()) {
+                    fprintf(stderr,
+                            "INI merge worker %ls iteration %d initial save failed, Win32 error %lu, path %ls\n",
+                            workerId.c_str(), iter, GetLastError(), target.c_str());
+                    return 2;
+                }
                 s.DeleteKey(L"Workers", (L"W" + workerId + L".Temp").c_str());
-                if (!s.Save()) return 3;
+                if (!s.Save()) {
+                    fprintf(stderr, "INI merge worker %ls iteration %d delete save failed, Win32 error %lu, path %ls\n",
+                            workerId.c_str(), iter, GetLastError(), target.c_str());
+                    return 3;
+                }
             }
             return 0;
+        } catch (const std::exception& error) {
+            fprintf(stderr, "INI merge worker exception: %s\n", error.what());
+            return 4;
         } catch (...) {
+            fprintf(stderr, "INI merge worker unknown exception\n");
             return 4;
         }
     }

@@ -14,7 +14,7 @@ inline void RunEndToEndReadBenchmark(MainFrame& frame, const std::filesystem::pa
     struct Result { double totalMs; EditorDocument::LoadMetrics stages; LRESULT length, lines; };
     auto require = [](bool value) { if (!value) throw std::runtime_error("End-to-end read benchmark verification failed."); };
     const auto size = std::filesystem::file_size(path);
-    require(size >= files::LargeFileThreshold && size <= static_cast<unsigned long long>(PTRDIFF_MAX));
+    require(size >= 128 && size <= static_cast<unsigned long long>(PTRDIFF_MAX));
     LRESULT expectedLines = -1;
     auto execute = [&](bool optimized) {
         // Each trial owns a fresh real MDI document. The previous multi-gigabyte

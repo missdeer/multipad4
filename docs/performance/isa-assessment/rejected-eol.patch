@@ -1,0 +1,312 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3014ce2..b72609f 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -73,11 +73,11 @@ message(STATUS "MultiPad4 SIMD target: ${MULTIPAD4_SIMD}")
+ 
+ add_subdirectory(cmake/scintilla)
+ if(MSVC)
+-  set_source_files_properties(src/SimdUtf8Avx2.cpp PROPERTIES COMPILE_OPTIONS /arch:AVX2)
++  set_source_files_properties(src/SimdUtf8Avx2.cpp src/SimdEolAvx2.cpp PROPERTIES COMPILE_OPTIONS /arch:AVX2)
+ else()
+-  set_source_files_properties(src/SimdUtf8Avx2.cpp PROPERTIES COMPILE_OPTIONS -mavx2)
++  set_source_files_properties(src/SimdUtf8Avx2.cpp src/SimdEolAvx2.cpp PROPERTIES COMPILE_OPTIONS -mavx2)
+ endif()
+-add_library(multipad_files STATIC src/FileSearch.cpp src/FileReplace.cpp src/LazySearch.cpp src/LazyDocument.cpp src/FileIO.cpp src/SimdText.cpp src/SimdUtf8Avx2.cpp src/SimdGraphics.cpp)
++add_library(multipad_files STATIC src/FileSearch.cpp src/FileReplace.cpp src/LazySearch.cpp src/LazyDocument.cpp src/FileIO.cpp src/SimdText.cpp src/SimdUtf8Avx2.cpp src/SimdEolAvx2.cpp src/SimdGraphics.cpp)
+ target_include_directories(multipad_files PUBLIC src PRIVATE 3rdparty/notepad4-scintilla/scintilla/include 3rdparty/notepad4-scintilla/scintilla/src 3rdparty/notepad4-scintilla/scintilla/lexlib)
+ # Headless Document instances must use the same generated class layout as Scintilla.
+ target_include_directories(multipad_files BEFORE PRIVATE "$<TARGET_PROPERTY:notepad4_scintilla,INCLUDE_DIRECTORIES>")
+@@ -89,7 +89,7 @@ target_compile_definitions(multipad_plugin_maintenance PRIVATE MINIZ_NO_DEFLATE_
+ target_compile_options(multipad_plugin_maintenance PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${MULTIPAD4_WARNINGS}>")
+ target_link_libraries(multipad_plugin_maintenance PRIVATE multipad_files bcrypt ole32 winhttp)
+ file(GLOB APP_SOURCES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/*.cpp")
+-list(REMOVE_ITEM APP_SOURCES "${PROJECT_SOURCE_DIR}/src/FileSearch.cpp" "${PROJECT_SOURCE_DIR}/src/FileReplace.cpp" "${PROJECT_SOURCE_DIR}/src/LazySearch.cpp" "${PROJECT_SOURCE_DIR}/src/LazyDocument.cpp" "${PROJECT_SOURCE_DIR}/src/SimdText.cpp" "${PROJECT_SOURCE_DIR}/src/SimdUtf8Avx2.cpp" "${PROJECT_SOURCE_DIR}/src/SimdGraphics.cpp")
++list(REMOVE_ITEM APP_SOURCES "${PROJECT_SOURCE_DIR}/src/FileSearch.cpp" "${PROJECT_SOURCE_DIR}/src/FileReplace.cpp" "${PROJECT_SOURCE_DIR}/src/LazySearch.cpp" "${PROJECT_SOURCE_DIR}/src/LazyDocument.cpp" "${PROJECT_SOURCE_DIR}/src/SimdText.cpp" "${PROJECT_SOURCE_DIR}/src/SimdUtf8Avx2.cpp" "${PROJECT_SOURCE_DIR}/src/SimdEolAvx2.cpp" "${PROJECT_SOURCE_DIR}/src/SimdGraphics.cpp")
+ list(REMOVE_ITEM APP_SOURCES "${PROJECT_SOURCE_DIR}/src/PluginMaintenance.cpp" "${PROJECT_SOURCE_DIR}/src/PluginDownload.cpp")
+ file(GLOB LEXER_CONFIGS CONFIGURE_DEPENDS "${NOTEPAD4_SOURCE_DIR}/EditLexers/stl*.cpp")
+ if(MSVC)
+diff --git a/THIRD_PARTY.md b/THIRD_PARTY.md
+index d02e62c..d93d679 100644
+--- a/THIRD_PARTY.md
++++ b/THIRD_PARTY.md
+@@ -128,7 +128,7 @@ reference checkout. [MIT license](3rdparty/nlohmann-json/LICENSE.MIT)
+ 
+ ## Notepad4 SIMD application routines
+ 
+-`src/SimdText.*` adapts the active application SIMD routines from the local
++`src/SimdText.*` and `src/SimdEolAvx2.cpp` adapt the active application SIMD routines from the local
+ `tmp/notepad4/src/Edit.cpp` and `EditEncoding.cpp`: EOL counting and mode
+ selection, indentation inference, UTF-16 Latin-extension detection, the
+ Zach Wegner UTF-8 validator, and `CheckUTF7`'s ASCII scan. Original Notepad4
+diff --git a/src/SimdEol.h b/src/SimdEol.h
+new file mode 100644
+index 0000000..1cf1ead
+--- /dev/null
++++ b/src/SimdEol.h
+@@ -0,0 +1,10 @@
++#pragma once
++#include "SimdText.h"
++
++namespace simd {
++LineEndings AnalyzeLineEndingsAvx2(std::string_view text, int preferred = 0) noexcept;
++#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
++LineEndings AnalyzeLineEndingsBaselineForTest(std::string_view text, int preferred = 0) noexcept;
++size_t Avx2LineEndingsCallsForTest() noexcept;
++#endif
++} // namespace simd
+diff --git a/src/SimdEolAvx2.cpp b/src/SimdEolAvx2.cpp
+new file mode 100644
+index 0000000..f2bc916
+--- /dev/null
++++ b/src/SimdEolAvx2.cpp
+@@ -0,0 +1,114 @@
++// Adapted from Notepad4 Edit.cpp / EditEncoding.cpp.
++// See 3rdparty/notepad4/License.txt and THIRD_PARTY.md.
++#include "SimdEol.h"
++#include <algorithm>
++#include <cstdint>
++#include "SimdISA.h"
++#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
++#include <atomic>
++#endif
++
++namespace simd {
++#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
++namespace {
++std::atomic<size_t> calls{0};
++}
++size_t Avx2LineEndingsCallsForTest() noexcept {
++    return calls.load(std::memory_order_relaxed);
++}
++#endif
++LineEndings AnalyzeLineEndingsAvx2(std::string_view text, int preferred) noexcept {
++#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
++    calls.fetch_add(1, std::memory_order_relaxed);
++#endif
++    constexpr int SC_EOL_CRLF = 0, SC_EOL_CR = 1, SC_EOL_LF = 2;
++    LineEndings status;
++    status.iEOLMode = preferred >= 0 && preferred <= 2 ? preferred : 0;
++    if (text.empty()) return status;
++    size_t lineCountCRLF = 0, lineCountCR = 0, lineCountLF = 0;
++    const auto* ptr = reinterpret_cast<const uint8_t*>(text.data());
++    const auto* const end = ptr + text.size();
++    uint8_t lastCR = 0;
++    const __m256i vectCR = _mm256_set1_epi8('\r');
++    const __m256i vectLF = _mm256_set1_epi8('\n');
++    while (static_cast<size_t>(end - ptr) >= 2 * sizeof(__m256i)) {
++        const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr));
++        const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + sizeof(__m256i)));
++        ptr += 2 * sizeof(__m256i);
++        uint64_t maskCR = mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk1, vectCR));
++        uint64_t maskLF = mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk1, vectLF));
++        maskLF |= static_cast<uint64_t>(mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk2, vectLF))) << sizeof(__m256i);
++        maskCR |= static_cast<uint64_t>(mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk2, vectCR))) << sizeof(__m256i);
++
++        if (maskCR | lastCR) {
++            lastCR = _addcarry_u64(lastCR, maskCR, maskCR, &maskCR);
++
++            // maskCR and maskLF never have some bit set, after shifting maskCR by 1 bit,
++            // the bits both set in maskCR and maskLF represents CR+LF;
++            // the bits only set in maskCR or maskLF represents individual CR or LF.
++            const uint64_t maskCRLF = maskCR & maskLF; // CR+LF
++            lineCountCRLF += np2_popcount64(maskCRLF);
++            maskLF = andn_u64(maskCR, maskLF); // LF alone
++            maskCR = maskCRLF ^ maskCR;        // CR alone (with one position offset)
++            if (maskCR) {
++                lineCountCR += np2_popcount64(maskCR);
++            }
++        }
++        if (maskLF) {
++            lineCountLF += np2_popcount64(maskLF);
++        }
++    }
++
++    if (ptr < end) {
++        uint8_t buffer[2 * sizeof(__m256i)];
++        const __m256i zero = _mm256_setzero_si256();
++        _mm256_storeu_si256(reinterpret_cast<__m256i*>(buffer), zero);
++        _mm256_storeu_si256(reinterpret_cast<__m256i*>(buffer + sizeof(__m256i)), zero);
++        __movsb(buffer, ptr, end - ptr);
++
++        const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<__m256i*>(buffer));
++        const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<__m256i*>(buffer + sizeof(__m256i)));
++        uint64_t maskCR = mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk1, vectCR));
++        uint64_t maskLF = mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk1, vectLF));
++        maskLF |= static_cast<uint64_t>(mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk2, vectLF))) << sizeof(__m256i);
++        maskCR |= static_cast<uint64_t>(mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk2, vectCR))) << sizeof(__m256i);
++
++        if (maskCR | lastCR) {
++            lastCR = _addcarry_u64(lastCR, maskCR, maskCR, &maskCR);
++            _addcarry_u64(lastCR, lineCountCR, 0, &lineCountCR);
++            lastCR = 0;
++
++            const uint64_t maskCRLF = maskCR & maskLF; // CR+LF
++            lineCountCRLF += np2_popcount64(maskCRLF);
++            maskLF = andn_u64(maskCR, maskLF); // LF alone
++            maskCR = maskCRLF ^ maskCR;        // CR alone (with one position offset)
++            if (maskCR) {
++                lineCountCR += np2_popcount64(maskCR);
++            }
++        }
++        if (maskLF) {
++            lineCountLF += np2_popcount64(maskLF);
++        }
++    }
++    lineCountCR += lastCR;
++    const size_t linesMax = (std::max)((std::max)(lineCountCRLF, lineCountCR), lineCountLF);
++    status.linesCount[SC_EOL_CRLF] = lineCountCRLF;
++    status.linesCount[SC_EOL_CR] = lineCountCR;
++    status.linesCount[SC_EOL_LF] = lineCountLF;
++    int iEOLMode = status.iEOLMode;
++    if (linesMax != status.linesCount[iEOLMode]) {
++        if (linesMax == lineCountCRLF) {
++            iEOLMode = SC_EOL_CRLF;
++        } else if (linesMax == lineCountLF) {
++            iEOLMode = SC_EOL_LF;
++        } else {
++            iEOLMode = SC_EOL_CR;
++        }
++    }
++
++    status.iEOLMode = iEOLMode;
++    status.bInconsistent = ((!!lineCountCRLF) + (!!lineCountCR) + (!!lineCountLF)) > 1;
++    status.totalLineCount = lineCountCRLF + lineCountCR + lineCountLF + 1;
++    return status;
++}
++} // namespace simd
+diff --git a/src/SimdText.cpp b/src/SimdText.cpp
+index 7bc3e35..24006b6 100644
+--- a/src/SimdText.cpp
++++ b/src/SimdText.cpp
+@@ -24,6 +24,7 @@
+ 
+ #include "SimdText.h"
+ #include "SimdUtf8.h"
++#include "SimdEol.h"
+ #include <windows.h>
+ #include <algorithm>
+ #include <bit>
+@@ -1399,12 +1400,26 @@ static const char* CheckUTF7(const char* pTest, DWORD nLength) noexcept {
+ }
+ 
+ } // namespace
+-LineEndings AnalyzeLineEndings(std::string_view text, int preferred) noexcept {
++static LineEndings BaselineLineEndings(std::string_view text, int preferred) noexcept {
+     LineEndings result;
+     result.iEOLMode = preferred >= 0 && preferred <= 2 ? preferred : 0;
+     if (!text.empty()) EditDetectEOLMode(text.data(), text.size(), result);
+     return result;
+ }
++LineEndings AnalyzeLineEndings(std::string_view text, int preferred) noexcept {
++#if !NP2_USE_AVX2
++    if (text.size() >= 4096) {
++        static const bool useAvx2 = HasAvx2Utf8();
++        if (useAvx2) return AnalyzeLineEndingsAvx2(text, preferred);
++    }
++#endif
++    return BaselineLineEndings(text, preferred);
++}
++#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
++LineEndings AnalyzeLineEndingsBaselineForTest(std::string_view text, int preferred) noexcept {
++    return BaselineLineEndings(text, preferred);
++}
++#endif
+ LineEndings AnalyzeLineEndings(std::string_view first, std::string_view second, int preferred) noexcept {
+     if (first.empty()) return AnalyzeLineEndings(second, preferred);
+     if (second.empty()) return AnalyzeLineEndings(first, preferred);
+diff --git a/tests/SimdTests.cpp b/tests/SimdTests.cpp
+index 123a209..2a37d1f 100644
+--- a/tests/SimdTests.cpp
++++ b/tests/SimdTests.cpp
+@@ -1,6 +1,7 @@
+ #include "SimdText.h"
+ #include "SimdGraphics.h"
+ #include "SimdUtf8.h"
++#include "SimdEol.h"
+ #include <windows.h>
+ #include <algorithm>
+ #include <array>
+@@ -11,6 +12,7 @@
+ #include <string>
+ void Require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
+ void Check(std::string_view text) {
++    static const bool avx2 = simd::HasAvx2Utf8();
+     size_t counts[3]{};
+     for (size_t i = 0; i < text.size(); ++i) {
+         if (text[i] == '\r') {
+@@ -19,14 +21,18 @@ void Check(std::string_view text) {
+         } else if (text[i] == '\n') ++counts[2];
+     }
+     for (int preferred = 0; preferred < 3; ++preferred) {
+-        auto actual = simd::AnalyzeLineEndings(text, preferred);
+-        Require(std::equal(std::begin(counts), std::end(counts), actual.linesCount), "SIMD EOL counts differ");
+-        auto maximum = (std::max)({counts[0], counts[1], counts[2]});
+-        int mode = preferred;
+-        if (counts[mode] != maximum) mode = counts[0] == maximum ? 0 : counts[2] == maximum ? 2 : 1;
+-        Require(actual.iEOLMode == mode, "EOL majority/tie selection differs");
+-        Require(actual.totalLineCount == counts[0] + counts[1] + counts[2] + 1, "Line allocation count differs");
+-        Require(actual.bInconsistent == ((counts[0] != 0) + (counts[1] != 0) + (counts[2] != 0) > 1), "Mixed EOL detection differs");
++        const auto baseline = simd::AnalyzeLineEndingsBaselineForTest(text, preferred);
++        for (const auto& actual : {simd::AnalyzeLineEndings(text, preferred), baseline,
++                                   avx2 ? simd::AnalyzeLineEndingsAvx2(text, preferred) : baseline}) {
++            Require(std::equal(std::begin(counts), std::end(counts), actual.linesCount), "SIMD EOL counts differ");
++            auto maximum = (std::max)({counts[0], counts[1], counts[2]});
++            int mode = preferred;
++            if (counts[mode] != maximum) mode = counts[0] == maximum ? 0 : counts[2] == maximum ? 2 : 1;
++            Require(actual.iEOLMode == mode, "EOL majority/tie selection differs");
++            Require(actual.totalLineCount == counts[0] + counts[1] + counts[2] + 1, "Line allocation count differs");
++            Require(actual.bInconsistent == ((counts[0] != 0) + (counts[1] != 0) + (counts[2] != 0) > 1),
++                    "Mixed EOL detection differs");
++        }
+     }
+     const size_t initialColumn = 3, tabWidth = 5;
+     size_t characters = 0, column = initialColumn;
+@@ -45,7 +51,6 @@ void Check(std::string_view text) {
+     bool utf8 = text.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0) != 0;
+     Require(simd::IsValidUtf8(text) == utf8, "SIMD UTF-8 differs from strict Windows validation");
+     Require(simd::IsValidUtf8BaselineForTest(text) == utf8, "Baseline UTF-8 differs from strict Windows validation");
+-    static const bool avx2 = simd::HasAvx2Utf8();
+     if (avx2)
+         Require(simd::IsValidUtf8Avx2(text.data(), static_cast<DWORD>(text.size())) == utf8,
+                 "AVX2 UTF-8 differs from strict Windows validation");
+@@ -92,6 +97,39 @@ int main() {
+                 }
+             }
+         }
++        for (size_t size : {page - 1, page}) {
++            std::string text(size, '\n');
++            if (size) text.back() = '\r';
++            auto* target = memory + 2 * page - size;
++            std::memcpy(target, text.data(), size);
++            Check({target, size});
++        }
++        for (size_t size : {size_t{4097}, size_t{65535}, size_t{65536}, size_t{65537}}) {
++            std::string text(size, 'x');
++            for (size_t i = 0; i + 1 < size; i += 63) {
++                text[i] = '\r';
++                text[i + 1] = '\n';
++            }
++            Check(text);
++        }
++#if !defined(__AVX2__) && !defined(__AVX512F__)
++        if (simd::HasAvx2Utf8()) {
++            const auto before = simd::Avx2LineEndingsCallsForTest();
++            simd::AnalyzeLineEndings(std::string(4095, '\n'));
++            Require(simd::Avx2LineEndingsCallsForTest() == before, "Short EOL scan dispatched AVX2");
++            simd::AnalyzeLineEndings(std::string(4096, '\n'));
++            Require(simd::Avx2LineEndingsCallsForTest() == before + 1, "Supported EOL scan did not dispatch AVX2");
++        }
++#endif
++        for (size_t size : {size_t{4095}, size_t{4096}, size_t{4097}}) {
++            std::string first(size, 'x'), second(size, 'x');
++            first.back() = '\r';
++            second.front() = '\n';
++            const auto split = simd::AnalyzeLineEndings(first, second, 1);
++            Require(split.linesCount[0] == 1 && split.linesCount[1] == 0 && split.linesCount[2] == 0 &&
++                        split.totalLineCount == 2 && split.iEOLMode == 0 && !split.bInconsistent,
++                    "Dispatched segmented EOL scan split CRLF");
++        }
+         for (const std::string_view sequence : {"\xc2\xa2", "\xdf\xbf", "\xe0\xa0\x80",
+                  "\xe4\xb8\xad", "\xed\x9f\xbf", "\xee\x80\x80",
+                  "\xf0\x90\x80\x80", "\xf0\x9f\x98\x80", "\xf4\x8f\xbf\xbf",
