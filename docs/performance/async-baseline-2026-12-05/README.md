@@ -47,3 +47,11 @@ No numerical timing thresholds were added to CTest. MinGW was not compiled local
 Cold-cache/SMB unavailable. WPR failed 0xc5585011 with a medium-integrity token lacking
 SeSystemProfilePrivilege; no security policy changed. API phase timers + PDH are
 used, with no hard/soft fault split or physical I/O/wait-stack claims.
+
+GitHub review follow-up: `sessions/search-hashes.csv` identifies the executable
+used for all 20 refreshed search/control-cancellation samples after moving the
+search wall endpoint before sampler shutdown and resource census. The superseded
+search/resource CSVs are kept in `pre-review-search-metrics/` and excluded from
+summary. Final source/executable manifests reflect this timer-only fix. Affected
+five CTests, format/tidy, and all four C++ chapter rechecks passed again; no other
+workloads were recollected or changed by the fix.

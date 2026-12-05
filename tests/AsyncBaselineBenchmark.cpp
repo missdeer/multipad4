@@ -221,12 +221,13 @@ void SearchBaseline(const std::filesystem::path& root) {
             }
             Sleep(1); // Deliberately slow consumer to expose queue backpressure.
         }
+        const auto searchMs = Ms(start);
         Require(got == 128 && search.Errors() == 0);
         Require(files::testing::activeWorkers.load() == 0);
         memorySampler.Stop();
         const auto after = Sample();
-        std::cout << "search," << run << ',' << Ms(start) << ',' << files::testing::queueWaitNs.load() / 1000000.0
-                  << ',' << files::testing::publishCalls.load() << ',' << maxCount << ',' << maxBytes << ','
+        std::cout << "search," << run << ',' << searchMs << ',' << files::testing::queueWaitNs.load() / 1000000.0 << ','
+                  << files::testing::publishCalls.load() << ',' << maxCount << ',' << maxBytes << ','
                   << baseline::CpuDelta(before, after) << ',' << after.threads << ',' << after.privateBytes << ','
                   << after.workingSet << ','
                   << (after.contextSwitches < 0 ? -1 : after.contextSwitches - before.contextSwitches) << ','

@@ -1,6 +1,6 @@
 cancel,run,ui_return_ms,operation_complete_ms,retirement_observed_ms,payload_alive_at_ui_return
-cancel,0,0.013,48.4374,79.7158,1
-cancel,1,0.0193,48.5304,79.5305,1
-cancel,2,0.0128,46.7217,61.8322,1
+cancel,0,0.0094,47.3703,78.4244,1
+cancel,1,0.0232,48.2035,80.4027,1
+cancel,2,0.0096,48.5757,81.0149,1
 search,run,total_ms,queue_wait_worker_ms,publish_calls,max_queue_count,max_queue_bytes,cpu_ms,threads,private_bytes,working_set,context_switches_observed,observer_cpu_ms,worker_ms,wait_fraction,enumerate_ms,open_ms,read_ms,validate_ms,decode_ms,consumer_ms,peak_workers,peak_queue_count,peak_queue_bytes,sampled_peak_private_bytes,sampled_peak_working_set,sampling_count
-search,0,2077.04,7479.52,128,64,2496,31.25,17,11419648,27398144,-1,31.25,7516.35,0.995099,0.6518,12.7425,5.1492,0.0437,0,0.2014,8,64,2496,12083200,18579456,132
+search,0,2040.58,7579.94,128,64,2496,62.5,17,12378112,28368896,-1,31.25,7616.35,0.995219,0.786,13.6897,4.122,0.0544,0,0.2049,8,64,2496,12169216,19505152,132

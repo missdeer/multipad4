@@ -1,2 +1,2 @@
 workload,wall_ms,cpu_tree_ms,context_switches_observed,threads_tree,private_tree_bytes,working_set_tree_bytes,observer_cpu_ms
---search,3126.81,406.25,2028,17,11649024,27435008,515.625
+--search,3145.77,406.25,1678,17,12029952,28332032,531.25

@@ -1,4 +1,4 @@
-param([int]$Sessions = 20, [switch]$RefreshFileMetrics)
+param([int]$Sessions = 20, [switch]$RefreshFileMetrics, [switch]$RefreshSearchMetrics)
 $ErrorActionPreference = 'Stop'
 $baselineRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $baselineRoot
@@ -18,6 +18,11 @@ function Invoke-Probe([string[]]$ProbeArgs, [string]$Destination) {
 for ($baselineSession = 0; $baselineSession -lt $Sessions; ++$baselineSession) {
     $baselineDir = Join-Path $baselineOutput ('{0:d2}' -f $baselineSession)
     New-Item -ItemType Directory -Force $baselineDir | Out-Null
+    if ($RefreshSearchMetrics) {
+        Invoke-Probe -ProbeArgs @('--search', (Join-Path $baselineRoot 'tmp/baseline-search')) -Destination (Join-Path $baselineDir 'search.csv')
+        Write-Output "Refreshed search baseline session $baselineSession"
+        continue
+    }
     Invoke-Probe -ProbeArgs @('--files', $env:MULTIPAD4_BASELINE_FILES) -Destination (Join-Path $baselineDir 'files.csv')
     if ($RefreshFileMetrics) {
         Invoke-Probe -ProbeArgs @('--cancel-files', $env:MULTIPAD4_BASELINE_FILES) -Destination (Join-Path $baselineDir 'cancel-files.csv')
@@ -33,4 +38,4 @@ for ($baselineSession = 0; $baselineSession -lt $Sessions; ++$baselineSession) {
 }
 Get-Item $baselineExe,$baselineEditor,(Join-Path $env:MULTIPAD4_BASELINE_FILES '*.txt') | ForEach-Object {
     [pscustomobject]@{Path=$_.FullName;Bytes=$_.Length;SHA256=(Get-FileHash $_.FullName).Hash}
-} | Export-Csv -NoTypeInformation (Join-Path $baselineOutput 'hashes.csv')
+} | Export-Csv -NoTypeInformation (Join-Path $baselineOutput $(if ($RefreshSearchMetrics) { 'search-hashes.csv' } else { 'hashes.csv' }))
