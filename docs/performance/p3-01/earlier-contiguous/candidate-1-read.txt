@@ -1,0 +1,100 @@
+workers=1 backend=mapped
+raw,forced,0,total=157.974,map=0.175,copy/read=0.000,probe=0.003,validate=124.754,decode=0.000,callback=0.004,other=33.037
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,1,total=158.290,map=0.167,copy/read=0.000,probe=0.002,validate=125.777,decode=0.000,callback=0.004,other=32.340
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,2,total=144.819,map=0.190,copy/read=0.000,probe=0.004,validate=116.834,decode=0.000,callback=0.004,other=27.787
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,3,total=143.244,map=0.137,copy/read=0.000,probe=0.001,validate=112.289,decode=0.000,callback=0.003,other=30.814
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,4,total=141.822,map=0.207,copy/read=0.000,probe=0.003,validate=113.157,decode=0.000,callback=0.004,other=28.452
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+forced UTF8: file=117440512, runs=5, total median=144.819 min=141.822 max=158.290 ms; map=0.175 copy/read=0.000 probe=0.003 validate=116.834 decode=0.000 callback=0.004 ms; source=117440562 validateBytes=117440512 decodeBytes=0 delivered=117440512 maps=1
+workers=2 backend=mapped
+raw,forced,0,total=106.947,map=0.137,copy/read=0.000,probe=0.002,validate=75.946,decode=0.000,callback=0.003,other=30.859
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,1,total=107.507,map=0.166,copy/read=0.000,probe=0.001,validate=77.661,decode=0.000,callback=0.004,other=29.675
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,2,total=102.314,map=0.195,copy/read=0.000,probe=0.002,validate=69.527,decode=0.000,callback=0.004,other=32.587
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,3,total=103.633,map=0.134,copy/read=0.000,probe=0.001,validate=69.583,decode=0.000,callback=0.004,other=33.911
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,4,total=106.884,map=0.339,copy/read=0.000,probe=0.002,validate=78.132,decode=0.000,callback=0.003,other=28.408
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+forced UTF8: file=117440512, runs=5, total median=106.884 min=102.314 max=107.507 ms; map=0.166 copy/read=0.000 probe=0.002 validate=75.946 decode=0.000 callback=0.004 ms; source=117440562 validateBytes=117440512 decodeBytes=0 delivered=117440512 maps=1
+workers=4 backend=mapped
+raw,forced,0,total=74.630,map=0.138,copy/read=0.000,probe=0.002,validate=44.160,decode=0.000,callback=0.003,other=30.328
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,1,total=70.053,map=0.111,copy/read=0.000,probe=0.001,validate=41.064,decode=0.000,callback=0.003,other=28.873
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,2,total=76.495,map=0.222,copy/read=0.000,probe=0.003,validate=43.718,decode=0.000,callback=0.003,other=32.550
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,3,total=75.665,map=0.138,copy/read=0.000,probe=0.001,validate=46.597,decode=0.000,callback=0.003,other=28.925
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,4,total=69.337,map=0.137,copy/read=0.000,probe=0.002,validate=40.271,decode=0.000,callback=0.003,other=28.925
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+forced UTF8: file=117440512, runs=5, total median=74.630 min=69.337 max=76.495 ms; map=0.138 copy/read=0.000 probe=0.002 validate=43.718 decode=0.000 callback=0.003 ms; source=117440562 validateBytes=117440512 decodeBytes=0 delivered=117440512 maps=1
+workers=8 backend=mapped
+raw,forced,0,total=50.133,map=0.147,copy/read=0.000,probe=0.002,validate=24.615,decode=0.000,callback=0.002,other=25.367
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,1,total=52.833,map=0.144,copy/read=0.000,probe=0.001,validate=25.753,decode=0.000,callback=0.002,other=26.933
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,2,total=53.259,map=0.134,copy/read=0.000,probe=0.002,validate=24.360,decode=0.000,callback=0.002,other=28.761
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,3,total=52.829,map=0.137,copy/read=0.000,probe=0.001,validate=25.094,decode=0.000,callback=0.002,other=27.595
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+raw,forced,4,total=52.328,map=0.129,copy/read=0.000,probe=0.001,validate=25.086,decode=0.000,callback=0.002,other=27.110
+raw,pageFaults=28728,sourceBytes=117440562,validateBytes=117440512
+forced UTF8: file=117440512, runs=5, total median=52.829 min=50.133 max=53.259 ms; map=0.137 copy/read=0.000 probe=0.001 validate=25.086 decode=0.000 callback=0.002 ms; source=117440562 validateBytes=117440512 decodeBytes=0 delivered=117440512 maps=1
+workers=1 backend=buffered ReadFile
+raw,forced,0,total=104.079,map=0.127,copy/read=54.654,probe=0.003,validate=47.768,decode=0.000,callback=0.005,other=1.523
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,1,total=98.987,map=0.136,copy/read=52.824,probe=0.001,validate=44.492,decode=0.000,callback=0.004,other=1.530
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,2,total=94.166,map=0.149,copy/read=53.456,probe=0.001,validate=39.561,decode=0.000,callback=0.003,other=0.996
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,3,total=99.416,map=0.148,copy/read=53.371,probe=0.002,validate=44.347,decode=0.000,callback=0.004,other=1.544
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,4,total=99.739,map=0.133,copy/read=52.478,probe=0.002,validate=44.982,decode=0.000,callback=0.005,other=2.139
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+forced UTF8: file=117440512, runs=5, total median=99.416 min=94.166 max=104.079 ms; map=0.136 copy/read=53.371 probe=0.002 validate=44.492 decode=0.000 callback=0.004 ms; source=117440562 validateBytes=117440512 decodeBytes=0 delivered=117440512 maps=0
+workers=2 backend=buffered ReadFile
+raw,forced,0,total=79.983,map=0.131,copy/read=52.913,probe=0.002,validate=25.451,decode=0.000,callback=0.004,other=1.482
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,1,total=76.967,map=0.147,copy/read=51.904,probe=0.001,validate=23.331,decode=0.000,callback=0.004,other=1.581
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,2,total=72.222,map=0.082,copy/read=46.052,probe=0.001,validate=24.591,decode=0.000,callback=0.003,other=1.493
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,3,total=73.648,map=0.150,copy/read=47.609,probe=0.001,validate=24.372,decode=0.000,callback=0.003,other=1.513
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,4,total=82.242,map=0.116,copy/read=55.676,probe=0.001,validate=24.962,decode=0.000,callback=0.003,other=1.483
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+forced UTF8: file=117440512, runs=5, total median=76.967 min=72.222 max=82.242 ms; map=0.131 copy/read=51.904 probe=0.001 validate=24.591 decode=0.000 callback=0.003 ms; source=117440562 validateBytes=117440512 decodeBytes=0 delivered=117440512 maps=0
+workers=4 backend=buffered ReadFile
+raw,forced,0,total=76.245,map=0.165,copy/read=57.442,probe=0.049,validate=17.094,decode=0.000,callback=0.004,other=1.490
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,1,total=78.755,map=0.151,copy/read=58.028,probe=0.001,validate=19.060,decode=0.000,callback=0.004,other=1.511
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,2,total=77.936,map=0.218,copy/read=55.746,probe=0.002,validate=20.451,decode=0.000,callback=0.004,other=1.515
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,3,total=77.332,map=0.184,copy/read=57.575,probe=0.002,validate=18.030,decode=0.000,callback=0.004,other=1.538
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,4,total=76.942,map=0.181,copy/read=58.103,probe=0.002,validate=16.668,decode=0.000,callback=0.005,other=1.982
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+forced UTF8: file=117440512, runs=5, total median=77.332 min=76.245 max=78.755 ms; map=0.181 copy/read=57.575 probe=0.002 validate=18.030 decode=0.000 callback=0.004 ms; source=117440562 validateBytes=117440512 decodeBytes=0 delivered=117440512 maps=0
+workers=8 backend=buffered ReadFile
+raw,forced,0,total=70.061,map=0.168,copy/read=55.495,probe=0.003,validate=12.589,decode=0.000,callback=0.003,other=1.802
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,1,total=75.398,map=0.156,copy/read=61.228,probe=0.001,validate=13.005,decode=0.000,callback=0.005,other=1.003
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,2,total=56.639,map=0.093,copy/read=43.117,probe=0.002,validate=12.399,decode=0.000,callback=0.003,other=1.024
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,3,total=58.738,map=0.107,copy/read=47.126,probe=0.001,validate=10.461,decode=0.000,callback=0.004,other=1.040
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+raw,forced,4,total=53.745,map=0.122,copy/read=43.230,probe=0.002,validate=9.539,decode=0.000,callback=0.004,other=0.849
+raw,pageFaults=4105,sourceBytes=117440562,validateBytes=117440512
+forced UTF8: file=117440512, runs=5, total median=58.738 min=53.745 max=75.398 ms; map=0.122 copy/read=47.126 probe=0.002 validate=12.399 decode=0.000 callback=0.004 ms; source=117440562 validateBytes=117440512 decodeBytes=0 delivered=117440512 maps=0
+resident SIMD validation, workers=1, bytes=2147483648: median=827.678 min=812.120 max=851.223 ms
+resident SIMD validation, workers=2, bytes=2147483648: median=400.977 min=396.272 max=434.916 ms
+resident SIMD validation, workers=4, bytes=2147483648: median=185.271 min=171.044 max=186.727 ms
+resident SIMD validation, workers=8, bytes=2147483648: median=101.621 min=93.609 max=141.282 ms

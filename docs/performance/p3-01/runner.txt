@@ -1,0 +1,49 @@
+import csv
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import time
+import psutil
+
+root = Path(__file__).resolve().parent.parent
+out = root / 'tmp' / 'samples-final'
+out.mkdir(exist_ok=True)
+corpus = root / 'tmp' / 'utf8-corpus.txt'
+if not corpus.exists():
+    chunk = ('ASCII line 中文 😀 e\u0301\r\n' * 8192).encode()
+    with corpus.open('wb') as stream:
+        for _ in range(512):
+            stream.write(chunk)
+identity = {'bytes': corpus.stat().st_size, 'sha256': hashlib.sha256(corpus.read_bytes()).hexdigest()}
+(out / 'corpus.json').write_text(json.dumps(identity), encoding='utf-8')
+with (out / 'process.csv').open('w', newline='') as metrics:
+    writer = csv.writer(metrics)
+    writer.writerow(['variant', 'run', 'workload', 'elapsed_ms', 'peak_working_set', 'peak_private_bytes', 'exit_code'])
+    for run, variant in enumerate(['baseline', 'candidate', 'candidate', 'baseline', 'baseline', 'candidate']):
+        folder = root / 'tmp' / 'baseline' if variant == 'baseline' else root / 'cmake-msvc-build'
+        for name, executable, args in [
+            ('dispatch', 'thread_pool_tests.exe', ['--benchmark']),
+            ('compute', 'thread_pool_tests.exe', ['--benchmark-compute']),
+            ('read', 'fileio_tests.exe', ['--benchmark-read', str(corpus)]),
+        ]:
+            if variant == 'cap20' and name == 'read':
+                continue
+            peak_working = peak_private = 0
+            start = time.perf_counter()
+            with (out / f'{variant}-{run}-{name}.txt').open('w') as log:
+                child = subprocess.Popen([str(folder / executable), *args], stdout=log, stderr=subprocess.STDOUT)
+                process = psutil.Process(child.pid)
+                while child.poll() is None:
+                    try:
+                        memory = process.memory_info()
+                        peak_working = max(peak_working, memory.peak_wset)
+                        peak_private = max(peak_private, memory.peak_pagefile)
+                    except psutil.NoSuchProcess:
+                        pass
+                    time.sleep(.005)
+            writer.writerow([variant, run, name, (time.perf_counter()-start)*1000, peak_working, peak_private, child.returncode])
+            metrics.flush()
+            assert child.returncode == 0
+assert hashlib.sha256(corpus.read_bytes()).hexdigest() == identity['sha256']
+
