@@ -1,0 +1,29 @@
+variant,workload,case,n,median,p95
+baseline,compute,4,60,58.69,81.65
+baseline,compute,64,60,380.18,470.1
+baseline,compute,8,60,94.305,140.8
+baseline,dispatch,4,300,12.779,18.969
+baseline,dispatch,64,300,36.778,47.304
+baseline,dispatch,8,300,14.213,20.717
+baseline,read,buffered ReadFile-1,15,40.771,48.679
+baseline,read,buffered ReadFile-2,15,34.237,46.854
+baseline,read,buffered ReadFile-4,15,28.59,43.458
+baseline,read,buffered ReadFile-8,15,31.071,35.079
+baseline,read,mapped-1,15,54.096,59.476
+baseline,read,mapped-2,15,37.136,40.297
+baseline,read,mapped-4,15,27.969,33.193
+baseline,read,mapped-8,15,25.355,31.601
+candidate,compute,4,60,66.325,88.49
+candidate,compute,64,60,407.52,580.48
+candidate,compute,8,60,123.08,153.63
+candidate,dispatch,4,300,13.16,16.996
+candidate,dispatch,64,300,28.69,40.954
+candidate,dispatch,8,300,12.805,22.091
+candidate,read,buffered ReadFile-1,15,40.519,60.249
+candidate,read,buffered ReadFile-2,15,36.762,45.486
+candidate,read,buffered ReadFile-4,15,33.032,36.719
+candidate,read,buffered ReadFile-8,15,31.936,43.806
+candidate,read,mapped-1,15,53.489,59.277
+candidate,read,mapped-2,15,37.684,40.58
+candidate,read,mapped-4,15,27.324,35.201
+candidate,read,mapped-8,15,25.372,35.487

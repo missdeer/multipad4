@@ -1,0 +1,320 @@
+diff --git a/src/ThreadPool.h b/src/ThreadPool.h
+index 9ddf3a2..e030ac4 100644
+--- a/src/ThreadPool.h
++++ b/src/ThreadPool.h
+@@ -135,24 +135,60 @@ template <class T> class Task {
+     }
+ };
+ 
+-template <class F>
+-auto Submit(F&& action, Queue queue = Queue::Background, std::function<void()> onDone = {}) {
++template <class F> auto Submit(F&& action, Queue queue = Queue::Background, std::function<void()> onDone = {}) {
+     return Task<std::invoke_result_t<F>>(std::forward<F>(action), queue, std::move(onDone));
+ }
+ 
+ // A synchronous fork/join of independent leaf jobs. All captures remain alive
+-// on submission failure and worker exceptions because Task destruction drains.
++// on submission failure and worker exceptions because job destruction drains.
+ template <class F> void ParallelFor(size_t count, F&& action) {
+-    if (count == 1 || detail::inCompute) {
++    if (count <= 1 || detail::inCompute) {
+         for (size_t index = 0; index < count; ++index)
+             action(index);
+         return;
+     }
+-    std::vector<Task<void>> tasks;
+-    tasks.reserve(count);
+-    for (size_t index = 0; index < count; ++index)
+-        tasks.push_back(Submit([&action, index] { action(index); }, Queue::Compute));
+-    for (auto& task : tasks)
+-        task.Get();
++    struct Job {
++        std::remove_reference_t<F>* action = nullptr;
++        size_t index = 0;
++        std::exception_ptr error;
++        PTP_WORK work = nullptr;
++        Job() = default;
++        Job(const Job&) = delete;
++        Job& operator=(const Job&) = delete;
++        ~Job() {
++            if (work) {
++                WaitForThreadpoolWorkCallbacks(work, FALSE);
++                CloseThreadpoolWork(work);
++            }
++        }
++        static void CALLBACK Run(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK) noexcept {
++            auto& job = *static_cast<Job*>(context);
++            const bool previous = detail::inCompute;
++            detail::inCompute = true;
++            try {
++                (*job.action)(job.index);
++            } catch (...) {
++                job.error = std::current_exception();
++            }
++            detail::inCompute = previous;
++        }
++    };
++    std::vector<Job> jobs(count);
++    auto environment = detail::ComputePool::Environment();
++    for (size_t index = 0; index < count; ++index) {
++        auto& job = jobs[index];
++        job.action = std::addressof(action);
++        job.index = index;
++        job.work = CreateThreadpoolWork(Job::Run, &job, environment);
++        if (!job.work)
++            throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "CreateThreadpoolWork");
++        SubmitThreadpoolWork(job.work);
++    }
++    for (auto& job : jobs) {
++        WaitForThreadpoolWorkCallbacks(job.work, FALSE);
++        CloseThreadpoolWork(job.work);
++        job.work = nullptr;
++        if (job.error) std::rethrow_exception(job.error);
++    }
+ }
+ } // namespace work
+diff --git a/tests/ThreadPoolTests.cpp b/tests/ThreadPoolTests.cpp
+index 21719af..6378f5b 100644
+--- a/tests/ThreadPoolTests.cpp
++++ b/tests/ThreadPoolTests.cpp
+@@ -1,4 +1,20 @@
++#include <windows.h>
++#include <atomic>
++
++namespace {
++std::atomic<int> failAfter{-1};
++PTP_WORK CreateTestWork(PTP_WORK_CALLBACK callback, void* context, PTP_CALLBACK_ENVIRON environment) {
++    if (failAfter.load() >= 0 && failAfter.fetch_sub(1) == 0) {
++        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
++        return nullptr;
++    }
++    return CreateThreadpoolWork(callback, context, environment);
++}
++} // namespace
++#define CreateThreadpoolWork CreateTestWork
+ #include "ThreadPool.h"
++#undef CreateThreadpoolWork
++#include <chrono>
+ #include <iostream>
+ #include <source_location>
+ #include <string>
+@@ -15,38 +31,133 @@ struct Event {
+     void Signal() const { SetEvent(handle); }
+     bool Wait() const { return WaitForSingleObject(handle, 10000) == WAIT_OBJECT_0; }
+ };
+-}
++} // namespace
+ 
+-int main() {
++int main(int argc, char** argv) {
+     try {
++        if (argc == 2 &&
++            (std::string_view(argv[1]) == "--benchmark" || std::string_view(argv[1]) == "--benchmark-compute")) {
++            const bool compute = std::string_view(argv[1]) == "--benchmark-compute";
++            const unsigned batches = compute ? 10u : 100u, samples = compute ? 21u : 101u;
++            auto calculate = [compute](size_t value) {
++                for (unsigned i = 0; i < (compute ? 32768u : 0u); ++i)
++                    value = value * 1664525u + 1013904223u;
++                return value;
++            };
++            std::cout << "jobs,run,microseconds,checksum\n";
++            for (const size_t count : {4u, 8u, 64u}) {
++                std::vector<size_t> values(count);
++                for (unsigned run = 0; run < samples; ++run) {
++                    const auto start = std::chrono::steady_clock::now();
++                    for (unsigned batch = 0; batch < batches; ++batch) {
++                        work::ParallelFor(count, [&](size_t index) { values[index] = calculate(index + batch); });
++                    }
++                    const auto elapsed =
++                        std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count() /
++                        batches;
++                    size_t checksum = 0;
++                    for (size_t index = 0; index < count; ++index) {
++                        Check(values[index] == calculate(index + batches - 1));
++                        checksum += values[index];
++                    }
++                    std::cout << count << ',' << run << ',' << elapsed << ',' << checksum << '\n';
++                }
++            }
++            return 0;
++        }
++        size_t calls = 0;
++        work::ParallelFor(0, [&](size_t) { ++calls; });
++        work::ParallelFor(1, [&](size_t index) {
++            Check(index == 0);
++            ++calls;
++        });
++        Check(calls == 1);
++        failAfter = 0;
++        bool submissionFailed = false;
++        try {
++            work::ParallelFor(8, [](size_t) {});
++        } catch (const std::system_error&) {
++            submissionFailed = true;
++        }
++        failAfter = -1;
++        Check(submissionFailed);
++        std::atomic<unsigned> drainedAfterFailure{0};
++        failAfter = 3;
++        submissionFailed = false;
++        try {
++            work::ParallelFor(8, [&](size_t) {
++                Sleep(5);
++                ++drainedAfterFailure;
++            });
++        } catch (const std::system_error&) {
++            submissionFailed = true;
++        }
++        failAfter = -1;
++        Check(submissionFailed && drainedAfterFailure == 3);
++        std::vector<unsigned> visits(257);
++        work::ParallelFor(visits.size(), [&](size_t index) { ++visits.at(index); });
++        for (auto visitsToIndex : visits)
++            Check(visitsToIndex == 1);
++        bool firstError = false;
++        try {
++            work::ParallelFor(16, [](size_t index) {
++                if (index == 0 || index == 7) throw std::runtime_error(index == 0 ? "first" : "later");
++            });
++        } catch (const std::runtime_error& error) {
++            firstError = std::string_view(error.what()) == "first";
++        }
++        Check(firstError);
+         work::Task<void> empty;
+-        Check(!empty.Valid() && !empty.Ready()); empty.Wait(); empty.Reset();
++        Check(!empty.Valid() && !empty.Ready());
++        empty.Wait();
++        empty.Reset();
+         auto result = work::Submit([] { return std::make_unique<int>(42); });
+         auto moved = std::move(result);
++        // NOLINTNEXTLINE(bugprone-use-after-move): Valid explicitly supports testing moved-from owners.
+         Check(!result.Valid() && moved.Valid());
+         Check(*moved.Get() == 42 && !moved.Valid());
+         bool emptyRejected = false;
+-        try { moved.Get(); } catch (const std::logic_error&) { emptyRejected = true; }
++        try {
++            moved.Get();
++        } catch (const std::logic_error&) {
++            emptyRejected = true;
++        }
+         Check(emptyRejected);
+ 
+         auto failure = work::Submit([]() -> int { throw std::runtime_error("worker failure"); });
+         bool caught = false;
+-        try { failure.Get(); } catch (const std::runtime_error& error) { caught = std::string_view(error.what()) == "worker failure"; }
++        try {
++            failure.Get();
++        } catch (const std::runtime_error& error) {
++            caught = std::string_view(error.what()) == "worker failure";
++        }
+         Check(caught && !failure.Valid());
+-        auto nonStandard = work::Submit([] { throw 17; });
++        auto nonStandard = work::Submit([] {
++            // NOLINTNEXTLINE(bugprone-std-exception-baseclass): verify arbitrary worker exceptions survive transport.
++            throw 17;
++        });
+         caught = false;
+-        try { nonStandard.Get(); } catch (int value) { caught = value == 17; }
++        try {
++            nonStandard.Get();
++        } catch (int value) {
++            caught = value == 17;
++        }
+         Check(caught);
+ 
+         // Ready polls do not wait; Reset and move assignment drain callbacks
+         // before releasing their borrowed context, including void tasks.
+         Event release;
+         std::atomic<bool> finished{false};
+-        auto pending = work::Submit([&] { Check(release.Wait()); finished = true; });
++        auto pending = work::Submit([&] {
++            Check(release.Wait());
++            finished = true;
++        });
+         Check(!pending.Ready());
+-        release.Signal(); pending.Wait();
++        release.Signal();
++        pending.Wait();
+         Check(pending.Ready() && finished.load());
+-        pending.Reset(); Check(!pending.Valid());
++        pending.Reset();
++        Check(!pending.Valid());
+         unsigned drained = 0;
+         {
+             auto owned = work::Submit([&] { ++drained; });
+@@ -66,7 +177,9 @@ int main() {
+                 if (!index) throw std::runtime_error("batch failure");
+                 ++completed;
+             });
+-        } catch (const std::runtime_error&) { caught = true; }
++        } catch (const std::runtime_error&) {
++            caught = true;
++        }
+         Check(caught && completed == 15);
+ 
+         // Fill the compute pool with parents that synchronously join children.
+@@ -74,7 +187,12 @@ int main() {
+         completed = 0;
+         work::ParallelFor(work::Concurrency(), [&](size_t) {
+             work::ParallelFor(4, [&](size_t) { ++completed; });
+-            auto child = work::Submit([&] { ++completed; return 7; }, work::Queue::Compute);
++            auto child = work::Submit(
++                [&] {
++                    ++completed;
++                    return 7;
++                },
++                work::Queue::Compute);
+             Check(child.Ready() && child.Get() == 7);
+         });
+         Check(completed == work::Concurrency() * 5);
+@@ -83,29 +201,38 @@ int main() {
+         Event allStarted, finish;
+         std::atomic<unsigned> active{0}, peak{0};
+         std::vector<work::Task<void>> tasks;
++        tasks.reserve(size_t{work::Concurrency()} * 2);
+         for (unsigned i = 0; i < work::Concurrency() * 2; ++i) {
+-            tasks.push_back(work::Submit([&] {
+-                const auto count = ++active;
+-                auto previous = peak.load();
+-                while (previous < count && !peak.compare_exchange_weak(previous, count)) {}
+-                if (count == work::Concurrency()) allStarted.Signal();
+-                const bool released = finish.Wait();
+-                --active;
+-                Check(released);
+-            }, work::Queue::Compute));
++            tasks.push_back(work::Submit(
++                [&] {
++                    const auto count = ++active;
++                    auto previous = peak.load();
++                    while (previous < count && !peak.compare_exchange_weak(previous, count)) {
++                    }
++                    if (count == work::Concurrency()) allStarted.Signal();
++                    const bool released = finish.Wait();
++                    --active;
++                    Check(released);
++                },
++                work::Queue::Compute));
+         }
+         const bool started = allStarted.Wait();
+         // A full compute pool cannot prevent a background callback starting.
+         Event backgroundDone;
+-        auto independent = work::Submit([&] { backgroundDone.Signal(); return 9; });
++        auto independent = work::Submit([&] {
++            backgroundDone.Signal();
++            return 9;
++        });
+         const bool backgroundRan = backgroundDone.Wait();
+         finish.Signal();
+-        for (auto& task : tasks) task.Get();
++        for (auto& task : tasks)
++            task.Get();
+         Check(started && peak == work::Concurrency() && active == 0);
+         Check(backgroundRan && independent.Get() == 9);
+         std::cout << "Windows thread pool checks passed.\n";
+         return 0;
+     } catch (const std::exception& error) {
+-        std::cerr << error.what() << '\n'; return 1;
++        std::cerr << error.what() << '\n';
++        return 1;
+     }
+ }
