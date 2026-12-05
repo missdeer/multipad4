@@ -1,0 +1,5 @@
+kind,run,editable_ms,first_content_paint_ms,read_decode_ms,line_scan_ms,insertion_ms,configure_ms,cpu_tree_ms,threads_tree,private_tree_bytes,working_set_tree_bytes,context_switches_observed,observer_cpu_ms,bytes,lines,sampled_private_peak,sampled_working_peak,memory_samples
+0,0,95.8756,103.813,0.0039,1.6706,9.2393,1.1394,62.5,10,54165504,76390400,-1,31.25,20973778,8618,0,0,0
+1,0,99.4796,195.546,0.003,1.5465,9.1366,0.9103,171.875,11,54321152,77230080,-1,31.25,20971642,18174,0,0,0
+2,0,161.449,262.446,0.0026,1.7604,10.438,0.9176,218.75,11,54398976,77340672,-1,31.25,20971642,18174,0,0,0
+3,0,160.364,169.905,0.0041,2.5185,11.8231,1.2747,171.875,11,65159168,77668352,-1,46.875,20971572,32667,0,0,0

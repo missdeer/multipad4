@@ -1,0 +1,6 @@
+Small/ordinary sessions: candidate source 7ee9dc5, completed before the large-file paint observation failure.
+Large preliminary0/0 is incomplete and excluded; preserved as audit evidence before resume.
+Original first-phase executable SHA256 was not captured because the runner stopped before its final hash step.
+First-phase source commit and toolchain/build settings identify its code; no reconstructed binary hash is claimed.
+The later correction only adds a fallback direct-editor redraw when no content paint was observed, plus a CRLF contract assertion.
+All first-phase UI samples already observed content paint, so the fallback branch was never needed there.

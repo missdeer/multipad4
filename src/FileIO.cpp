@@ -18,6 +18,9 @@
 #include <climits>
 #include <exception>
 #include "FileVariables.h"
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+#include "../tests/BufferedPipeline.h"
+#endif
 namespace files {
 namespace {
 long long ReadClock() {
@@ -574,6 +577,9 @@ Text Read(const std::filesystem::path& path, const ReadOptions& options) {
 }
 namespace {
 class MappedInput {
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+    std::unique_ptr<testing::BufferedPipeline> pipeline;
+#endif
     ReadStats* stats;
     HANDLE file = INVALID_HANDLE_VALUE, mapping = nullptr;
     const char* view = nullptr;
@@ -656,6 +662,23 @@ class MappedInput {
         GetSystemInfo(&info);
         granularity = info.dwAllocationGranularity;
     }
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+    void Prefetch(unsigned long long offset) {
+        ReadTimer timer(stats ? &stats->copyOrReadMs : nullptr);
+        if (pipeline && offset < size)
+            pipeline->Prefetch(offset,
+                               static_cast<size_t>((std::min)(size - offset, 16ULL * 1024 * 1024 + SampleLookahead)));
+    }
+    void ResetPipeline() {
+        ReadTimer timer(stats ? &stats->copyOrReadMs : nullptr);
+        if (pipeline) pipeline->Reset();
+    }
+    void EnablePipeline() {
+        ReadTimer timer(stats ? &stats->mappingMs : nullptr);
+        if (!mapping && testing::bufferedPipeline)
+            pipeline = std::make_unique<testing::BufferedPipeline>(file, testing::bufferedPipeline == 2);
+    }
+#endif
     // Duplicate existing objects; only buffered fallback needs a private file position.
     MappedInput(const MappedInput& source, int)
         : stats(nullptr), granularity(source.granularity), fallbackState(source.fallbackState), sharing(source.sharing),
@@ -671,6 +694,9 @@ class MappedInput {
         }
     }
     ~MappedInput() {
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+        pipeline.reset();
+#endif
         if (view) UnmapViewOfFile(view);
         if (mapping) CloseHandle(mapping);
         if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
@@ -727,6 +753,12 @@ class MappedInput {
             }
             if (view) return std::string_view(view + static_cast<size_t>(offset - begin), count);
         }
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+        if (pipeline) {
+            ReadTimer timer(stats ? &stats->copyOrReadMs : nullptr);
+            return pipeline->View(offset, count);
+        }
+#endif
         // Mapping failure degrades to bounded ordinary I/O.
         ReadTimer timer(stats ? &stats->copyOrReadMs : nullptr);
         EnsurePrivateFallback();
@@ -959,12 +991,18 @@ Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const 
             sampleStillValid = false;
             auto bytes = input.View(offset, ConversionChunk + SampleLookahead);
             auto count = ChunkEnd(bytes, encoding, offset + bytes.size() == input.size);
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+            input.Prefetch(offset + count);
+#endif
             auto text = bytes.substr(0, count);
             if (!offset && text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
             if (!validUtf8(text)) {
                 if (encoding == Encoding::Utf8Bom || options.fallback == Encoding::Utf8 ||
                     options.fallback == Encoding::Utf8Bom)
                     Fail("Invalid UTF-8.");
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+                input.ResetPipeline();
+#endif
                 if (rollbackCandidate) rollbackCandidate();
                 validatedUtf8 = false;
                 encoding = options.fallback;
@@ -993,6 +1031,9 @@ Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const 
             count = ChunkEnd(bytes, encoding, offset + bytes.size() == input.size);
             bytes = bytes.substr(0, count);
         }
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+        input.Prefetch(offset + count);
+#endif
         if (encoding == Encoding::Utf8 || encoding == Encoding::Utf8Bom) {
             std::string_view text(bytes);
             if (!offset && text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
@@ -1019,6 +1060,9 @@ Encoding ReadChunks(const std::filesystem::path& path, const ChunkConsumer& cons
     ReadTimer total(stats ? &stats->totalMs : nullptr);
     const auto probeStart = stats ? ReadClock() : 0;
     MappedInput input(path, stats, options.backend);
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+    input.EnablePipeline();
+#endif
     return ReadChunksImpl(input, consume, options, forced, stats, probeStart, rollbackCandidate);
 }
 Encoding ReadChunks(MappedFile& file, const ChunkConsumer& consume, const ReadOptions& options,

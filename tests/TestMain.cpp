@@ -235,7 +235,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                         const std::filesystem::path directory(args[2]);
                         std::filesystem::create_directories(directory);
                         baseline::RunEditorBaseline(frame, directory / L"editor.csv");
-                        RunP108Benchmark(frame, directory / L"plugin.txt", true);
+                        if (!GetEnvironmentVariableW(L"MULTIPAD4_PIPELINE_ONLY", nullptr, 0))
+                            RunP108Benchmark(frame, directory / L"plugin.txt", true);
                     } else
                         RunP108Benchmark(frame, args[2]);
                 } else
