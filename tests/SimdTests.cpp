@@ -1,5 +1,6 @@
 #include "SimdText.h"
 #include "SimdGraphics.h"
+#include "SimdUtf8.h"
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -43,17 +44,36 @@ void Check(std::string_view text) {
     Require(simd::IsAscii(text) == ascii, "SIMD ASCII detection differs");
     bool utf8 = text.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0) != 0;
     Require(simd::IsValidUtf8(text) == utf8, "SIMD UTF-8 differs from strict Windows validation");
+    Require(simd::IsValidUtf8BaselineForTest(text) == utf8, "Baseline UTF-8 differs from strict Windows validation");
+    static const bool avx2 = simd::HasAvx2Utf8();
+    if (avx2)
+        Require(simd::IsValidUtf8Avx2(text.data(), static_cast<DWORD>(text.size())) == utf8,
+                "AVX2 UTF-8 differs from strict Windows validation");
     simd::DetectIndentation(text);
     simd::DetectUtf16(text);
 }
 int main() {
     try {
-        SYSTEM_INFO system{}; GetSystemInfo(&system);
+        constexpr unsigned leaf1 = (1u << 26) | (1u << 27) | (1u << 28) | (1u << 12);
+        constexpr unsigned leaf7 = (1u << 3) | (1u << 5) | (1u << 8);
+        Require(simd::SupportsAvx2Utf8(leaf1, leaf7, 6), "AVX2 capabilities rejected");
+        for (unsigned bit : {12u, 26u, 27u, 28u})
+            Require(!simd::SupportsAvx2Utf8(leaf1 & ~(1u << bit), leaf7, 6), "Missing AVX state accepted");
+        for (unsigned bit : {3u, 5u, 8u})
+            Require(!simd::SupportsAvx2Utf8(leaf1, leaf7 & ~(1u << bit), 6), "Missing AVX2 feature accepted");
+        for (ULONGLONG state : {0ull, 2ull, 4ull})
+            Require(!simd::SupportsAvx2Utf8(leaf1, leaf7, state), "Missing OS vector state accepted");
+        SYSTEM_INFO system{};
+        GetSystemInfo(&system);
         const size_t page = system.dwPageSize;
         auto* memory = static_cast<char*>(VirtualAlloc(nullptr, page * 3, MEM_RESERVE, PAGE_NOACCESS));
         Require(memory != nullptr, "Reserve guard pages failed");
-        struct Allocation { void* p; ~Allocation() { VirtualFree(p, 0, MEM_RELEASE); } } allocation{memory};
+        struct Allocation {
+            void* p;
+            ~Allocation() { VirtualFree(p, 0, MEM_RELEASE); }
+        } allocation{memory};
         Require(VirtualAlloc(memory + page, page, MEM_COMMIT, PAGE_READWRITE) != nullptr, "Commit page failed");
+        // NOLINTNEXTLINE(bugprone-random-generator-seed): guard-page cases must be reproducible.
         std::mt19937 random(0x12345678);
         Check({});
         for (size_t size = 0; size <= 512; ++size) {
@@ -259,5 +279,8 @@ int main() {
         }
         std::cout << "SIMD guard-page, encoding, newline, indentation, graphics checks passed\n";
         return 0;
-    } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
 }
