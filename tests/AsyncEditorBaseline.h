@@ -1,0 +1,86 @@
+#pragma once
+#include "AsyncBaselineResources.h"
+#include "MainFrame.h"
+#include "hooks/EditorPaint.h.01.inc"
+#include <chrono>
+#include <fstream>
+#include <source_location>
+
+namespace baseline {
+struct PaintMeasurement {
+    std::chrono::steady_clock::time_point start;
+    double firstPaint = -1;
+};
+inline thread_local PaintMeasurement* painting = nullptr;
+inline void MeasurePaint(HWND window) {
+    if (painting && painting->firstPaint < 0 && IsWindowVisible(window) &&
+        SendMessageW(window, SCI_GETLENGTH, 0, 0) > 0)
+        painting->firstPaint =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - painting->start).count();
+}
+inline void RunEditorBaseline(MainFrame& frame, const std::filesystem::path& output) {
+    auto require = [](bool ok, std::source_location where = std::source_location::current()) {
+        if (!ok)
+            throw std::runtime_error("Editor baseline correctness failure at line " + std::to_string(where.line()));
+    };
+    wchar_t fixturePath[32768]{};
+    require(GetEnvironmentVariableW(L"MULTIPAD4_BASELINE_FILES", fixturePath, 32768) != 0);
+    std::ofstream report(output);
+    require(report.good());
+    report << "kind,run,editable_ms,first_content_paint_ms,read_decode_ms,line_scan_ms,insertion_ms,configure_ms,cpu_"
+              "tree_ms,threads_tree,private_tree_bytes,working_set_tree_bytes,context_switches_observed,observer_cpu_"
+              "ms,bytes,lines\n";
+    ResourceCounter counters;
+    frame.ShowWindow(SW_SHOWNORMAL);
+    // The first ShowWindow can inherit SW_HIDE from the measurement launcher.
+    if (!IsWindowVisible(frame))
+        frame.ShowWindow(SW_SHOWNORMAL);
+    require(IsWindowVisible(frame));
+    frame.UpdateWindow();
+    for (int kind = 0; kind < 4; ++kind) {
+        const auto encoding = kind < 2 ? files::Encoding::Utf8 : kind == 2 ? files::Encoding::Utf16LE : files::Latin1;
+        const auto path = std::filesystem::path(fixturePath) / (std::to_wstring(kind) + L".txt");
+        const auto expected = files::ReadWithEncoding(path, encoding).utf8;
+        for (int run = -1; run < 1; ++run) {
+            const auto before = counters.Sample();
+            PaintMeasurement timing{std::chrono::steady_clock::now()};
+            painting = &timing;
+            onEditorPaint = MeasurePaint;
+            struct RestorePaint {
+                ~RestorePaint() {
+                    painting = nullptr;
+                    onEditorPaint = nullptr;
+                }
+            } restorePaint;
+            require(frame.Open(path, encoding));
+            auto* doc = frame.Active();
+            require(doc && !doc->FastView() && !doc->Send(SCI_GETREADONLY));
+            const auto editableMs =
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - timing.start).count();
+            RedrawWindow(frame, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+            require(timing.firstPaint >= 0);
+            painting = nullptr;
+            const auto after = counters.Sample();
+            require(doc->Send(SCI_GETLENGTH) == static_cast<LRESULT>(expected.size()) && doc->Text() == expected);
+            const auto length = doc->Send(SCI_GETLENGTH), lines = doc->Send(SCI_GETLINECOUNT);
+            doc->Send(SCI_GOTOPOS, length);
+            require(doc->Send(SCI_GETCURRENTPOS) == length);
+            doc->Send(SCI_APPENDTEXT, 1, reinterpret_cast<LPARAM>("!"));
+            require(doc->Modified() && doc->Send(SCI_GETLENGTH) == length + 1);
+            doc->Send(SCI_UNDO);
+            require(!doc->Modified() && doc->Send(SCI_GETLENGTH) == length);
+            if (run >= 0) {
+                const auto& stages = doc->loadMetrics;
+                report << kind << ',' << run << ',' << editableMs << ',' << timing.firstPaint << ','
+                       << stages.readDecode << ',' << stages.lineScan << ',' << stages.insertion << ','
+                       << stages.configure << ',' << baseline::CpuDelta(before, after) << ',' << after.threads << ','
+                       << after.privateBytes << ',' << after.workingSet << ','
+                       << (after.contextSwitches < 0 ? -1 : after.contextSwitches - before.contextSwitches) << ','
+                       << after.observerCpuMs << ',' << length << ',' << lines << '\n';
+            }
+            require(frame.Close(frame.tabs.GetActivePage(), false));
+        }
+    }
+    require(report.good());
+}
+} // namespace baseline

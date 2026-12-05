@@ -1125,13 +1125,29 @@ std::shared_ptr<work::SearchPermit> FileSearch::WorkerPermit() const {
 void FileSearch::State::Publish(FileSearchResult result, size_t itemBytes) {
     {
         std::unique_lock lock(resultMutex);
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+        const auto waitStarted = std::chrono::steady_clock::now();
+#endif
         space.wait(lock, [&] {
             return cancel.load(std::memory_order_acquire) || results.empty() ||
                    (results.size() < maxQueuedResults && queuedBytes + itemBytes <= maxQueuedBytes);
         });
-        if (cancel.load(std::memory_order_acquire)) return;
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+        files::testing::queueWaitNs.fetch_add(
+            static_cast<unsigned long long>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - waitStarted)
+                    .count()),
+            std::memory_order_relaxed);
+        files::testing::publishCalls.fetch_add(1, std::memory_order_relaxed);
+#endif
+        if (cancel.load(std::memory_order_acquire))
+            return;
         results.push_back({std::move(result), itemBytes});
         queuedBytes += itemBytes;
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+        files::testing::peakQueueBytes.store((std::max)(files::testing::peakQueueBytes.load(), queuedBytes));
+        files::testing::peakQueueCount.store((std::max)(files::testing::peakQueueCount.load(), results.size()));
+#endif
     }
     Notify();
 }
@@ -1165,6 +1181,28 @@ bool FileSearch::Done() {
                                                                state->finishedWorkers == state->launchedWorkers));
 }
 void FileSearch::State::Run() {
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+    const auto workerStarted = std::chrono::steady_clock::now();
+    const auto active = ++files::testing::activeWorkers;
+    auto peak = files::testing::peakWorkers.load();
+    while (peak < active && !files::testing::peakWorkers.compare_exchange_weak(peak, active)) {
+    }
+    struct WorkerMetrics {
+        std::chrono::steady_clock::time_point start;
+        ~WorkerMetrics() {
+            files::testing::workerNs.fetch_add(static_cast<unsigned long long>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start)
+                    .count()));
+            const auto endNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count();
+            auto previous = files::testing::lastWorkerEndNs.load();
+            while (previous < endNs && !files::testing::lastWorkerEndNs.compare_exchange_weak(previous, endNs)) {
+            }
+            --files::testing::activeWorkers;
+        }
+    } workerMetrics{workerStarted};
+#endif
     try {
         std::call_once(openIndexOnce, [&] { openFiles = std::make_unique<OpenFileIndex>(openPaths); });
         large::Search matcher({}, Encoding::Utf8, pattern, &cancel);
@@ -1181,7 +1219,16 @@ void FileSearch::State::Run() {
             size_t walkErrors = 0;
             {
                 std::lock_guard lock(walkMutex);
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+                const auto enumerateStart = std::chrono::steady_clock::now();
+#endif
                 path = walker.Next(cancel, walkErrors, sizeHint);
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+                files::testing::enumerateNs.fetch_add(
+                    static_cast<unsigned long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                        std::chrono::steady_clock::now() - enumerateStart)
+                                                        .count()));
+#endif
             }
             errors.fetch_add(walkErrors);
             if (!path) break;
@@ -1193,10 +1240,34 @@ void FileSearch::State::Run() {
                 read.cancel = &cancel;
                 read.backend = sizeHint >= 512 * 1024 ? ReadBackend::Mapped : ReadBackend::Buffered;
 
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+                ReadStats searchStats;
+                struct FileMetrics {
+                    ReadStats& value;
+                    ~FileMetrics() {
+                        files::testing::readNs.fetch_add(static_cast<unsigned long long>(value.copyOrReadMs * 1000000));
+                        files::testing::validationNs.fetch_add(
+                            static_cast<unsigned long long>(value.validationMs * 1000000));
+                        files::testing::decodeNs.fetch_add(static_cast<unsigned long long>(value.decodeMs * 1000000));
+                        files::testing::consumerNs.fetch_add(
+                            static_cast<unsigned long long>(value.callbackMs * 1000000));
+                        files::testing::pageFaults.fetch_add(value.pageFaults);
+                    }
+                } fileMetrics{searchStats};
+#endif
                 std::optional<MappedFile> opened;
                 MappedFile::FileInfo fileInfo{};
                 try {
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+                    const auto openStart = std::chrono::steady_clock::now();
+#endif
                     opened.emplace(*path, nullptr, false, false, read.backend);
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+                    files::testing::openNs.fetch_add(
+                        static_cast<unsigned long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                            std::chrono::steady_clock::now() - openStart)
+                                                            .count()));
+#endif
                     fileInfo = opened->Info();
                 } catch (const std::exception&) {
                     if (!openPaths.empty() && openFiles->Find(*path)) {
@@ -1274,15 +1345,25 @@ void FileSearch::State::Run() {
 #ifdef MULTIPAD4_FILE_STREAM_TEST
 #include "../tests/hooks/FileSearch.cpp.04.inc"
 #endif
-                            if (cancel.load()) throw std::runtime_error("Search cancelled.");
-                            // NOLINTNEXTLINE(bugprone-std-exception-baseclass): local sentinel is caught separately from I/O failures.
-                            if (chunk.find('\0') != std::string_view::npos) throw Binary{};
+                            if (cancel.load())
+                                throw std::runtime_error("Search cancelled.");
+                            if (chunk.find('\0') != std::string_view::npos)
+                                // NOLINTNEXTLINE(bugprone-std-exception-baseclass): local sentinel is caught separately
+                                // from I/O failures.
+                                throw Binary{}; // NOLINT(bugprone-std-exception-baseclass): local sentinel caught
+                                                // separately.
                             if (stream)
                                 stream->Feed(chunk);
                             else
                                 capture(chunk);
                         },
-                        read);
+                        read, {},
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+                        &searchStats
+#else
+                        nullptr
+#endif
+                    );
                     if (stream) {
                         stream->Finish();
                         if (!stream->hits->Count()) continue;

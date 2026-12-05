@@ -1,7 +1,8 @@
 #pragma once
-#include "../plugins/PluginApi.h"
 #include "../plugins/GitBlame/Blame.h"
 #include "../plugins/LSPClient/Protocol.h"
+#include "../plugins/PluginApi.h"
+#include "AsyncBaselineResources.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -15,7 +16,7 @@
 #include <thread>
 #include <vector>
 
-inline void RunP108Benchmark(MainFrame& frame, const std::filesystem::path& outPath) {
+inline void RunP108Benchmark(MainFrame& frame, const std::filesystem::path& outPath, bool lspOnly = false) {
     namespace fs = std::filesystem;
     using Clock = std::chrono::steady_clock;
     auto require = [](bool ok, std::source_location where = std::source_location::current()) {
@@ -160,6 +161,10 @@ inline void RunP108Benchmark(MainFrame& frame, const std::filesystem::path& outP
             doc->Send(SCI_CALLTIPCANCEL);
         }
 
+        std::unique_ptr<baseline::ResourceCounter> resourceCounter;
+        if (lspOnly)
+            resourceCounter = std::make_unique<baseline::ResourceCounter>();
+        const auto resourceBefore = lspOnly ? resourceCounter->Sample(true) : baseline::Resources{};
         // Benchmark 1: Incremental edit near end of 2 MiB doc + hover roundtrip (verifies sync parity hash).
         std::vector<double> syncHoverMs;
         uint64_t lastHash = 0;
@@ -182,10 +187,12 @@ inline void RunP108Benchmark(MainFrame& frame, const std::filesystem::path& outP
             doc->Send(SCI_CALLTIPCANCEL);
         }
         const auto [shMed, shP95, shMax] = summarize(syncHoverMs);
+        for (size_t i = 0; i < syncHoverMs.size(); ++i)
+            report << "sample,hover," << i << "," << syncHoverMs[i] << "\n";
         report << "lsp_sync_hover_2mib bytes=" << doc->Send(SCI_GETLENGTH) << " iters=" << syncHoverMs.size()
-               << " median_ms=" << std::fixed << std::setprecision(3) << shMed << " p95_ms=" << shP95
-               << " max_ms=" << shMax << " hash=" << std::hex << lastHash << std::dec
-               << " private_bytes=" << peakPrivate() << "\n";
+               << " median_ms=" << std::fixed << std::setprecision(3) << shMed
+               << (lspOnly ? std::string{} : " p95_ms=" + std::to_string(shP95)) << " max_ms=" << shMax
+               << " hash=" << std::hex << lastHash << std::dec << " private_bytes=" << peakPrivate() << "\n";
 
         // Benchmark 2: Format-on-save (includes workspace/configuration server request roundtrip).
         std::vector<double> fmtSaveMs;
@@ -200,16 +207,27 @@ inline void RunP108Benchmark(MainFrame& frame, const std::filesystem::path& outP
         }
         const auto [fsMed, fsP95, fsMax] = summarize(fmtSaveMs);
         const auto savedHash = fnv(doc->Text());
+        for (size_t i = 0; i < fmtSaveMs.size(); ++i)
+            report << "sample,format_save," << i << "," << fmtSaveMs[i] << "\n";
         report << "lsp_format_on_save_2mib iters=" << fmtSaveMs.size() << " median_ms=" << std::fixed
-               << std::setprecision(3) << fsMed << " p95_ms=" << fsP95 << " max_ms=" << fsMax << " hash=" << std::hex
-               << savedHash << std::dec << " private_bytes=" << peakPrivate() << "\n";
+               << std::setprecision(3) << fsMed << (lspOnly ? std::string{} : " p95_ms=" + std::to_string(fsP95))
+               << " max_ms=" << fsMax << " hash=" << std::hex << savedHash << std::dec
+               << " private_bytes=" << peakPrivate() << "\n";
 
+        if (lspOnly) {
+            const auto after = resourceCounter->Sample(true);
+            report << "resources,plugin,cpu_tree_ms=" << baseline::CpuDelta(resourceBefore, after)
+                   << ",context_switches_observed=" << after.contextSwitches - resourceBefore.contextSwitches
+                   << ",threads_tree=" << after.threads << ",private_tree_bytes=" << after.privateBytes
+                   << ",working_set_tree_bytes=" << after.workingSet << ",observer_cpu_ms=" << after.observerCpuMs
+                   << "\n";
+        }
         doc->Send(SCI_SETSAVEPOINT);
         require(frame.Close(frame.tabs.GetActivePage(), false));
     }
 
     // --- Part 2: GitBlame pipe execution, cancellation, and UI cursor rendering ---
-    {
+    if (!lspOnly) {
         auto blamePlugin =
             std::ranges::find_if(frame.plugins.plugins, [](const auto& p) { return p.module == L"GitBlame.dll"; });
         require(blamePlugin != frame.plugins.plugins.end());

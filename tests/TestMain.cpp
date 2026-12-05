@@ -35,6 +35,7 @@
 #include "LSPPluginTests.h"
 #endif
 #if defined(MULTIPAD4_TEST_LSP_CLIENT) && defined(MULTIPAD4_TEST_GIT_BLAME)
+#include "AsyncEditorBaseline.h"
 #include "P108Benchmark.h"
 #endif
 #ifdef MULTIPAD4_TEST_WEB_TOOLS
@@ -157,7 +158,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     bool richTextBenchmark = count == 2 && wcscmp(args[1], L"--rich-text-benchmark") == 0;
     bool replacementTest = count == 2 && wcscmp(args[1], L"--file-replacement-test") == 0;
     bool lspTest = count == 3 && wcscmp(args[1], L"--lsp-test") == 0;
-    bool p108Benchmark = count == 3 && wcscmp(args[1], L"--p1-08-benchmark") == 0;
+    bool asyncBaseline = count == 3 && wcscmp(args[1], L"--async-ui-baseline") == 0;
+    bool p108Benchmark = asyncBaseline || (count == 3 && wcscmp(args[1], L"--p1-08-benchmark") == 0);
     bool webToolsTest = false, webToolsBenchmark = false;
 #ifdef MULTIPAD4_TEST_WEB_TOOLS
     webToolsTest = count == 2 && wcscmp(args[1], L"--web-tools-test") == 0;
@@ -229,7 +231,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
 #endif
 #if defined(MULTIPAD4_TEST_LSP_CLIENT) && defined(MULTIPAD4_TEST_GIT_BLAME)
                     if (p108Benchmark) {
-                    RunP108Benchmark(frame, args[2]);
+                    if (asyncBaseline) {
+                        const std::filesystem::path directory(args[2]);
+                        std::filesystem::create_directories(directory);
+                        baseline::RunEditorBaseline(frame, directory / L"editor.csv");
+                        RunP108Benchmark(frame, directory / L"plugin.txt", true);
+                    } else
+                        RunP108Benchmark(frame, args[2]);
                 } else
 #endif
 #ifdef MULTIPAD4_TEST_WEB_TOOLS
