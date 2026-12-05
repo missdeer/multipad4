@@ -36,7 +36,7 @@ def main(root):
         writer = csv.writer(output)
         writer.writerow(["MiB", "mode", "source", "kind", "metric", "A_median", "candidate_median", "relative_effect", "required_effect", "target_met", "regression"])
         for (size, mode, source, kind, metric), candidate in sorted(stats.items()):
-            if mode not in ("1", "2"):
+            if mode not in ("1", "2") or "cpu" in metric or metric in ("memory_samples", "bytes", "lines", "source_bytes", "logical_read_bytes", "logical_read_ops", "threads_tree", "context_switches_observed", "faults"):
                 continue
             baseline = stats[(size, "0", source, kind, metric)]
             if baseline[1] <= 0:

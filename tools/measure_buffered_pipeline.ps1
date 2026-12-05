@@ -1,4 +1,4 @@
-param([int]$Sessions = 20)
+param([int]$Sessions = 20, [int[]]$Sizes = @(0,20,320))
 $ErrorActionPreference = 'Stop'
 $pipelineRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $pipelineRoot
@@ -14,7 +14,10 @@ function Invoke-Pipeline([string]$Exe, [string[]]$ProbeArgs, [string]$Destinatio
     if ($pipelineProcess.ExitCode -ne 0) { throw "Pipeline probe failed: $ProbeArgs, exit $($pipelineProcess.ExitCode)" }
 }
 New-Item -ItemType Directory -Force $pipelineOutput | Out-Null
-foreach ($pipelineSize in @(0,20,320)) {
+$pipelinePhase = $Sizes -join '-'
+git rev-parse HEAD | Set-Content (Join-Path $pipelineOutput "source-$pipelinePhase.txt")
+Get-Item $pipelineExe,$pipelineEditor | ForEach-Object { [pscustomobject]@{Name=$_.Name;Bytes=$_.Length;SHA256=(Get-FileHash $_.FullName).Hash} } | Export-Csv -NoTypeInformation (Join-Path $pipelineOutput "executable-hashes-$pipelinePhase.csv")
+foreach ($pipelineSize in $Sizes) {
     $env:MULTIPAD4_BASELINE_FILES = Join-Path $pipelineRoot "tmp/pipeline-$pipelineSize"
     Invoke-Pipeline $pipelineExe @('--fixtures', $env:MULTIPAD4_BASELINE_FILES, "$pipelineSize") (Join-Path $pipelineOutput "fixtures-$pipelineSize.txt")
     Get-ChildItem $env:MULTIPAD4_BASELINE_FILES -File | ForEach-Object { [pscustomobject]@{Name=$_.Name;Bytes=$_.Length;SHA256=(Get-FileHash $_.FullName).Hash} } | Export-Csv -NoTypeInformation (Join-Path $pipelineOutput "hashes-$pipelineSize.csv")

@@ -13,7 +13,7 @@ void Check(const std::filesystem::path& root) {
     const auto path = root / L"boundary.txt";
     std::string text(34 * 1024 * 1024, 'a');
     text.replace(16 * 1024 * 1024 - 1, 4, "\xf0\x9f\x98\x80");
-    text.replace(32 * 1024 * 1024 - 1, 2, "\r\n");
+    text.replace(32 * 1024 * 1024 - 2, 2, "\r\n");
     for (int mode = 0; mode < 3; ++mode) {
         files::testing::bufferedPipeline = mode;
         for (const auto encoding : {files::Encoding::Utf8, files::Encoding::Utf16LE, files::Latin1}) {
@@ -21,8 +21,17 @@ void Check(const std::filesystem::path& root) {
             if (encoding == files::Latin1) expected.replace(16 * 1024 * 1024 - 1, 2, "\xc3\xa9");
             files::WriteAtomic(path, {expected, encoding});
             std::string result;
-            Require(files::ReadChunks(path, [&](std::string_view part) { result += part; }, {}, encoding) == encoding);
+            bool previousCr = false, splitCrlf = false;
+            Require(files::ReadChunks(
+                        path,
+                        [&](std::string_view part) {
+                            splitCrlf |= previousCr && part.starts_with('\n');
+                            previousCr = part.ends_with('\r');
+                            result += part;
+                        },
+                        {}, encoding) == encoding);
             Require(result == expected);
+            if (encoding == files::Encoding::Utf8) Require(splitCrlf);
         }
         files::WriteAtomic(path, {text, files::Encoding::Utf8});
         if (mode) {

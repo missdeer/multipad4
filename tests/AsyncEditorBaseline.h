@@ -69,6 +69,7 @@ inline void RunEditorBaseline(MainFrame& frame, const std::filesystem::path& out
             const auto editableMs =
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - timing.start).count();
             RedrawWindow(frame, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+            if (timing.firstPaint < 0) RedrawWindow(doc->hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
             require(timing.firstPaint >= 0);
             painting = nullptr;
             const auto after = counters.Sample();
