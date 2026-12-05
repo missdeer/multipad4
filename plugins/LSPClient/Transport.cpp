@@ -1,5 +1,6 @@
 #include "Transport.h"
 #include <vector>
+#include <sddl.h>
 
 namespace lsp {
 namespace {
@@ -7,6 +8,193 @@ constexpr size_t MaxOutgoingMessages = 4096;
 constexpr size_t MaxIncomingMessages = 1024;
 constexpr size_t ReadBufferSize = 65536;
 } // namespace
+
+// Experimental backend: selected per process so the DLL and probe use identical policy.
+struct Transport::Async {
+    Transport& owner;
+    struct Direction {
+        std::mutex gate;
+        OVERLAPPED overlap{};
+        PTP_IO io = nullptr;
+        PTP_WORK work = nullptr;
+        DWORD error = ERROR_SUCCESS;
+        size_t count = 0;
+        bool pending = false;
+    } read, write;
+    Decoder decoder;
+    std::vector<char> bytes{std::vector<char>(ReadBufferSize)};
+    std::string message;
+    Json sending;
+    size_t written = 0;
+
+    explicit Async(Transport& transport) : owner(transport) {}
+    static void CALLBACK Completed(PTP_CALLBACK_INSTANCE, void* context, void* overlap, ULONG result,
+                                   ULONG_PTR transferred, PTP_IO) noexcept {
+        auto& self = *static_cast<Async*>(context);
+        auto& direction = overlap == &self.read.overlap ? self.read : self.write;
+        std::lock_guard lock(direction.gate);
+        direction.pending = false;
+        direction.error = result == ERROR_SUCCESS && transferred == 0 ? ERROR_BROKEN_PIPE : result;
+        direction.count = transferred;
+        if (!self.owner.stopped) SubmitThreadpoolWork(direction.work);
+    }
+    static void CALLBACK Work(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK work) noexcept {
+        auto& self = *static_cast<Async*>(context);
+        const bool reading = work == self.read.work;
+        auto& direction = reading ? self.read : self.write;
+        std::lock_guard lock(direction.gate);
+        if (self.owner.stopped) return;
+        try {
+            if (direction.pending) return;
+            if (direction.error != ERROR_SUCCESS)
+                throw std::runtime_error(reading ? "Language server disconnected" : "Cannot write to language server");
+            if (reading) {
+                if (direction.count)
+                    self.owner.Receive(self.decoder, self.bytes.data(), static_cast<DWORD>(direction.count));
+
+            } else {
+                self.written += std::exchange(direction.count, 0);
+                if (self.written == self.message.size()) {
+                    std::string{}.swap(self.message);
+                    self.written = 0;
+                    self.sending = Json{};
+                    {
+                        std::lock_guard queueLock(self.owner.mutex);
+                        if (self.owner.outgoing.empty()) return;
+                        self.sending = std::move(self.owner.outgoing.front().value);
+                        self.owner.queued -= self.owner.outgoing.front().estimatedBytes;
+                        self.owner.outgoing.pop_front();
+                    }
+                    self.message = Frame(self.sending);
+                    self.written = 0;
+                }
+            }
+            direction.overlap = {};
+            direction.count = 0;
+            direction.pending = true;
+            StartThreadpoolIo(direction.io);
+            const BOOL ok = reading ? ReadFile(self.owner.output, self.bytes.data(),
+                                               static_cast<DWORD>(self.bytes.size()), nullptr, &direction.overlap)
+                                    : WriteFile(self.owner.input, self.message.data() + self.written,
+                                                static_cast<DWORD>(self.message.size() - self.written), nullptr,
+                                                &direction.overlap);
+            if (!ok && GetLastError() != ERROR_IO_PENDING) {
+                CancelThreadpoolIo(direction.io);
+                direction.pending = false;
+                throw std::runtime_error(reading ? "Language server disconnected" : "Cannot write to language server");
+            }
+            // Synchronous success also generates a completion; never complete it here.
+        } catch (const std::exception& e) {
+            self.owner.Fail(e.what());
+        } catch (...) {
+            self.owner.Fail("LSP asynchronous worker failed");
+        }
+    }
+    void Start() {
+        read.work = CreateThreadpoolWork(Work, this, nullptr);
+        write.work = CreateThreadpoolWork(Work, this, nullptr);
+        read.io = CreateThreadpoolIo(owner.output, Completed, this, nullptr);
+        write.io = CreateThreadpoolIo(owner.input, Completed, this, nullptr);
+        if (!read.work || !write.work || !read.io || !write.io) throw std::runtime_error("Cannot create LSP pool I/O");
+        SubmitThreadpoolWork(read.work);
+    }
+    ~Async() {
+        {
+            std::scoped_lock lock(read.gate, write.gate);
+            if (owner.input) CancelIoEx(owner.input, nullptr);
+            if (owner.output) CancelIoEx(owner.output, nullptr);
+        }
+        for (auto* direction : {&read, &write})
+            if (direction->io) WaitForThreadpoolIoCallbacks(direction->io, FALSE);
+        for (auto* direction : {&read, &write}) {
+            if (direction->work) {
+                WaitForThreadpoolWorkCallbacks(direction->work, TRUE);
+                CloseThreadpoolWork(direction->work);
+            }
+            if (direction->io) CloseThreadpoolIo(direction->io);
+        }
+    }
+};
+
+namespace {
+void NamedPipe(HANDLE& parent, HANDLE& child, bool inbound) {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        throw std::runtime_error("Cannot query LSP pipe user");
+    DWORD length = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &length);
+    std::vector<unsigned char> storage;
+    try {
+        storage.resize(length);
+    } catch (...) {
+        CloseHandle(token);
+        throw;
+    }
+    const BOOL queried = GetTokenInformation(token, TokenUser, storage.data(), length, &length);
+    CloseHandle(token);
+    LPWSTR sid = nullptr;
+    if (!queried || !ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(storage.data())->User.Sid, &sid))
+        throw std::runtime_error("Cannot identify LSP pipe user");
+    std::wstring acl;
+    try {
+        acl = L"D:P(A;;GA;;;SY)(A;;GA;;;" + std::wstring(sid) + L")";
+    } catch (...) {
+        LocalFree(sid);
+        throw;
+    }
+    LocalFree(sid);
+    static std::atomic<unsigned long long> serial{0};
+    const auto name = LR"(\\.\pipe\MultiPad4-LSP-)" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+                      std::to_wstring(GetTickCount64()) + L"-" + std::to_wstring(serial++);
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(acl.c_str(), SDDL_REVISION_1, &descriptor, nullptr))
+        throw std::runtime_error("Cannot secure LSP pipe");
+    SECURITY_ATTRIBUTES security{sizeof(security), descriptor, FALSE};
+    parent = CreateNamedPipeW(
+        name.c_str(),
+        (inbound ? PIPE_ACCESS_INBOUND : PIPE_ACCESS_OUTBOUND) | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, 4096, 0, &security);
+    LocalFree(descriptor);
+    if (parent == INVALID_HANDLE_VALUE) {
+        parent = nullptr;
+        throw std::runtime_error("Cannot create LSP named pipe");
+    }
+    SECURITY_ATTRIBUTES inherited{sizeof(inherited), nullptr, TRUE};
+    child = CreateFileW(name.c_str(), inbound ? GENERIC_WRITE : GENERIC_READ, 0, &inherited, OPEN_EXISTING, 0, nullptr);
+    if (child == INVALID_HANDLE_VALUE) {
+        child = nullptr;
+        throw std::runtime_error("Cannot connect LSP named pipe");
+    }
+    // A preconnected client needs no pending ConnectNamedPipe operation.
+    OVERLAPPED connect{};
+    if (ConnectNamedPipe(parent, &connect) || GetLastError() != ERROR_PIPE_CONNECTED) {
+        CancelIoEx(parent, &connect);
+        DWORD ignored = 0;
+        GetOverlappedResult(parent, &connect, &ignored, TRUE);
+        throw std::runtime_error("Unexpected LSP pipe connection");
+    }
+    ULONG client = 0;
+    if (!GetNamedPipeClientProcessId(parent, &client) || client != GetCurrentProcessId())
+        throw std::runtime_error("LSP pipe client identity mismatch");
+}
+} // namespace
+
+void Transport::Receive(Decoder& decoder, const char* bytes, DWORD count) {
+    bool notify = false;
+    decoder.Feed({bytes, count}, [this, &notify](Json value, size_t size) {
+        std::lock_guard lock(mutex);
+        if (incoming.size() >= MaxIncomingMessages || size > MaxMessage - received)
+            throw std::runtime_error("LSP receive queue overflow");
+        received += size;
+        const bool wasEmpty = incoming.empty();
+        incoming.push_back(std::move(value));
+        if (wasEmpty) {
+            SetEvent(wakeEvent);
+            notify = true;
+        }
+    });
+    if (notify && onWake) onWake();
+}
 
 void Transport::Fail(const char* message) {
     bool notify = false;
@@ -32,9 +220,15 @@ Transport::Transport(const std::wstring& command, const std::filesystem::path& r
     try {
         wakeEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (!wakeEvent) throw std::runtime_error("Cannot create LSP wake event");
-        if (!CreatePipe(&childIn, &input, &security, 0) || !CreatePipe(&output, &childOut, &security, 0) ||
-            !SetHandleInformation(input, HANDLE_FLAG_INHERIT, 0) ||
-            !SetHandleInformation(output, HANDLE_FLAG_INHERIT, 0))
+        wchar_t backend[16]{};
+        if (GetEnvironmentVariableW(L"MULTIPAD4_LSP_IO", backend, 16) == 8 &&
+            std::wstring_view(backend) == L"callback") {
+            async = std::make_unique<Async>(*this);
+            NamedPipe(input, childIn, false);
+            NamedPipe(output, childOut, true);
+        } else if (!CreatePipe(&childIn, &input, &security, 0) || !CreatePipe(&output, &childOut, &security, 0) ||
+                   !SetHandleInformation(input, HANDLE_FLAG_INHERIT, 0) ||
+                   !SetHandleInformation(output, HANDLE_FLAG_INHERIT, 0))
             throw std::runtime_error("Cannot create LSP pipes");
         nullError = CreateFileW(stderrFile.empty() ? L"NUL" : stderrFile.c_str(), GENERIC_WRITE,
                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &security,
@@ -79,6 +273,10 @@ Transport::Transport(const std::wstring& command, const std::filesystem::path& r
         childOut = nullptr;
         CloseHandle(nullError);
         nullError = INVALID_HANDLE_VALUE;
+        if (async) {
+            async->Start();
+            return;
+        }
         reader = std::thread([this] {
             try {
                 Decoder decoder;
@@ -86,20 +284,7 @@ Transport::Transport(const std::wstring& command, const std::filesystem::path& r
                 DWORD count;
                 while (!stopped && ReadFile(output, bytes.data(), static_cast<DWORD>(bytes.size()), &count, nullptr) &&
                        count) {
-                    bool batchNotify = false;
-                    decoder.Feed({bytes.data(), count}, [this, &batchNotify](Json value, size_t size) {
-                        std::lock_guard lock(mutex);
-                        if (incoming.size() >= MaxIncomingMessages || size > MaxMessage - received)
-                            throw std::runtime_error("LSP receive queue overflow");
-                        received += size;
-                        const bool wasEmpty = incoming.empty();
-                        incoming.push_back(std::move(value));
-                        if (wasEmpty) {
-                            SetEvent(wakeEvent);
-                            batchNotify = true;
-                        }
-                    });
-                    if (batchNotify && onWake) onWake();
+                    Receive(decoder, bytes.data(), count);
                 }
                 if (!stopped) Fail("Language server disconnected");
             } catch (const std::exception& e) {
@@ -147,6 +332,7 @@ Transport::Transport(const std::wstring& command, const std::filesystem::path& r
         if (job) TerminateJobObject(job, 1);
         if (process) TerminateProcess(process, 1);
         if (pi.hThread) CloseHandle(pi.hThread);
+        async.reset();
         if (reader.joinable()) reader.join();
         if (writer.joinable()) writer.join();
         for (HANDLE h : {childIn, childOut, nullError, input, output, process, job, wakeEvent})
@@ -164,6 +350,7 @@ Transport::~Transport() {
     wake.notify_all();
     // Closing all server pipe ends releases blocked I/O on every thread backend.
     if (job) TerminateJobObject(job, 0);
+    async.reset();
     if (reader.joinable()) reader.join();
     if (writer.joinable()) writer.join();
     for (HANDLE h : {input, output, process, job, wakeEvent})
@@ -172,15 +359,20 @@ Transport::~Transport() {
 
 void Transport::Send(Json value) {
     const size_t estimatedBytes = EstimateJsonBytes(value);
+    bool notify = false;
     {
         std::lock_guard lock(mutex);
         if (stopped) throw std::runtime_error(failure.empty() ? "LSP transport stopped" : failure);
         if (outgoing.size() >= MaxOutgoingMessages || estimatedBytes > MaxMessage - queued)
             throw std::runtime_error("LSP send queue overflow");
+        notify = outgoing.empty();
         queued += estimatedBytes;
         outgoing.push_back({std::move(value), estimatedBytes});
     }
-    wake.notify_one();
+    if (async) {
+        if (notify) SubmitThreadpoolWork(async->write.work);
+    } else
+        wake.notify_one();
 }
 
 std::deque<Json> Transport::Poll() {

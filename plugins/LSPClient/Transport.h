@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <mutex>
+#include <memory>
 #include <thread>
 
 namespace lsp {
@@ -26,6 +27,9 @@ class Transport {
     std::string failure;
     std::function<void()> onWake;
     void Fail(const char* message);
+    struct Async;
+    std::unique_ptr<Async> async;
+    void Receive(Decoder& decoder, const char* bytes, DWORD count);
 
   public:
     Transport(const std::wstring& command, const std::filesystem::path& root,
