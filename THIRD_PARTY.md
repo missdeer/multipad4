@@ -133,7 +133,8 @@ reference checkout. [MIT license](3rdparty/nlohmann-json/LICENSE.MIT)
 selection, indentation inference, UTF-16 Latin-extension detection, the
 Zach Wegner UTF-8 validator, and `CheckUTF7`'s ASCII scan. Original Notepad4
 licensing is retained under `3rdparty/notepad4/License.txt`; the UTF-8
-validator's MIT notice is also retained in `SimdText.cpp`.
+validator's MIT notice is also retained in `SimdText.cpp` and the extracted
+AVX2 implementation in `SimdUtf8Avx2.cpp`.
 The file also credits Bjoern Hoehrmann's MIT-licensed UTF-8 decoder.
 
 `src/SimdGraphics.*` adapts `Helpers.cpp` bitmap alpha merge/blend and contrast
