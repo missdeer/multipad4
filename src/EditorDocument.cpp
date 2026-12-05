@@ -9,6 +9,9 @@
 #include <chrono>
 #include <utility>
 #include <imm.h>
+#ifdef MULTIPAD4_TESTING
+#include "../tests/hooks/EditorPaint.h.01.inc"
+#endif
 namespace {
 LRESULT CALLBACK CompletionWindowProc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR data) {
     auto& document = *reinterpret_cast<EditorDocument*>(data);
@@ -34,7 +37,12 @@ LRESULT CALLBACK CompletionWindowProc(HWND window, UINT message, WPARAM w, LPARA
     if (message == WM_IME_COMPOSITION && (l & GCS_COMPSTR)) document.completionComposing = true;
     if (message == WM_IME_ENDCOMPOSITION) document.completionComposing = false;
     if (message == WM_NCDESTROY) RemoveWindowSubclass(window, CompletionWindowProc, id);
-    return DefSubclassProc(window, message, w, l);
+    const auto result = DefSubclassProc(window, message, w, l);
+#ifdef MULTIPAD4_TESTING
+    if (message == WM_PAINT && baseline::onEditorPaint)
+        baseline::onEditorPaint(window);
+#endif
+    return result;
 }
 using LoadClock = std::chrono::steady_clock;
 double LoadElapsed(LoadClock::time_point start) {
