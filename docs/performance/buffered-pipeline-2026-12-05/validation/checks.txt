@@ -1,0 +1,5 @@
+All changed C++ was formatted with clang-format. clang-tidy reported no diagnostics for FileIO (multipad_files_tests non-PCH command), BufferedPipelineBenchmark and TestMain after the final changes.
+Four required Core Guidelines chapter-group reviews completed before every C++ commit; no findings remain unresolved. The transient peak-memory sampler correction was re-reviewed.
+The expanded final buffered_pipeline_contract passed in 3.79 seconds: UTF-8, UTF-16LE/BE, Latin1 and GB18030 in all three modes. The rebuilt final large UI dry checks passed for all three modes and four encodings.
+The final matrix contains 20 independent sessions per size, variant and encoding: three sizes, three variants and four encodings, each with a warmup and measured file read and editor load. All full-content, length, line-count, EOF and edit/undo assertions passed. Forty normal-Open process sessions (160 measured encoding rows) also passed.
+No production read, save or cancellation policy changed.

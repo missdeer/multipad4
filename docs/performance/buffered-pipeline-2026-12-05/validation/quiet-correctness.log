@@ -1,0 +1,11 @@
+Test project D:/Shareware/multipad4/.worktree/issue-223/cmake-msvc-build
+    Start 53: editor_integration
+1/3 Test #53: editor_integration ...............   Passed   53.37 sec
+    Start 54: editor_without_plugins
+2/3 Test #54: editor_without_plugins ...........   Passed   43.44 sec
+    Start 62: buffered_pipeline_contract
+3/3 Test #62: buffered_pipeline_contract .......   Passed    2.30 sec
+
+100% tests passed, 0 tests failed out of 3
+
+Total Test time (real) =  99.12 sec

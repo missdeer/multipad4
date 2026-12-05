@@ -1,0 +1,5 @@
+mode,kind,run,total_ms,open_ms,wait_read_ms,probe_ms,validate_ms,decode_ms,consume_ms,first_ms,cpu_ms,private_peak,working_peak,source_bytes,faults,cancel_tail_ms,memory_samples,logical_read_bytes,logical_read_ops
+0,0,0,0.0829,0.0444,0.0079,0.0004,0.0002,0,0.0003,0.0537,0,0,0,4868,0,0.0105,0,4868,1
+0,1,0,0.0542,0.0397,0.0078,0.0003,0.0004,0,0.0003,0.049,0,0,0,4616,0,0.0082,0,4616,1
+0,2,0,0.0552,0.036,0.0074,0.0002,0,0.0055,0.0003,0.0499,0,0,0,6162,2,0.0077,0,6162,1
+0,3,0,0.0575,0.0361,0.0076,0.0002,0,0.0076,0.0003,0.0523,0,0,0,3598,1,0.0066,0,3598,1
