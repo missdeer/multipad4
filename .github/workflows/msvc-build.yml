@@ -72,6 +72,37 @@ jobs:
           cmake --build cmake-${{ matrix.toolchain.id }}-build --target multipad4 --parallel 2
           if errorlevel 1 exit /b 1
 
+      - name: Run supported SIMD boundary checks
+        if: matrix.toolchain.id == 'msvc'
+        shell: pwsh
+        run: |
+          $isa = '${{ matrix.simd }}'
+          $features = [ordered]@{}
+          foreach ($name in @('Sse41', 'Sse42', 'Ssse3', 'Popcnt', 'Avx2', 'Fma', 'Bmi1', 'Bmi2', 'Lzcnt',
+                              'Avx512F', 'Avx512BW', 'Avx512CD', 'Avx512DQ', 'Avx512F+VL')) {
+            $type = "System.Runtime.Intrinsics.X86.$name" -as [type]
+            $features[$name] = $null -ne $type -and $type::IsSupported
+          }
+          $features['Movbe'] = ([System.Runtime.Intrinsics.X86.X86Base]::CpuId(1, 0).Item3 -band (1 -shl 22)) -ne 0
+          Get-CimInstance Win32_Processor | Select-Object -ExpandProperty Name
+          Write-Host "Runtime: $([Environment]::Version); ISA: $isa; capabilities (including OS state):"
+          $features | ConvertTo-Json -Compress | Write-Host
+          $required = @('Sse41', 'Sse42', 'Ssse3', 'Popcnt')
+          if ($isa -ne 'SSE4.2') { $required += @('Avx2', 'Fma', 'Bmi1', 'Bmi2', 'Lzcnt', 'Movbe') }
+          if ($isa -eq 'AVX512') { $required += @('Avx512F', 'Avx512BW', 'Avx512CD', 'Avx512DQ', 'Avx512F+VL') }
+          $missing = @($required | Where-Object { !$features[$_] })
+          if ($missing.Count) {
+            Write-Host "::notice::Skipping $isa execution: unsupported CPU/OS/runtime capabilities: $($missing -join ', ')"
+            exit 0
+          }
+          $directory = 'cmake-msvc-simd-tests-build'
+          cmake -S . -B $directory -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_RC_COMPILER=rc -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DMULTIPAD4_SIMD=$isa"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build $directory --target simd_tests --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir $directory --output-on-failure --no-tests=error -R '^simd_boundaries$'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Include Intel runtime libraries
         if: matrix.toolchain.id == 'oneapi'
         run: |

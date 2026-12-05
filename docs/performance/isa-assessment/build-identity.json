@@ -1,0 +1,87 @@
+{
+  "current_files": {
+    "src/SimdText.cpp": {
+      "sha256": "369c41b853a6dcc47da4c468f81dedee173fb7aa733dd771c816943c30e55c57",
+      "mtime_ns": 1796451662662794800
+    },
+    "cmake-msvc-build/CMakeFiles/multipad_files.dir/src/SimdText.cpp.obj": {
+      "sha256": "c5ac53fe4cf5c1171f6913edd6e9d9ff872bf27dc89af3b45f5b7d9e4bc7e63b",
+      "mtime_ns": 1796451665284497400
+    },
+    "cmake-msvc-build/CMakeFiles/multipad_files_tests.dir/src/SimdText.cpp.obj": {
+      "sha256": "43e95da8185d2c11861c844dbf1c79396d41ec04528f24554cc9ee458aa78dff",
+      "mtime_ns": 1796451665269716800
+    },
+    "cmake-msvc-build/multipad_files.lib": {
+      "sha256": "21f263fd17b7958e40a9f2d5ba4b50736c42daaf9db299c1931e5afbfdbce92c",
+      "mtime_ns": 1796451665436740800
+    },
+    "cmake-msvc-build/multipad_files_tests.lib": {
+      "sha256": "d7248839811e7d315204308037f2444a31cf399c07f94f43549551fb3118a7f2",
+      "mtime_ns": 1796451665354280000
+    },
+    "cmake-msvc-build/multipad4.exe": {
+      "sha256": "12a9b61072bac81cf2bed0dff880cab4bcdd32888f0dd3878ed5b5561dcd1501",
+      "mtime_ns": 1796451674167350800
+    },
+    "cmake-msvc-build/multipad4-tests.exe": {
+      "sha256": "07c486a83964c083791d48d89953fe78fd255cc95145e9e918c2aa7538647bdc",
+      "mtime_ns": 1796451675019396300
+    },
+    "cmake-msvc-build/fileio_tests.exe": {
+      "sha256": "dc2842bfbbd49a3ff5be373c60be9e995c1e1b6fe6bc9ccd8c214e5380809470",
+      "mtime_ns": 1796451670722125300
+    },
+    "src/SimdEolAvx2.cpp": {
+      "sha256": "b536480deb7a1f076aa22c3dffd9a982802ec540a7f7da672cb5c7f12a5fa302",
+      "mtime_ns": 1796450209543564100
+    },
+    "src/SimdEol.h": {
+      "sha256": "46c3e7b7e3fa5a7a8fd22178627f4675ef2c711efd8c294d420eee7a374e72f3",
+      "mtime_ns": 1796450207811956500
+    },
+    "src/SimdUtf8.h": {
+      "sha256": "7ec7beb8e0e62afeddc2c54d3672863f09a54b98a2e1ef944c2f2ac828da59a0",
+      "mtime_ns": 1796448087446808400
+    },
+    "src/SimdUtf8Avx2.cpp": {
+      "sha256": "002537331636f2d8acda80d4a5439b033712b23212e085cb2c1c010e768e6f08",
+      "mtime_ns": 1796448087446808400
+    },
+    "tests/LargeFileTests.h": {
+      "sha256": "23bf112042d389ec93b3c8e62b81da8347f78868a5c21680a2182efb512e474f",
+      "mtime_ns": 1796450207814982000
+    }
+  },
+  "dependency_order": [
+    [
+      "src/SimdText.cpp",
+      "cmake-msvc-build/CMakeFiles/multipad_files.dir/src/SimdText.cpp.obj"
+    ],
+    [
+      "src/SimdText.cpp",
+      "cmake-msvc-build/CMakeFiles/multipad_files_tests.dir/src/SimdText.cpp.obj"
+    ],
+    [
+      "cmake-msvc-build/CMakeFiles/multipad_files.dir/src/SimdText.cpp.obj",
+      "cmake-msvc-build/multipad_files.lib"
+    ],
+    [
+      "cmake-msvc-build/CMakeFiles/multipad_files_tests.dir/src/SimdText.cpp.obj",
+      "cmake-msvc-build/multipad_files_tests.lib"
+    ],
+    [
+      "cmake-msvc-build/multipad_files.lib",
+      "cmake-msvc-build/multipad4.exe"
+    ],
+    [
+      "cmake-msvc-build/multipad_files_tests.lib",
+      "cmake-msvc-build/multipad4-tests.exe"
+    ],
+    [
+      "cmake-msvc-build/multipad_files_tests.lib",
+      "cmake-msvc-build/fileio_tests.exe"
+    ]
+  ],
+  "candidate_test_host": "07c486a83964c083791d48d89953fe78fd255cc95145e9e918c2aa7538647bdc"
+}

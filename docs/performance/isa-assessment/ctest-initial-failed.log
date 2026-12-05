@@ -1,0 +1,221 @@
+Test project D:/Shareware/multipad4/.worktree/issue-181-assessment/cmake-msvc-build
+      Start  1: plugin_shutdown
+ 1/64 Test  #1: plugin_shutdown ..................   Passed    0.29 sec
+      Start  2: reverse_search
+ 2/64 Test  #2: reverse_search ...................   Passed    8.35 sec
+      Start  3: long_line_layout
+ 3/64 Test  #3: long_line_layout .................   Passed    2.90 sec
+      Start  4: file_replace
+ 4/64 Test  #4: file_replace .....................   Passed    3.39 sec
+      Start  5: file_replacement_integration
+ 5/64 Test  #5: file_replacement_integration .....   Passed    1.61 sec
+      Start  6: indent_read
+ 6/64 Test  #6: indent_read ......................   Passed    0.17 sec
+      Start  7: tab_strip
+ 7/64 Test  #7: tab_strip ........................   Passed   25.82 sec
+      Start  8: tab_strip_layout
+ 8/64 Test  #8: tab_strip_layout .................   Passed    2.10 sec
+      Start  9: frame_refresh
+ 9/64 Test  #9: frame_refresh ....................   Passed    0.15 sec
+      Start 10: modeline_preferences
+10/64 Test #10: modeline_preferences .............   Passed    1.13 sec
+      Start 11: status_presentation
+11/64 Test #11: status_presentation ..............   Passed    0.57 sec
+      Start 12: edit_transforms
+12/64 Test #12: edit_transforms ..................   Passed    5.53 sec
+      Start 13: comment_commands
+13/64 Test #13: comment_commands .................   Passed    2.55 sec
+      Start 14: autosave_capture
+14/64 Test #14: autosave_capture .................   Passed    1.04 sec
+      Start 15: save_whitespace
+15/64 Test #15: save_whitespace ..................   Passed    3.74 sec
+      Start 16: dpi_fonts
+16/64 Test #16: dpi_fonts ........................   Passed    1.06 sec
+      Start 17: theme_enumeration
+17/64 Test #17: theme_enumeration ................   Passed    0.54 sec
+      Start 18: session_capture
+18/64 Test #18: session_capture ..................   Passed    0.31 sec
+      Start 19: rich_text
+19/64 Test #19: rich_text ........................   Passed    5.00 sec
+      Start 20: lexer_configuration_baseline
+20/64 Test #20: lexer_configuration_baseline .....   Passed    0.70 sec
+      Start 21: lexer_behavior_baseline
+21/64 Test #21: lexer_behavior_baseline ..........   Passed    0.43 sec
+      Start 22: configuration_integration
+22/64 Test #22: configuration_integration ........   Passed    5.11 sec
+      Start 23: configuration_data_equivalence
+23/64 Test #23: configuration_data_equivalence ...   Passed    0.37 sec
+      Start 24: lexer_inventory_coverage
+24/64 Test #24: lexer_inventory_coverage .........   Passed    0.21 sec
+      Start 25: lexer_inventory_hashes
+25/64 Test #25: lexer_inventory_hashes ...........   Passed    0.11 sec
+      Start 26: scintilla_line_index
+26/64 Test #26: scintilla_line_index .............   Passed    0.11 sec
+      Start 27: bulk_delete
+27/64 Test #27: bulk_delete ......................   Passed    0.36 sec
+      Start 28: wrap_batches
+28/64 Test #28: wrap_batches .....................   Passed   24.31 sec
+      Start 29: background_wrap
+29/64 Test #29: background_wrap ..................   Passed    4.38 sec
+      Start 30: selection_dedup
+30/64 Test #30: selection_dedup ..................   Passed    1.87 sec
+      Start 31: literal_search
+31/64 Test #31: literal_search ...................   Passed    1.96 sec
+      Start 32: search_retirement
+32/64 Test #32: search_retirement ................   Passed    0.52 sec
+      Start 33: thread_pool
+33/64 Test #33: thread_pool ......................   Passed    0.76 sec
+      Start 34: file_stream
+34/64 Test #34: file_stream ......................   Passed    0.21 sec
+      Start 35: file_search
+35/64 Test #35: file_search ......................   Passed    2.09 sec
+      Start 36: directory_watch
+36/64 Test #36: directory_watch ..................   Passed    4.54 sec
+      Start 37: lazy_document
+37/64 Test #37: lazy_document ....................   Passed   10.76 sec
+      Start 38: append_block
+38/64 Test #38: append_block .....................   Passed    0.26 sec
+      Start 39: simd_boundaries
+39/64 Test #39: simd_boundaries ..................   Passed    0.13 sec
+      Start 40: piece_read
+40/64 Test #40: piece_read .......................   Passed    0.39 sec
+      Start 41: large_file_integration
+41/64 Test #41: large_file_integration ...........   Passed   13.39 sec
+      Start 42: fileio_roundtrip
+42/64 Test #42: fileio_roundtrip .................   Passed    2.87 sec
+      Start 43: search_retirement_ui
+43/64 Test #43: search_retirement_ui .............   Passed    1.74 sec
+      Start 44: file_search_wakeup
+44/64 Test #44: file_search_wakeup ...............   Passed    3.01 sec
+      Start 45: file_replace_wakeup
+45/64 Test #45: file_replace_wakeup ..............   Passed    7.26 sec
+      Start 46: ordinary_search_storage
+46/64 Test #46: ordinary_search_storage ..........   Passed   14.55 sec
+      Start 47: status_statistics
+47/64 Test #47: status_statistics ................   Passed    0.15 sec
+      Start 48: printing_separator
+48/64 Test #48: printing_separator ...............   Passed    0.63 sec
+      Start 49: deferred_queue
+49/64 Test #49: deferred_queue ...................   Passed    2.86 sec
+      Start 50: plugin_index
+50/64 Test #50: plugin_index .....................   Passed    0.33 sec
+      Start 51: settings_profile
+51/64 Test #51: settings_profile .................   Passed    4.67 sec
+      Start 52: file_windows
+52/64 Test #52: file_windows .....................   Passed    0.21 sec
+      Start 53: editor_integration
+53/64 Test #53: editor_integration ...............***Failed   36.45 sec
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=0 response=2 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=0 response=7 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=0 response=6 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=1 response=2 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=1 response=7 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=1 response=6 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=2 response=2 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=2 response=7 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=2 response=6 passed
+MDI layout: command=57650 windowA=[114,188,790,648] windowB=[88,162,764,622] overlap=[114,188,764,622] clientA=[122,219,782,640] clientB=[96,193,756,614] mdi=[88,162,972,830] styleA=1456406528 styleB=1456406528
+MDI layout: command=57652 windowA=[530,162,972,830] windowB=[88,162,530,830] overlap=[0,0,0,0] clientA=[538,193,964,822] clientB=[96,193,522,822] mdi=[88,162,972,830] styleA=1456406528 styleB=1456406528
+MDI layout: command=57651 windowA=[88,496,972,830] windowB=[88,162,972,496] overlap=[0,0,0,0] clientA=[96,527,964,822] clientB=[96,193,964,488] mdi=[88,162,972,830] styleA=1456406528 styleB=1456406528
+MDI layout: command=57649 moved=[530,496,690,524] arranged=[88,802,248,830] mdi=[88,162,972,830]
+UI routing: 27 toolbar buttons and 202 accelerator entries checked (search routes and MDI override accounted for)
+FileDialog activate: Edit Projects
+FileDialog activate: MultiPad4
+FileDialog activate: Open Project File or Folder
+FileDialog tests begin
+FileDialog activate: Open
+FileDialog activate: Save As
+FileDialog activate: Save As
+FileDialog activate: Save As
+FileDialog activate: FileDialog activate: FileDialog activate: FileDialog activate: FileDialog activate: FileDialog activate: FileDialog activate: FileDialog activate: FileDialog activate: Encoding
+FileDialog activate: Encoding
+FileDialog activate: Line Endings
+FileDialog activate: Line Endings
+FileDialog activate: Select Encoding
+FileDialog activate: Select Encoding
+FileDialog activate: Run
+FileDialog activate: Page Setup
+FileDialog activate: Page Setup
+FileDialog activate: Encoding
+FileDialog activate: Encoding
+FileDialog activate: Encoding
+FileDialog activate: Encoding
+FileDialog activate: Encoding
+FileDialog activate: Encoding
+FileDialog activate: Encoding
+FileDialog activate: Encoding
+FileDialog activate: Save As
+FileDialog activate: Save As
+FileDialog activate: Inconsistent Line Endings
+FileDialog activate: Inconsistent Line Endings
+FileDialog activate: Inconsistent Line Endings
+FileDialog activate: Inconsistent Line Endings FileDialog activate: Open Recent File
+FileDialog activate: Open Recent File
+FileDialog activate: Open Recent File
+Recent regression: active=1 maximum=100 remember=1
+FileDialog activate: Add to Favorites
+FileDialog activate: Add to Favorites
+FileDialog activate: Favorites
+FileDialog activate: Open with...
+FileDialog activate: Favorites
+Sizing grip: dialog=Open Recent File visible=1 gripId=101 gripVisible=1
+Sizing grip: dialog=Favorites visible=1 gripId=103 gripVisible=1
+Sizing grip: dialog=Open with... visible=1 gripId=103 gripVisible=1
+Sizing grip: dialog=Run visible=1 gripId=103 gripVisible=1
+Sizing grip: dialog=Add to Favorites visible=1 gripId=101 gripVisible=1
+Sizing grip: dialog=Select Encoding visible=1 gripId=101 gripVisible=1
+Sizing grip: dialog=Modify Lines visible=1 gripId=102 gripVisible=1
+Sizing grip: dialog=Enclose Selection visible=1 gripId=102 gripVisible=1
+Sizing grip: dialog=Insert HTML/XML Tag visible=1 gripId=102 gripVisible=1
+Sizing grip: dialog=Select Scheme visible=1 gripId=103 gripVisible=1
+Sizing grip: dialog=Favorite Schemes (Ctrl+Up/Down reorders) visible=1 gripId=103 gripVisible=1
+FileDialog activate: Select Encoding
+FileDialog activate: Select Encoding
+FileDialog activate: Select Encoding
+FileDialog activate: Select Encoding
+FileDialog activate: Select Encoding
+FileDialog activate: Select Encoding
+FileDialog activate: Select Encoding
+FileDialog activate: Select Encoding
+FileDialog activate: Select Encoding
+Settings assertion at line 260
+
+      Start 54: editor_without_plugins
+54/64 Test #54: editor_without_plugins ...........   Passed   41.69 sec
+      Start 55: single_instance_integration
+55/64 Test #55: single_instance_integration ......   Passed    6.32 sec
+      Start 56: plugin_maintenance
+56/64 Test #56: plugin_maintenance ...............   Passed    2.23 sec
+      Start 57: hit_archive
+57/64 Test #57: hit_archive ......................   Passed    0.32 sec
+      Start 58: app_update
+58/64 Test #58: app_update .......................   Passed    0.08 sec
+      Start 59: regex_iterator
+59/64 Test #59: regex_iterator ...................   Passed    0.23 sec
+      Start 60: bundled_pane_restart
+60/64 Test #60: bundled_pane_restart .............   Passed    4.28 sec
+      Start 61: web_tools
+61/64 Test #61: web_tools ........................   Passed    0.21 sec
+      Start 62: lsp_editor_integration
+62/64 Test #62: lsp_editor_integration ...........   Passed   10.58 sec
+      Start 63: lsp_protocol_transport
+63/64 Test #63: lsp_protocol_transport ...........   Passed    1.65 sec
+      Start 64: git_blame
+64/64 Test #64: git_blame ........................   Passed    1.83 sec
+
+98% tests passed, 1 tests failed out of 64
+
+Total Test time (real) = 283.43 sec
+
+The following tests FAILED:
+	 53 - editor_integration (Failed)
+Errors while running CTest

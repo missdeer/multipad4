@@ -1,0 +1,235 @@
+
+Dump of file cmake-msvc-build\CMakeFiles\multipad_files.dir\src\SimdUtf8Avx2.cpp.obj
+
+File Type: COFF OBJECT
+
+?IsValidUtf8Avx2@simd@@YA_NPEBDK@Z (bool __cdecl simd::IsValidUtf8Avx2(char const *,unsigned long)):
+  0000000000000000: 48 89 5C 24 18     mov         qword ptr [rsp+18h],rbx
+  0000000000000005: 56                 push        rsi
+  0000000000000006: 57                 push        rdi
+  0000000000000007: 41 56              push        r14
+  0000000000000009: 48 83 EC 70        sub         rsp,70h
+  000000000000000D: C5 F8 29 74 24 60  vmovaps     xmmword ptr [rsp+60h],xmm6
+  0000000000000013: C5 F8 29 7C 24 50  vmovaps     xmmword ptr [rsp+50h],xmm7
+  0000000000000019: C5 78 29 44 24 40  vmovaps     xmmword ptr [rsp+40h],xmm8
+  000000000000001F: C5 78 29 4C 24 30  vmovaps     xmmword ptr [rsp+30h],xmm9
+  0000000000000025: 48 8B 05 00 00 00  mov         rax,qword ptr [__security_cookie]
+                    00
+  000000000000002C: 48 33 C4           xor         rax,rsp
+  000000000000002F: 48 89 44 24 28     mov         qword ptr [rsp+28h],rax
+  0000000000000034: C5 FE 6F 3D 00 00  vmovdqu     ymm7,ymmword ptr [__ymm@3806000100000000000000000000000038060001000000000000000000000000]
+                    00 00
+  000000000000003C: C5 7E 6F 05 00 00  vmovdqu     ymm8,ymmword ptr [__ymm@2020242020202020202020100000010b2020242020202020202020100000010b]
+                    00 00
+  0000000000000044: C5 7E 6F 0D 00 00  vmovdqu     ymm9,ymmword ptr [__ymm@313131313535332b2929292929292929313131313535332b2929292929292929]
+                    00 00
+  000000000000004C: C5 FE 6F 35 00 00  vmovdqu     ymm6,ymmword ptr [__ymm@0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f]
+                    00 00
+  0000000000000054: 45 33 C0           xor         r8d,r8d
+  0000000000000057: 44 8B F2           mov         r14d,edx
+  000000000000005A: 41 8B F0           mov         esi,r8d
+  000000000000005D: 48 8B D9           mov         rbx,rcx
+  0000000000000060: 83 FA 20           cmp         edx,20h
+  0000000000000063: 0F 82 D3 00 00 00  jb          000000000000013C
+  0000000000000069: C5 FE 6F 09        vmovdqu     ymm1,ymmword ptr [rcx]
+  000000000000006D: C4 E3 75 46 C1 0A  vperm2i128  ymm0,ymm1,ymm1,0Ah
+  0000000000000073: C4 E3 75 0F E8 0F  vpalignr    ymm5,ymm1,ymm0,0Fh
+  0000000000000079: 49 83 FE 20        cmp         r14,20h
+  000000000000007D: 0F 86 B9 00 00 00  jbe         000000000000013C
+  0000000000000083: 45 8B C8           mov         r9d,r8d
+  0000000000000086: 66 66 0F 1F 84 00  nop         word ptr [rax+rax]
+                    00 00 00 00
+  0000000000000090: C4 C1 7E 6F 0C 19  vmovdqu     ymm1,ymmword ptr [r9+rbx]
+  0000000000000096: C5 7D D7 D1        vpmovmskb   r10d,ymm1
+  000000000000009A: 45 85 D2           test        r10d,r10d
+  000000000000009D: 75 0C              jne         00000000000000AB
+  000000000000009F: 45 85 C0           test        r8d,r8d
+  00000000000000A2: 74 75              je          0000000000000119
+  00000000000000A4: 32 C0              xor         al,al
+  00000000000000A6: E9 60 01 00 00     jmp         000000000000020B
+  00000000000000AB: C5 F5 FD C1        vpaddw      ymm0,ymm1,ymm1
+  00000000000000AF: C5 FD D7 F8        vpmovmskb   edi,ymm0
+  00000000000000B3: 41 23 FA           and         edi,r10d
+  00000000000000B6: C5 FD 71 F1 02     vpsllw      ymm0,ymm1,2
+  00000000000000BB: C5 FD D7 D0        vpmovmskb   edx,ymm0
+  00000000000000BF: 48 23 D7           and         rdx,rdi
+  00000000000000C2: C5 FD 71 F1 03     vpsllw      ymm0,ymm1,3
+  00000000000000C7: C5 FD D7 C8        vpmovmskb   ecx,ymm0
+  00000000000000CB: 48 23 CA           and         rcx,rdx
+  00000000000000CE: 48 8D 04 4A        lea         rax,[rdx+rcx*2]
+  00000000000000D2: 48 8D 0C 47        lea         rcx,[rdi+rax*2]
+  00000000000000D6: 41 8B C0           mov         eax,r8d
+  00000000000000D9: 41 33 FA           xor         edi,r10d
+  00000000000000DC: 4C 8D 04 48        lea         r8,[rax+rcx*2]
+  00000000000000E0: 41 3B F8           cmp         edi,r8d
+  00000000000000E3: 75 BF              jne         00000000000000A4
+  00000000000000E5: C5 FD 71 D1 04     vpsrlw      ymm0,ymm1,4
+  00000000000000EA: C5 FD DB CE        vpand       ymm1,ymm0,ymm6
+  00000000000000EE: C4 E2 35 00 E1     vpshufb     ymm4,ymm9,ymm1
+  00000000000000F3: C5 F5 71 D5 04     vpsrlw      ymm1,ymm5,4
+  00000000000000F8: C5 CD DB C5        vpand       ymm0,ymm6,ymm5
+  00000000000000FC: C5 F5 DB D6        vpand       ymm2,ymm1,ymm6
+  0000000000000100: C4 E2 3D 00 D8     vpshufb     ymm3,ymm8,ymm0
+  0000000000000105: C4 E2 45 00 C2     vpshufb     ymm0,ymm7,ymm2
+  000000000000010A: C5 FD DB CB        vpand       ymm1,ymm0,ymm3
+  000000000000010E: C4 E2 7D 17 CC     vptest      ymm1,ymm4
+  0000000000000113: 75 8F              jne         00000000000000A4
+  0000000000000115: 49 C1 E8 20        shr         r8,20h
+  0000000000000119: 49 8D 41 40        lea         rax,[r9+40h]
+  000000000000011D: 49 3B C6           cmp         rax,r14
+  0000000000000120: 73 07              jae         0000000000000129
+  0000000000000122: C4 C1 7E 6F 6C 19  vmovdqu     ymm5,ymmword ptr [r9+rbx+1Fh]
+                    1F
+  0000000000000129: 83 C6 20           add         esi,20h
+  000000000000012C: 44 8B CE           mov         r9d,esi
+  000000000000012F: 48 8D 46 20        lea         rax,[rsi+20h]
+  0000000000000133: 49 3B C6           cmp         rax,r14
+  0000000000000136: 0F 82 54 FF FF FF  jb          0000000000000090
+  000000000000013C: 41 3B F6           cmp         esi,r14d
+  000000000000013F: 0F 83 C0 00 00 00  jae         0000000000000205
+  0000000000000145: C6 44 24 20 00     mov         byte ptr [rsp+20h],0
+  000000000000014A: C5 F9 EF C0        vpxor       xmm0,xmm0,xmm0
+  000000000000014E: C5 FE 7F 04 24     vmovdqu     ymmword ptr [rsp],ymm0
+  0000000000000153: 85 F6              test        esi,esi
+  0000000000000155: 74 0A              je          0000000000000161
+  0000000000000157: 8D 46 FF           lea         eax,[rsi-1]
+  000000000000015A: 0F B6 04 18        movzx       eax,byte ptr [rax+rbx]
+  000000000000015E: 88 04 24           mov         byte ptr [rsp],al
+  0000000000000161: 44 2B F6           sub         r14d,esi
+  0000000000000164: 48 8D 7C 24 01     lea         rdi,[rsp+1]
+  0000000000000169: 48 03 F3           add         rsi,rbx
+  000000000000016C: 41 8B CE           mov         ecx,r14d
+  000000000000016F: F3 A4              rep movs    byte ptr [rdi],byte ptr [rsi]
+  0000000000000171: C5 FE 6F 4C 24 01  vmovdqu     ymm1,ymmword ptr [rsp+1]
+  0000000000000177: C5 FD D7 F1        vpmovmskb   esi,ymm1
+  000000000000017B: 85 F6              test        esi,esi
+  000000000000017D: 75 0D              jne         000000000000018C
+  000000000000017F: 45 85 C0           test        r8d,r8d
+  0000000000000182: 0F 84 80 00 00 00  je          0000000000000208
+  0000000000000188: 32 C0              xor         al,al
+  000000000000018A: EB 7F              jmp         000000000000020B
+  000000000000018C: C5 F5 FD C1        vpaddw      ymm0,ymm1,ymm1
+  0000000000000190: C5 FD D7 F8        vpmovmskb   edi,ymm0
+  0000000000000194: 23 FE              and         edi,esi
+  0000000000000196: C5 FD 71 F1 02     vpsllw      ymm0,ymm1,2
+  000000000000019B: C5 FD D7 D0        vpmovmskb   edx,ymm0
+  000000000000019F: 48 23 D7           and         rdx,rdi
+  00000000000001A2: C5 FD 71 F1 03     vpsllw      ymm0,ymm1,3
+  00000000000001A7: C5 FD D7 C8        vpmovmskb   ecx,ymm0
+  00000000000001AB: 48 23 CA           and         rcx,rdx
+  00000000000001AE: 48 8D 04 4A        lea         rax,[rdx+rcx*2]
+  00000000000001B2: 48 8D 0C 47        lea         rcx,[rdi+rax*2]
+  00000000000001B6: 41 8B C0           mov         eax,r8d
+  00000000000001B9: 33 FE              xor         edi,esi
+  00000000000001BB: 4C 8D 04 48        lea         r8,[rax+rcx*2]
+  00000000000001BF: 41 3B F8           cmp         edi,r8d
+  00000000000001C2: 0F 85 DC FE FF FF  jne         00000000000000A4
+  00000000000001C8: C5 FE 6F 14 24     vmovdqu     ymm2,ymmword ptr [rsp]
+  00000000000001CD: C5 FD 71 D1 04     vpsrlw      ymm0,ymm1,4
+  00000000000001D2: C5 FD DB CE        vpand       ymm1,ymm0,ymm6
+  00000000000001D6: C4 E2 35 00 E1     vpshufb     ymm4,ymm9,ymm1
+  00000000000001DB: C5 CD DB C2        vpand       ymm0,ymm6,ymm2
+  00000000000001DF: C5 F5 71 D2 04     vpsrlw      ymm1,ymm2,4
+  00000000000001E4: C5 F5 DB D6        vpand       ymm2,ymm1,ymm6
+  00000000000001E8: C4 E2 3D 00 D8     vpshufb     ymm3,ymm8,ymm0
+  00000000000001ED: C4 E2 45 00 C2     vpshufb     ymm0,ymm7,ymm2
+  00000000000001F2: C5 FD DB CB        vpand       ymm1,ymm0,ymm3
+  00000000000001F6: C4 E2 7D 17 CC     vptest      ymm1,ymm4
+  00000000000001FB: 0F 85 A3 FE FF FF  jne         00000000000000A4
+  0000000000000201: 49 C1 E8 20        shr         r8,20h
+  0000000000000205: 45 85 C0           test        r8d,r8d
+  0000000000000208: 0F 94 C0           sete        al
+  000000000000020B: C5 F8 77           vzeroupper
+  000000000000020E: 48 8B 4C 24 28     mov         rcx,qword ptr [rsp+28h]
+  0000000000000213: 48 33 CC           xor         rcx,rsp
+  0000000000000216: E8 00 00 00 00     call        __security_check_cookie
+  000000000000021B: 48 8B 9C 24 A0 00  mov         rbx,qword ptr [rsp+0A0h]
+                    00 00
+  0000000000000223: C5 F8 28 74 24 60  vmovaps     xmm6,xmmword ptr [rsp+60h]
+  0000000000000229: C5 F8 28 7C 24 50  vmovaps     xmm7,xmmword ptr [rsp+50h]
+  000000000000022F: C5 78 28 44 24 40  vmovaps     xmm8,xmmword ptr [rsp+40h]
+  0000000000000235: C5 78 28 4C 24 30  vmovaps     xmm9,xmmword ptr [rsp+30h]
+  000000000000023B: 48 83 C4 70        add         rsp,70h
+  000000000000023F: 41 5E              pop         r14
+  0000000000000241: 5F                 pop         rdi
+  0000000000000242: 5E                 pop         rsi
+  0000000000000243: C3                 ret
+
+?z_validate_vec_avx2@simd@@YA_NT__m256i@@0PEAI@Z (bool __cdecl simd::z_validate_vec_avx2(union __m256i,union __m256i,unsigned int *)):
+  0000000000000000: 40 53              push        rbx
+  0000000000000002: 48 83 EC 20        sub         rsp,20h
+  0000000000000006: C5 FE 6F 09        vmovdqu     ymm1,ymmword ptr [rcx]
+  000000000000000A: 45 8B 10           mov         r10d,dword ptr [r8]
+  000000000000000D: 4D 8B C8           mov         r9,r8
+  0000000000000010: C5 7D D7 D9        vpmovmskb   r11d,ymm1
+  0000000000000014: 48 8B DA           mov         rbx,rdx
+  0000000000000017: 45 85 DB           test        r11d,r11d
+  000000000000001A: 75 0F              jne         000000000000002B
+  000000000000001C: 45 85 D2           test        r10d,r10d
+  000000000000001F: 0F 94 C0           sete        al
+  0000000000000022: C5 F8 77           vzeroupper
+  0000000000000025: 48 83 C4 20        add         rsp,20h
+  0000000000000029: 5B                 pop         rbx
+  000000000000002A: C3                 ret
+  000000000000002B: C5 F5 FD C1        vpaddw      ymm0,ymm1,ymm1
+  000000000000002F: C5 7D D7 C0        vpmovmskb   r8d,ymm0
+  0000000000000033: 45 23 C3           and         r8d,r11d
+  0000000000000036: C5 FD 71 F1 02     vpsllw      ymm0,ymm1,2
+  000000000000003B: C5 FD D7 D0        vpmovmskb   edx,ymm0
+  000000000000003F: 49 23 D0           and         rdx,r8
+  0000000000000042: C5 FD 71 F1 03     vpsllw      ymm0,ymm1,3
+  0000000000000047: C5 FD D7 C8        vpmovmskb   ecx,ymm0
+  000000000000004B: 48 23 CA           and         rcx,rdx
+  000000000000004E: 48 8D 04 4A        lea         rax,[rdx+rcx*2]
+  0000000000000052: 49 8D 0C 40        lea         rcx,[r8+rax*2]
+  0000000000000056: 45 33 C3           xor         r8d,r11d
+  0000000000000059: 49 8D 14 4A        lea         rdx,[r10+rcx*2]
+  000000000000005D: 44 3B C2           cmp         r8d,edx
+  0000000000000060: 75 7C              jne         00000000000000DE
+  0000000000000062: C5 FE 6F 2B        vmovdqu     ymm5,ymmword ptr [rbx]
+  0000000000000066: C5 FE 6F 1D 00 00  vmovdqu     ymm3,ymmword ptr [__ymm@2020242020202020202020100000010b2020242020202020202020100000010b]
+                    00 00
+  000000000000006E: C5 FD 71 D1 04     vpsrlw      ymm0,ymm1,4
+  0000000000000073: C5 FE 6F 0D 00 00  vmovdqu     ymm1,ymmword ptr [__ymm@313131313535332b2929292929292929313131313535332b2929292929292929]
+                    00 00
+  000000000000007B: C5 F8 29 74 24 10  vmovaps     xmmword ptr [rsp+10h],xmm6
+  0000000000000081: C5 F8 29 3C 24     vmovaps     xmmword ptr [rsp],xmm7
+  0000000000000086: C5 FE 6F 3D 00 00  vmovdqu     ymm7,ymmword ptr [__ymm@0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f]
+                    00 00
+  000000000000008E: C5 FD DB D7        vpand       ymm2,ymm0,ymm7
+  0000000000000092: C4 E2 75 00 F2     vpshufb     ymm6,ymm1,ymm2
+  0000000000000097: C5 D5 DB C7        vpand       ymm0,ymm5,ymm7
+  000000000000009B: C4 E2 65 00 E0     vpshufb     ymm4,ymm3,ymm0
+  00000000000000A0: C5 FE 6F 05 00 00  vmovdqu     ymm0,ymmword ptr [__ymm@3806000100000000000000000000000038060001000000000000000000000000]
+                    00 00
+  00000000000000A8: C5 F5 71 D5 04     vpsrlw      ymm1,ymm5,4
+  00000000000000AD: C5 F5 DB D7        vpand       ymm2,ymm1,ymm7
+  00000000000000B1: C5 F8 28 3C 24     vmovaps     xmm7,xmmword ptr [rsp]
+  00000000000000B6: C4 E2 7D 00 C2     vpshufb     ymm0,ymm0,ymm2
+  00000000000000BB: C5 FD DB CC        vpand       ymm1,ymm0,ymm4
+  00000000000000BF: C4 E2 7D 17 CE     vptest      ymm1,ymm6
+  00000000000000C4: C5 F8 28 74 24 10  vmovaps     xmm6,xmmword ptr [rsp+10h]
+  00000000000000CA: 75 12              jne         00000000000000DE
+  00000000000000CC: 48 C1 EA 20        shr         rdx,20h
+  00000000000000D0: B0 01              mov         al,1
+  00000000000000D2: 41 89 11           mov         dword ptr [r9],edx
+  00000000000000D5: C5 F8 77           vzeroupper
+  00000000000000D8: 48 83 C4 20        add         rsp,20h
+  00000000000000DC: 5B                 pop         rbx
+  00000000000000DD: C3                 ret
+  00000000000000DE: 32 C0              xor         al,al
+  00000000000000E0: C5 F8 77           vzeroupper
+  00000000000000E3: 48 83 C4 20        add         rsp,20h
+  00000000000000E7: 5B                 pop         rbx
+  00000000000000E8: C3                 ret
+
+  Summary
+
+           4 .bss
+          90 .chks64
+          D0 .debug$S
+         12F .drectve
+          30 .pdata
+          80 .rdata
+         32D .text$mn
+          58 .xdata

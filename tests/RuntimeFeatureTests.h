@@ -257,7 +257,17 @@ inline void RunSettingsProfileTests(const std::filesystem::path& root) {
             for (HANDLE proc : workers) {
                 require(WaitForSingleObject(proc, 30000) == WAIT_OBJECT_0);
                 DWORD code = 1;
-                require(GetExitCodeProcess(proc, &code) && code == 0);
+                const bool exited = GetExitCodeProcess(proc, &code) != FALSE;
+                if (!exited || code != 0) {
+                    const auto evidence = root / (L"failed-profile-" + directory.filename().wstring());
+                    fprintf(stderr, "INI merge child exit %lu (queried=%d); preserving %ls\n", code, exited,
+                            evidence.c_str());
+                    std::error_code copyError;
+                    std::filesystem::copy(directory, evidence, std::filesystem::copy_options::recursive, copyError);
+                    fprintf(stderr, "INI failure profile copy result %d: %s\n", copyError.value(),
+                            copyError.message().c_str());
+                }
+                require(exited && code == 0);
                 CloseHandle(proc);
             }
             AppSettings finalCheck;
