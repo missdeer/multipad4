@@ -261,8 +261,8 @@ bool SearchResultsPane::LoadMore(size_t archive) {
         return true;
     }
     EditorDocument* document = nullptr;
-    for (const auto& candidate : owner->documents)
-        if (candidate->searchIdentity == page.identity) document = candidate.get();
+    const auto found = owner->tabs.documentsById.find(page.identity);
+    if (found != owner->tabs.documentsById.end()) document = found->second;
     if (!document || !document->FastView() || document->fastView->Model().Capture().root != page.snapshot.root)
         return false;
     auto hits = page.hits->Page(page.next, (std::min)(size_t(64), page.hits->Count() - page.next));
