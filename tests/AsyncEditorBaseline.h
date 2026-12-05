@@ -39,6 +39,9 @@ inline void RunEditorBaseline(MainFrame& frame, const std::filesystem::path& out
     // The first ShowWindow can inherit SW_HIDE from the measurement launcher.
     if (!IsWindowVisible(frame)) frame.ShowWindow(SW_SHOWNORMAL);
     require(IsWindowVisible(frame));
+    // An occluded window can have no paintable region despite being visible.
+    require(SetWindowPos(frame, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW) !=
+            0);
     frame.UpdateWindow();
     for (int kind = 0; kind < 4; ++kind) {
         const auto encoding = kind < 2 ? files::Encoding::Utf8 : kind == 2 ? files::Encoding::Utf16LE : files::Latin1;
