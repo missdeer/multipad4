@@ -193,3 +193,14 @@ as [#216](https://github.com/missdeer/multipad4/issues/216), with bounded headle
 reproduction assigned to its own isolated worktree. No test was weakened.
 The [failed attempt](isa-assessment/ctest-initial-failed.log) and
 [diagnostic retry](isa-assessment/ctest-diagnostic-retry.log) are retained.
+
+PR review identified that evidence must also survive the outer runtime cleanup.
+The final diagnostic supervisor waits/reaps/closes every owned worker before the
+unchanged aggregate assertion, captures each child's stdout/stderr, and copies
+the stable failed profile beneath the test executable's failed-settings-profiles
+directory. Copy errors are reported separately with error_code. A deliberate
+delete-denying handle forced worker exit2/error1175; the
+[failure-path self-check](isa-assessment/diagnostic-preservation-selfcheck.log)
+removed its outer caller tree and verified that the INI and all four logs
+survived. No workers remained. Normal settings_profile then passed7.11seconds.
+Affected format/tidy/build checks and all four review passes passed again.

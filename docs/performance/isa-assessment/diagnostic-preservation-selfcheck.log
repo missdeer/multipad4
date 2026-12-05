@@ -1,0 +1,7 @@
+INI merge child exit 2 (queried=1, wait=0)
+INI merge child exit 2 (queried=1, wait=0)
+Preserving INI failure profile outside runtime cleanup: D:\Shareware\multipad4\.worktree\issue-181-assessment\cmake-msvc-build\failed-settings-profiles\profile-12344-19996265
+INI failure profile copy result 0: The operation completed successfully.
+INI merge worker 1 iteration 6 initial save failed, Win32 error 1175, path D:\Shareware\multipad4\.worktree\issue-181-assessment\tmp\profile-preservation-check\profile-12344-19996265\multiprocess.ini
+INI merge worker 2 iteration 0 initial save failed, Win32 error 1175, path D:\Shareware\multipad4\.worktree\issue-181-assessment\tmp\profile-preservation-check\profile-12344-19996265\multiprocess.ini
+Settings assertion at line 312
