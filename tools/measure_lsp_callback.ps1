@@ -25,6 +25,6 @@ for ($session = 0; $session -lt $Sessions; ++$session) {
     }
 }
 Remove-Item Env:MULTIPAD4_LSP_IO
-Get-Item $probe,$editor,(Join-Path $root 'cmake-msvc-build/plugins/LSPClient/LSPClient.dll'),(Join-Path $root 'plugins/LSPClient/Transport.cpp'),(Join-Path $root 'tests/AsyncBaselineBenchmark.cpp'),(Join-Path $env:MULTIPAD4_BASELINE_FILES '*.txt') | ForEach-Object {
+Get-Item $probe,$editor,(Join-Path $root 'cmake-msvc-build/plugins/LSPClient/LSPClient.dll'),(Join-Path $root 'cmake-msvc-build/plugins/LSPClient/lsp_tests.exe'),(Join-Path $root 'tests/LSPTests.cpp'),(Join-Path $root 'plugins/LSPClient/Transport.cpp'),(Join-Path $root 'tests/AsyncBaselineBenchmark.cpp'),(Join-Path $env:MULTIPAD4_BASELINE_FILES '*.txt') | ForEach-Object {
     [pscustomobject]@{Path=$_.FullName;Bytes=$_.Length;SHA256=(Get-FileHash $_.FullName).Hash}
 } | Export-Csv -NoTypeInformation (Join-Path $output 'hashes.csv')
