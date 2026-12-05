@@ -1,0 +1,5 @@
+workload,wall_ms,cpu_tree_ms,context_switches_observed,threads_tree,private_tree_bytes,working_set_tree_bytes,observer_cpu_ms
+--lsp1,1287.05,281.25,693,14,13586432,36319232,640.625
+--lsp3,1312.37,406.25,906,26,17068032,52854784,593.75
+--lsp8,1417.18,578.125,1907,56,25804800,94081024,562.5
+--lsp,8550.72,5671.88,5946,8,12750848,29118464,562.5

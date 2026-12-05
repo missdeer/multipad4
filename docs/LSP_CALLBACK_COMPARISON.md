@@ -59,11 +59,21 @@ The runner generates the same four deterministic file fixtures required by the
 existing real-editor baseline. Those file timings are not an LSP adoption metric.
 Each paired session launches independent A and B processes, alternating AB/BA
 order. Transport warms each 1/3/8-server case, samples one second idle, checks 20
-single replies and 20 rounds of 500 replies/server, then times shutdown. Real UI
+single replies and 20 rounds of 500 replies/server, then times destruction plus actual server-process exit. Real UI
 sessions load the actual LSPClient DLL and check 20 edit/sync/hover/calltip endpoints
 and 15 2 MiB format/save operations. Message identities, counts and saved content
 are asserted. These deterministic mock servers exercise protocol and delivery,
 not a real language server's computation.
+
+After reviewing the first campaign, only Transport samples were recollected with
+an equal actual-process-exit endpoint. `pre-exit-endpoint/` preserves every old
+Transport CSV and the superseded summary; none enters final statistics. The
+original UI reports remain valid: their executable, DLL and mock server did not
+change, and `hashes.csv` identifies them. `transport-hashes.csv` identifies the
+corrected probe/source and unchanged other binaries. The standalone reproduction
+command above collects both using the final probe; `-RefreshTransport` repeats
+only Transport while retaining UI reports. The preliminary sanity pair is also
+excluded. No build, test or review overlapped either controlled campaign.
 
 Statistics reuse #220's frozen median/MAD/bootstrap implementation (seed 220,
 2000 resamples). The independent unit is a whole session; per-request samples are
@@ -75,54 +85,73 @@ the already-frozen rules.
 
 ## Results and production decision
 
-[Raw independent sessions and statistics](performance/lsp-callback-2026-12-05/sessions/summary.csv)
-contain 20 AB/BA pairs and 190 backend/metric combinations. All assertions passed.
-The preliminary runner sanity pair is preserved separately and excluded.
+[Final raw statistics](performance/lsp-callback-2026-12-05/sessions/summary.csv)
+contain 20 independent AB/BA Transport pairs and the retained 20 real-DLL UI
+pairs, producing 190 backend/metric combinations. All assertions passed.
 
 Each table cell is **A / B**, the median of 20 independent sessions.
 
-| Servers | Total idle threads | Private MiB | Working-set MiB | Small RTT ms | Batch messages/s | Exit ms |
+| Servers | Idle threads | Private MiB | Working-set MiB | Small RTT ms | Batch messages/s | Actual server exit ms |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 14.0 / 14.0 | 12.94 / 12.91 | 34.34 / 34.34 | 0.0607 / 0.0701 | 314022 / 314516 | 1.466 / 0.221 |
-| 3 | 26.0 / 23.0 | 15.97 / 15.87 | 50.06 / 49.98 | 0.1097 / 0.1256 | 653614 / 643421 | 4.246 / 0.507 |
-| 8 | 56.0 / 45.5 | 24.00 / 23.61 | 89.18 / 89.07 | 0.1939 / 0.2144 | 1181125 / 1164660 | 9.756 / 1.234 |
+| 1 | 14.0 / 14.0 | 12.85 / 12.89 | 34.53 / 34.46 | 0.0660 / 0.0696 | 328706 / 328864 | 1.850 / 1.810 |
+| 3 | 26.0 / 23.0 | 15.86 / 15.81 | 50.51 / 50.40 | 0.0910 / 0.1079 | 758611 / 746721 | 4.211 / 2.776 |
+| 8 | 56.0 / 45.0 | 23.99 / 23.59 | 90.27 / 90.00 | 0.1679 / 0.1851 | 1373008 / 1276083 | 9.621 / 5.884 |
 
-Actual DLL UI hover median: **7.270 / 7.111 ms**;
-2 MiB format/save median: **34.189 / 34.800 ms**.
-Their bootstrap intervals overlap, and B remains inside #220's frozen latency
-bands. Small-message RTT medians rise about 10–15%, but the frozen rules do not
-establish a repeatable latency regression; no such regression is claimed. Batch
-throughput likewise does not establish a gain or regression.
+B reduces measured idle total threads by 11.5% / 19.6% for 3 / 8 servers, with
+no one-server reduction. This is a process-tree census, not an inference from
+removing dedicated threads. Batch thread medians A/B are 14/15, 26/25 and 56/49.
+After actual server exit they are 8/11, 8/13 and 8/17: default-pool workers remain
+in the host at this endpoint. Pool expiration time was not measured. These
+observations prevent treating active-server thread savings as a general lifecycle
+resource saving; the one-server batch snapshot also exceeds the frozen 14-thread
+band.
 
-B's measured total thread reductions are 11.5% / 18.8% for 3 / 8 servers, with
-no reduction for one server. This is a process-tree census, not a deduction from
-the two dedicated reader/writer threads. Shutdown improves roughly 6.6–8.4 times.
-Private bytes decrease only 0.21% / 0.65% / 1.64%, below the frozen minimum 5%
-effect requirement; working-set differences are at most 0.15%. Idle CPU medians
-are 0 for both, at 15.625 ms quantization: this cannot establish zero CPU/wakeups
-or an improvement. Whole-workload partial context counts have medians A/B
-532.5/591, 829.5/795.5 and 1464.5/1223 for 1/3/8 servers; these are not isolated
-idle wakeups and are not complete scheduler event counts.
+Private bytes change by +0.27% / -0.27% / -1.67% for 1/3/8 servers, all below the
+frozen minimum 5% effect requirement. Working-set differences are at most 0.31%.
+Idle CPU medians are 0 for both, at 15.625 ms quantization; this does not establish
+zero CPU/wakeups or an improvement. Whole-workload partial context-count medians
+A/B are 333.5/420.5, 558.5/631 and 1218/997. They are not isolated idle wakeups or
+complete scheduler event counts and do not alone decide adoption.
 
-Both fresh A and B working-set measurements exceed the old #220 bands; the
-common shift cannot be attributed to B by this comparison. It also prevents
-claiming that every absolute secondary resource metric passed the frozen gate.
-The matched A sample is retained so this drift is visible rather than hidden.
+Against the fresh matched control, B's three-server RTT rises 18.5%: A's bootstrap
+median interval is 0.08825–0.09970 ms, B's 0.10140–0.11313 ms. Eight-server batch
+throughput falls 7.1%: A's interval is 1,351,212–1,390,503 messages/s, B's
+1,250,225–1,310,251. Those fresh-control intervals separate, although neither B
+interval lies beyond #220's wider historical frozen bad-direction band. Both
+facts are retained; the historical-band rule does not establish its formal
+latency/throughput regression trigger, and the fresh comparison does not support
+a performance gain.
 
-**Keep A as the production default.** B demonstrates specific multi-server
-thread-count and shutdown benefits, but no meaningful committed-memory or
-working-set reduction, no one-server thread benefit, and no general improvement
-of the measured interaction endpoints. A broad total-resource adoption claim is
-not supported. The optional B implementation remains reproducible for #222's
-separate same-policy coroutine comparison. No coroutine runtime or automatic
-server-count-dependent backend policy was added.
+Actual DLL UI hover medians A/B are **7.270 / 7.111 ms**;
+2 MiB format/save medians are **34.189 / 34.800 ms**.
+Their bootstrap intervals overlap and B remains inside the frozen latency bands.
 
-Final wrapper build passed. Of 67 registered CTests, 65 passed in the initial
+Actual child-process exit is approximately unchanged for one server (overlapping
+intervals), and 1.52 / 1.64 times faster for 3 / 8 servers. The earlier **6–8 times
+shutdown claim is withdrawn**: that probe stopped at Transport destruction return,
+allowing B's cancellation barrier to precede actual child termination. Final exit
+timers include waits for every held fixture-server process handle to signal;
+handle capture and identity/count checks occur before timing. Console hosts are
+excluded from this exit wait because they live with the probe itself, while the
+unchanged resource census still includes its observation facilities.
+
+Both fresh A and B working sets exceed the old #220 bands. This common shift
+cannot be attributed to B, and prevents claiming every absolute secondary
+resource metric passed the historical gate. Fresh A remains visible in the data.
+
+**Keep A as the production default.** B has specific multi-server active-thread
+and actual-exit benefits, but negligible memory savings, additional one-server
+batch/retained-pool threads, and mixed fresh-control interaction performance.
+The complete data does not support broad adoption. B remains an explicit opt-in
+experiment; no coroutine runtime or automatic backend-switch policy was added.
+
+Final wrapper builds passed. Of 67 registered CTests, 65 passed in the initial
 full run; `ordinary_search_storage` hit its existing completion budget and
-`editor_integration` hit its timeout during competing desktop/CPU work. The two
-failures plus all four A/B LSP tests then passed in a fully isolated six-test
-rerun (98.40 s), using the final candidate. All 67 tests therefore passed across
-the suite and isolated reruns. No test thresholds were relaxed.
+`editor_integration` timed out during competing desktop/CPU work. Those two plus
+all four A/B LSP tests passed unchanged in an isolated six-test rerun (98.40 s).
+The subsequent benchmark-only endpoint fix passed A/B preflights and all final
+20 paired runs, including exact server-count and actual-exit assertions. No
+production C++ or CTest thresholds changed in that correction.
 
 ## Validation and limitations
 

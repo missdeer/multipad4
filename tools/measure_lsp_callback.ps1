@@ -1,4 +1,4 @@
-param([int]$Sessions = 20)
+param([int]$Sessions = 20, [switch]$RefreshTransport)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -19,12 +19,14 @@ for ($session = 0; $session -lt $Sessions; ++$session) {
         New-Item -ItemType Directory -Force $destination | Out-Null
         $process = Start-Process -FilePath $probe -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput (Join-Path $destination 'lsp.csv') -RedirectStandardError (Join-Path $destination 'lsp.resources.csv')
         if ($process.ExitCode -ne 0) { throw "Transport failed $session/$backend exit $($process.ExitCode)" }
-        $process = Start-Process -FilePath $editor -ArgumentList @('--async-ui-baseline', ('"' + $destination + '"')) -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput (Join-Path $destination 'ui-stdout.txt') -RedirectStandardError (Join-Path $destination 'ui-stderr.txt')
-        if ($process.ExitCode -ne 0) { throw "UI failed $session/$backend exit $($process.ExitCode)" }
+        if (!$RefreshTransport) {
+            $process = Start-Process -FilePath $editor -ArgumentList @('--async-ui-baseline', ('"' + $destination + '"')) -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput (Join-Path $destination 'ui-stdout.txt') -RedirectStandardError (Join-Path $destination 'ui-stderr.txt')
+            if ($process.ExitCode -ne 0) { throw "UI failed $session/$backend exit $($process.ExitCode)" }
+        }
         Write-Output "Completed $session/$backend"
     }
 }
 Remove-Item Env:MULTIPAD4_LSP_IO
 Get-Item $probe,$editor,(Join-Path $root 'cmake-msvc-build/plugins/LSPClient/LSPClient.dll'),(Join-Path $root 'cmake-msvc-build/plugins/LSPClient/lsp_tests.exe'),(Join-Path $root 'tests/LSPTests.cpp'),(Join-Path $root 'plugins/LSPClient/Transport.cpp'),(Join-Path $root 'tests/AsyncBaselineBenchmark.cpp'),(Join-Path $env:MULTIPAD4_BASELINE_FILES '*.txt') | ForEach-Object {
     [pscustomobject]@{Path=$_.FullName;Bytes=$_.Length;SHA256=(Get-FileHash $_.FullName).Hash}
-} | Export-Csv -NoTypeInformation (Join-Path $output 'hashes.csv')
+} | Export-Csv -NoTypeInformation (Join-Path $output $(if ($RefreshTransport) { 'transport-hashes.csv' } else { 'hashes.csv' }))
