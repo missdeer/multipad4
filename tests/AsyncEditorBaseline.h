@@ -20,6 +20,14 @@ inline void MeasurePaint(HWND window) {
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - painting->start).count();
 }
 inline void RunEditorBaseline(MainFrame& frame, const std::filesystem::path& output) {
+    auto pumpMessages = [] {
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            if (message.message == WM_QUIT) throw std::runtime_error("Editor baseline interrupted.");
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    };
     auto require = [](bool ok, std::source_location where = std::source_location::current()) {
         if (!ok)
             throw std::runtime_error("Editor baseline correctness failure at line " + std::to_string(where.line()));
@@ -48,6 +56,7 @@ inline void RunEditorBaseline(MainFrame& frame, const std::filesystem::path& out
         const auto path = std::filesystem::path(fixturePath) / (std::to_wstring(kind) + L".txt");
         const auto expected = files::ReadWithEncoding(path, encoding).utf8;
         for (int run = -1; run < 1; ++run) {
+            pumpMessages();
             std::unique_ptr<MemorySampler> memory;
             if (pipelineExperiment) memory = std::make_unique<MemorySampler>();
             const auto before = counters.Sample();

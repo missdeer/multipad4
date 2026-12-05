@@ -16,7 +16,8 @@ void Check(const std::filesystem::path& root) {
     text.replace(32 * 1024 * 1024 - 2, 2, "\r\n");
     for (int mode = 0; mode < 3; ++mode) {
         files::testing::bufferedPipeline = mode;
-        for (const auto encoding : {files::Encoding::Utf8, files::Encoding::Utf16LE, files::Latin1}) {
+        for (const auto encoding : {files::Encoding::Utf8, files::Encoding::Utf16LE, files::Encoding::Utf16BE,
+                                    files::Latin1, files::FromCodePage(files::CodePageGb18030)}) {
             auto expected = encoding == files::Latin1 ? std::string(text.size(), 'x') : text;
             if (encoding == files::Latin1) expected.replace(16 * 1024 * 1024 - 1, 2, "\xc3\xa9");
             files::WriteAtomic(path, {expected, encoding});
