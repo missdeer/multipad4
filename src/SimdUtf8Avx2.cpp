@@ -23,6 +23,7 @@
 // SOFTWARE.
 
 #include "SimdUtf8.h"
+#include <cstdint>
 #include "SimdISA.h"
 
 namespace simd {

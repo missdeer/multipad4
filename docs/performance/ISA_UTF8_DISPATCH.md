@@ -84,3 +84,8 @@ With other suites stopped, both unchanged tests passed on the native desktop
 disclosed; their exact cause was not established. SIMD boundaries and file I/O
 passed in the complete run. No drag/IME/multi-monitor manual checks were needed
 for this nonvisual change; UI latency and AVX-512 hardware tests remain unrun.
+
+The first CI matrix exposed a missing explicit `<cstdint>` include before the
+upstream vector header on MinGW GCC/Clang. Adding that include preserves the
+measured runtime code; format, tidy, four review passes, wrapper incremental
+build and simd/file-I/O tests were repeated for the correction.
