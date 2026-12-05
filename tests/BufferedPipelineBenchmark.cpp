@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include <source_location>
+#include <shellapi.h>
 
 namespace {
 void Require(bool value, std::source_location where = std::source_location::current()) {
@@ -175,13 +176,18 @@ void Measure(const std::filesystem::path& root, int mode) {
     }
 }
 } // namespace
-int main(int argc, char** argv) {
+int main() {
     try {
+        int argc = 0;
+        std::unique_ptr<wchar_t*, decltype(&LocalFree)> arguments(CommandLineToArgvW(GetCommandLineW(), &argc),
+                                                                  LocalFree);
+        Require(arguments != nullptr);
+        const auto argv = arguments.get();
         Require(argc >= 3);
         const auto root = std::filesystem::path(argv[2]);
-        if (std::string_view(argv[1]) == "--check")
+        if (std::wstring_view(argv[1]) == L"--check")
             Check(root);
-        else if (std::string_view(argv[1]) == "--fixtures") {
+        else if (std::wstring_view(argv[1]) == L"--fixtures") {
             Require(argc == 4);
             Fixtures(root, std::stoi(argv[3]));
         } else {

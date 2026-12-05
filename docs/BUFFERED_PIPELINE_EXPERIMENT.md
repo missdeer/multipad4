@@ -202,7 +202,11 @@ single-instance check was expected to skip. Fully isolated GUI/contract reruns
 passed (3/3, 99.12 s), accounting for **65 passed checks plus one expected skip**.
 The final expanded boundary contract passed again (3.79 s); the rebuilt large UI
 A/D/B dry check and all 20 recorded sessions per variant/size pass full correctness.
-Raw validation logs are retained alongside the samples.
+Raw validation logs are retained alongside the samples. A post-measurement
+portability correction uses the existing wide Windows argument parser in the
+console probe. Unicode-path fixture/read checks passed in all four encodings;
+its pipeline and timed regions are unchanged. The expanded contract passed again
+in 3.83 s after that correction. Recorded timing samples were not rewritten.
 
 Every C++ commit passed clang-format, clang-tidy and the four required C++ Core
 Guidelines chapter-group reviews; a transient peak-memory measurement finding was
