@@ -226,6 +226,7 @@ inline void RunSettingsProfileTests(const std::filesystem::path& root) {
         }
         // Real multi-process concurrent INI merge stress test.
         {
+            constexpr int mergeIterations = 100;
             const auto multiPath = directory / L"multiprocess.ini";
             {
                 const std::wstring header = L"; shared header\r\n[Unknown]\r\nKeep=yes\r\n";
@@ -245,7 +246,7 @@ inline void RunSettingsProfileTests(const std::filesystem::path& root) {
             std::vector<HANDLE> workers;
             for (int w = 0; w < 4; ++w) {
                 std::wstring cmd = L"\"" + std::wstring(selfExe) + L"\" --ini-merge-worker \"" + multiPath.wstring() +
-                                   L"\" " + std::to_wstring(w) + L" 15";
+                                   L"\" " + std::to_wstring(w) + L" " + std::to_wstring(mergeIterations);
                 STARTUPINFOW si{sizeof(si)};
                 PROCESS_INFORMATION pi{};
                 require(CreateProcessW(selfExe, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
@@ -265,9 +266,10 @@ inline void RunSettingsProfileTests(const std::filesystem::path& root) {
             finalCheck.persistent = true;
             require(finalCheck.ReadRawString(L"Unknown", L"Keep") == L"yes");
             for (int w = 0; w < 4; ++w) {
-                require(finalCheck.ReadString(L"Workers", (L"W" + std::to_wstring(w) + L".Key").c_str()) == L"val-14");
+                require(finalCheck.ReadString(L"Workers", (L"W" + std::to_wstring(w) + L".Key").c_str()) ==
+                        L"val-" + std::to_wstring(mergeIterations - 1));
                 require(!finalCheck.HasKey(L"Workers", (L"W" + std::to_wstring(w) + L".Temp").c_str()));
-                require(finalCheck.Get(61000u + static_cast<UINT>(w), -1) == 14);
+                require(finalCheck.Get(61000u + static_cast<UINT>(w), -1) == mergeIterations - 1);
             }
             const auto multiBytes = files::Read(multiPath);
             require(multiBytes.encoding == files::Encoding::Utf16LE);

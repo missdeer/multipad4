@@ -166,11 +166,18 @@ std::wstring ResolveLockMutexName(const std::filesystem::path& absolute) {
 class ScopedIniMutex {
   public:
     explicit ScopedIniMutex(const std::filesystem::path& absolute) {
-        for (int attempt = 0; attempt < 16; ++attempt) {
+        // Atomic replacement changes identity; bound acquisition time rather than the number of races.
+        const auto started = GetTickCount64();
+        for (;;) {
             const std::wstring candidateName = ResolveLockMutexName(absolute);
             HANDLE candidate = CreateMutexW(nullptr, FALSE, candidateName.c_str());
             if (!candidate) return;
-            const DWORD wait = WaitForSingleObject(candidate, 15000);
+            const auto elapsed = GetTickCount64() - started;
+            if (elapsed >= 15000) {
+                CloseHandle(candidate);
+                return;
+            }
+            const DWORD wait = WaitForSingleObject(candidate, static_cast<DWORD>(15000 - elapsed));
             if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED) {
                 CloseHandle(candidate);
                 return;
