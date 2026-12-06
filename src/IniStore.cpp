@@ -260,11 +260,23 @@ bool WriteAllBytes(HANDLE file, std::string_view bytes) {
 
 enum class LinkedWriteResult { NotLinked, Succeeded, Failed };
 
+template <typename Operation> bool RetrySharingViolation(Operation operation) {
+    for (unsigned attempt = 0;; ++attempt) {
+        if (operation()) return true;
+        const DWORD error = GetLastError();
+        if (attempt == 10 || (error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION)) return false;
+        Sleep(20);
+    }
+}
+
 LinkedWriteResult WriteLinkedIniFile(const std::filesystem::path& absolute, std::string_view bytes) {
     const auto stream = absolute.native().find(L':', absolute.root_path().native().size());
-    HANDLE probe =
-        CreateFileW(absolute.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                    nullptr, OPEN_EXISTING, 0, nullptr);
+    HANDLE probe = INVALID_HANDLE_VALUE;
+    RetrySharingViolation([&] {
+        probe = CreateFileW(absolute.c_str(), FILE_READ_ATTRIBUTES,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        return probe != INVALID_HANDLE_VALUE;
+    });
     if (probe == INVALID_HANDLE_VALUE) {
         const DWORD err = GetLastError();
         return (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) ? LinkedWriteResult::NotLinked
@@ -276,8 +288,12 @@ LinkedWriteResult WriteLinkedIniFile(const std::filesystem::path& absolute, std:
     if (!inspected) return LinkedWriteResult::Failed;
     if (info.nNumberOfLinks <= 1 && stream == std::wstring::npos) return LinkedWriteResult::NotLinked;
 
-    HANDLE original = CreateFileW(absolute.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                                  OPEN_EXISTING, 0, nullptr);
+    HANDLE original = INVALID_HANDLE_VALUE;
+    RetrySharingViolation([&] {
+        original = CreateFileW(absolute.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                               0, nullptr);
+        return original != INVALID_HANDLE_VALUE;
+    });
     if (original == INVALID_HANDLE_VALUE) return LinkedWriteResult::Failed;
     GetFileInformationByHandle(original, &info);
 
@@ -915,9 +931,10 @@ bool WriteIniFileAtomic(const std::filesystem::path& path, std::string_view byte
     }
 
     const bool exists = GetFileAttributesW(absolute.c_str()) != INVALID_FILE_ATTRIBUTES;
-    const bool replaced = exists
-                              ? ReplaceFileW(absolute.c_str(), temporary.c_str(), nullptr, 0, nullptr, nullptr) != FALSE
-                              : MoveFileExW(temporary.c_str(), absolute.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
+    const bool replaced = RetrySharingViolation([&] {
+        return exists ? ReplaceFileW(absolute.c_str(), temporary.c_str(), nullptr, 0, nullptr, nullptr) != FALSE
+                      : MoveFileExW(temporary.c_str(), absolute.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
+    });
     if (!replaced) {
         DeleteFileW(temporary.c_str());
         return false;
@@ -961,7 +978,10 @@ bool IniStore::EnsureLoaded() const {
         loaded = true;
         return true;
     }
-    const auto status = IniDocument::LoadFromFile(filePath, document);
+    const auto absolute = AbsoluteNormalized(filePath);
+    ScopedIniMutex mutex(absolute);
+    if (!mutex.IsOwned()) return false;
+    const auto status = IniDocument::LoadFromFile(absolute, document);
     loaded = status != IniDocument::LoadStatus::Error;
     return loaded;
 }
