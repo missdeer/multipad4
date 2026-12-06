@@ -1,0 +1,315 @@
+diff --git a/src/FileSearch.cpp b/src/FileSearch.cpp
+index 6a94ac6..9211512 100644
+--- a/src/FileSearch.cpp
++++ b/src/FileSearch.cpp
+@@ -1013,9 +1013,14 @@ struct FileSearch::State {
+     std::atomic<size_t> errors{0};
+     std::mutex walkMutex, resultMutex;
+     std::condition_variable space;
++#ifdef MULTIPAD4_BACKPRESSURE_CANDIDATE
++    std::deque<QueuedResult> pending;
++    size_t resumeCredits = 0;
++    std::shared_ptr<work::searchDetail::StateBase> admission;
++#endif
+     std::deque<QueuedResult> results;
+     size_t queuedBytes = 0;
+-    std::vector<work::SearchTask<void>> tasks;
++    std::vector<work::BackpressureTask<void>> tasks;
+     unsigned workers;
+     size_t launchedWorkers = 0;
+     size_t finishedWorkers = 0;
+@@ -1032,7 +1037,7 @@ struct FileSearch::State {
+         large::Search validate({}, Encoding::Utf8, pattern);
+     }
+     void Run();
+-    void Publish(FileSearchResult result, size_t itemBytes);
++    bool Publish(FileSearchResult result, size_t itemBytes);
+     void Notify() {
+         if (onNotify) onNotify();
+     }
+@@ -1041,7 +1046,11 @@ struct FileSearch::State {
+         {
+             std::lock_guard guard(resultMutex);
+             ++finishedWorkers;
++#ifdef MULTIPAD4_BACKPRESSURE_CANDIDATE
++            notify = true; // A returned callback can make a deferred producer runnable.
++#else
+             notify = !launching && finishedWorkers == launchedWorkers;
++#endif
+         }
+         if (notify) Notify();
+     }
+@@ -1059,6 +1068,54 @@ FileSearch::FileSearch(const DirectorySearchOptions& options, large::SearchOptio
+     Start();
+ }
+ void FileSearch::Start() {
++#ifdef MULTIPAD4_BACKPRESSURE_CANDIDATE
++    if (state->started && !state->cancel.load()) {
++        std::erase_if(state->tasks, [](const auto& task) { return task.Ready(); });
++        size_t resume = 0;
++        {
++            std::lock_guard lock(state->resultMutex);
++            while (!state->pending.empty()) {
++                auto& entry = state->pending.front();
++                if (!state->results.empty() &&
++                    (state->results.size() >= state->maxQueuedResults || state->queuedBytes > state->maxQueuedBytes ||
++                     entry.bytes > state->maxQueuedBytes - state->queuedBytes))
++                    break;
++                state->results.push_back(std::move(entry));
++                state->queuedBytes += state->results.back().bytes;
++                state->pending.pop_front();
++                ++state->resumeCredits;
++            }
++            resume =
++                (std::min)(state->resumeCredits, state->workers - (state->launchedWorkers - state->finishedWorkers));
++            resume = (std::min)(resume, size_t(9) - state->permit->callbacks.load());
++            state->resumeCredits -= resume;
++            state->launchedWorkers += resume;
++        }
++        for (size_t i = 0; i < resume; ++i) {
++            try {
++                state->tasks.emplace_back(
++                    state->permit, [state = state](const auto&) { state->Run(); }, [state = state] { state->Cancel(); },
++                    [state = state] { state->OnWorkerDone(); }
++#ifdef MULTIPAD4_BACKPRESSURE_CANDIDATE
++                    ,
++                    [weak = std::weak_ptr<State>(state)] {
++                        if (auto owner = weak.lock()) owner->Notify();
++                    }
++#endif
++                );
++                if (!state->tasks.back().Valid()) {
++                    state->OnWorkerDone();
++                    state->Cancel();
++                }
++            } catch (...) {
++                state->OnWorkerDone();
++                state->Cancel();
++                throw;
++            }
++        }
++        return;
++    }
++#endif
+     if (state->started || state->cancel.load()) return;
+     state->permit = work::TrySearchPermit();
+     if (!state->permit) return;
+@@ -1069,6 +1126,20 @@ void FileSearch::Start() {
+         state->launchedWorkers = 0;
+         state->finishedWorkers = 0;
+     }
++#ifdef MULTIPAD4_BACKPRESSURE_CANDIDATE
++    state->admission = std::make_shared<work::searchDetail::StateBase>();
++    state->admission->ready = true;
++    state->admission->onCancel = [weak = std::weak_ptr<State>(state)] {
++        if (auto owner = weak.lock()) owner->Cancel();
++    };
++    {
++        std::lock_guard lock(state->permit->registry->mutex);
++        if (state->permit->registry->closing)
++            state->Cancel();
++        else
++            state->permit->registry->states.push_back(state->admission);
++    }
++#endif
+     bool notifyOnFinish = false;
+     try {
+         state->tasks.reserve(state->workers);
+@@ -1080,7 +1151,14 @@ void FileSearch::Start() {
+             }
+             state->tasks.emplace_back(
+                 state->permit, [state = state](const auto&) { state->Run(); }, [state = state] { state->Cancel(); },
+-                [state = state] { state->OnWorkerDone(); });
++                [state = state] { state->OnWorkerDone(); }
++#ifdef MULTIPAD4_BACKPRESSURE_CANDIDATE
++                ,
++                [weak = std::weak_ptr<State>(state)] {
++                    if (auto owner = weak.lock()) owner->Notify();
++                }
++#endif
++            );
+             if (!state->tasks.back().Valid()) {
+                 state->tasks.pop_back();
+                 {
+@@ -1122,12 +1200,23 @@ size_t FileSearch::Errors() const {
+ std::shared_ptr<work::SearchPermit> FileSearch::WorkerPermit() const {
+     return state->permit;
+ }
+-void FileSearch::State::Publish(FileSearchResult result, size_t itemBytes) {
++bool FileSearch::State::Publish(FileSearchResult result, size_t itemBytes) {
++#ifdef MULTIPAD4_BACKPRESSURE_METRICS
++    backpressure::Track(result);
++#endif
+     {
+         std::unique_lock lock(resultMutex);
+-#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
++#if defined(MULTIPAD4_SEARCH_TEST_HOOKS) && !defined(MULTIPAD4_BACKPRESSURE_CANDIDATE)
+         const auto waitStarted = std::chrono::steady_clock::now();
+ #endif
++#ifdef MULTIPAD4_BACKPRESSURE_CANDIDATE
++        if (!cancel.load() && !results.empty() &&
++            (results.size() >= maxQueuedResults || queuedBytes > maxQueuedBytes ||
++             itemBytes > maxQueuedBytes - queuedBytes)) {
++            pending.push_back({std::move(result), itemBytes});
++            return false;
++        }
++#else
+         space.wait(lock, [&] {
+             return cancel.load(std::memory_order_acquire) || results.empty() ||
+                    (results.size() < maxQueuedResults && queuedBytes + itemBytes <= maxQueuedBytes);
+@@ -1140,8 +1229,8 @@ void FileSearch::State::Publish(FileSearchResult result, size_t itemBytes) {
+             std::memory_order_relaxed);
+         files::testing::publishCalls.fetch_add(1, std::memory_order_relaxed);
+ #endif
+-        if (cancel.load(std::memory_order_acquire))
+-            return;
++#endif
++        if (cancel.load(std::memory_order_acquire)) return false;
+         results.push_back({std::move(result), itemBytes});
+         queuedBytes += itemBytes;
+ #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+@@ -1150,6 +1239,7 @@ void FileSearch::State::Publish(FileSearchResult result, size_t itemBytes) {
+ #endif
+     }
+     Notify();
++    return true;
+ }
+ bool FileSearch::Poll(FileSearchResult& result) {
+     Start();
+@@ -1177,8 +1267,13 @@ size_t FileSearch::QueuedBytes() const {
+ bool FileSearch::Done() {
+     Start();
+     std::lock_guard lock(state->resultMutex);
+-    return state->results.empty() && (state->cancel.load() || (state->started && !state->launching &&
+-                                                               state->finishedWorkers == state->launchedWorkers));
++    return
++#ifdef MULTIPAD4_BACKPRESSURE_CANDIDATE
++        (state->cancel.load() || (state->pending.empty() && state->resumeCredits == 0)) &&
++#endif
++        state->results.empty() &&
++        (state->cancel.load() ||
++         (state->started && !state->launching && state->finishedWorkers == state->launchedWorkers));
+ }
+ void FileSearch::State::Run() {
+ #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+@@ -1272,7 +1367,7 @@ void FileSearch::State::Run() {
+                 } catch (const std::exception&) {
+                     if (!openPaths.empty() && openFiles->Find(*path)) {
+                         result.openDocument = true;
+-                        Publish(std::move(result), 0);
++                        if (!Publish(std::move(result), 0)) return;
+                         continue;
+                     }
+                     throw;
+@@ -1286,7 +1381,7 @@ void FileSearch::State::Run() {
+                     if (openFiles->Find(*path, identity)) {
+                         opened.reset();
+                         result.openDocument = true;
+-                        Publish(std::move(result), 0);
++                        if (!Publish(std::move(result), 0)) return;
+                         continue;
+                     }
+                 }
+@@ -1345,8 +1440,7 @@ void FileSearch::State::Run() {
+ #ifdef MULTIPAD4_FILE_STREAM_TEST
+ #include "../tests/hooks/FileSearch.cpp.04.inc"
+ #endif
+-                            if (cancel.load())
+-                                throw std::runtime_error("Search cancelled.");
++                            if (cancel.load()) throw std::runtime_error("Search cancelled.");
+                             if (chunk.find('\0') != std::string_view::npos)
+                                 // NOLINTNEXTLINE(bugprone-std-exception-baseclass): local sentinel is caught separately
+                                 // from I/O failures.
+@@ -1421,7 +1515,7 @@ void FileSearch::State::Run() {
+                     if (!VerifyPathVersion(*path, fileInfo)) throw std::runtime_error("File changed while searching.");
+                     const size_t resultBytes = (spool.file != INVALID_HANDLE_VALUE ? size_t(64 * 1024) : text->size()) +
+                                                (std::min)(archive->Count(), size_t(4096)) * 32;
+-                    Publish(std::move(result), resultBytes);
++                    if (!Publish(std::move(result), resultBytes)) return;
+                 }
+             } catch (const std::exception&) {
+                 if (!cancel.load()) ++errors;
+diff --git a/src/SearchWork.h b/src/SearchWork.h
+index 8c7fad8..887825c 100644
+--- a/src/SearchWork.h
++++ b/src/SearchWork.h
+@@ -190,7 +190,7 @@ template <class T> void RetireOwner(std::shared_ptr<T> value) {
+         delete context;
+ }
+ // Callbacks own their state until return; dropping this handle never joins I/O.
+-template <class T> class SearchTask {
++template <class T> class BackpressureTask {
+     using Result = std::conditional_t<std::is_void_v<T>, std::monostate, T>;
+     struct State : searchDetail::StateBase {
+         std::shared_ptr<SearchPermit> permit;
+@@ -199,7 +199,7 @@ template <class T> class SearchTask {
+         std::exception_ptr error;
+         PTP_WORK work = nullptr;
+         bool reserved = false;
+-        std::function<void()> onDone;
++        std::function<void()> onDone, onRetired;
+         ~State() {
+             action = {};
+             result.reset();
+@@ -208,6 +208,12 @@ template <class T> class SearchTask {
+             onDone = {};
+             if (work) CloseThreadpoolWork(work);
+             if (reserved) --permit->callbacks;
++            if (onRetired) {
++                try {
++                    onRetired();
++                } catch (...) {
++                }
++            }
+         }
+     };
+     std::shared_ptr<State> state;
+@@ -247,26 +253,29 @@ template <class T> class SearchTask {
+     }
+ 
+   public:
+-    SearchTask() = default;
+-    ~SearchTask() { Reset(); }
+-    SearchTask(const SearchTask&) = delete;
+-    SearchTask& operator=(const SearchTask&) = delete;
+-    SearchTask(SearchTask&& other) noexcept : state(std::move(other.state)) {}
+-    SearchTask& operator=(SearchTask&& other) noexcept {
++    inline static bool (*retirementHook)(std::shared_ptr<void>) = nullptr;
++    BackpressureTask() = default;
++    ~BackpressureTask() { Reset(); }
++    BackpressureTask(const BackpressureTask&) = delete;
++    BackpressureTask& operator=(const BackpressureTask&) = delete;
++    BackpressureTask(BackpressureTask&& other) noexcept : state(std::move(other.state)) {}
++    BackpressureTask& operator=(BackpressureTask&& other) noexcept {
+         if (this != &other) {
+             Reset();
+             state = std::move(other.state);
+         }
+         return *this;
+     }
+-    SearchTask(std::shared_ptr<SearchPermit> permit, std::function<T(const std::atomic<bool>&)> action,
+-               std::function<void()> onCancel = {}, std::function<void()> onDone = {}) {
++    BackpressureTask(std::shared_ptr<SearchPermit> permit, std::function<T(const std::atomic<bool>&)> action,
++                     std::function<void()> onCancel = {}, std::function<void()> onDone = {},
++                     std::function<void()> onRetired = {}) {
+         if (!permit || !permit->HasCapacity()) return;
+         auto value = std::make_shared<State>();
+         value->permit = std::move(permit);
+         value->action = std::move(action);
+         value->onCancel = std::move(onCancel);
+         value->onDone = std::move(onDone);
++        value->onRetired = std::move(onRetired);
+         if (!value->permit->TryCallback()) return;
+         value->reserved = true;
+         const auto registry = value->permit->registry;
+@@ -292,6 +301,10 @@ template <class T> class SearchTask {
+     }
+     void Reset() {
+         Cancel();
++        if (retirementHook && retirementHook(state)) {
++            state.reset();
++            return;
++        }
+         RetireOwner(std::move(state));
+     }
+     T Get() {

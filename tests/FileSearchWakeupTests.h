@@ -13,7 +13,16 @@
 inline void RunFileSearchWakeupBenchmark(MainFrame& frame, const wchar_t* output) {
     using Clock = std::chrono::steady_clock;
     auto check = [](bool condition, std::source_location where = std::source_location::current()) {
-        if (!condition) throw std::runtime_error("File search benchmark failed at line " + std::to_string(where.line()));
+        if (!condition)
+            throw std::runtime_error("File search benchmark failed at line " + std::to_string(where.line()));
+    };
+    auto uiCpu = [&] {
+        FILETIME created{}, exited{}, kernel{}, user{};
+        check(GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user));
+        auto ticks = [](FILETIME value) {
+            return (static_cast<unsigned long long>(value.dwHighDateTime) << 32) | value.dwLowDateTime;
+        };
+        return (ticks(kernel) + ticks(user)) / 10000.0;
     };
     const auto root =
         std::filesystem::temp_directory_path() / (L"MultiPad4-fs-bench-" + std::to_wstring(GetCurrentProcessId()));
@@ -28,9 +37,8 @@ inline void RunFileSearchWakeupBenchmark(MainFrame& frame, const wchar_t* output
     std::filesystem::create_directories(openDir);
 
     for (int i = 0; i < 400; ++i) {
-        const std::string body = (i % 2 == 0)
-                                     ? "alpha needle beta\r\n中文 needle tail\n"
-                                     : "prefix needle middle\nneedle suffix\r\n";
+        const std::string body =
+            (i % 2 == 0) ? "alpha needle beta\r\n中文 needle tail\n" : "prefix needle middle\nneedle suffix\r\n";
         files::WriteAtomic(smallDir / (std::to_wstring(i) + L".txt"), {body});
     }
 
@@ -58,7 +66,10 @@ inline void RunFileSearchWakeupBenchmark(MainFrame& frame, const wchar_t* output
         openText.replace(pos, 8, "needle\r\n");
     }
 
-    frame.ShowWindow(SW_SHOWNORMAL);
+    frame.ShowWindow(SW_SHOWMAXIMIZED);
+    frame.UpdateLayout();
+    UpdateWindow(frame);
+    check(IsWindowVisible(frame) && !IsIconic(frame));
     auto* openDoc = frame.NewDocument();
     check(openDoc != nullptr);
     openDoc->path = openPath;
@@ -68,7 +79,8 @@ inline void RunFileSearchWakeupBenchmark(MainFrame& frame, const wchar_t* output
     openText.shrink_to_fit();
 
     std::ofstream out{std::filesystem::path(output)};
-    out << "workload,run,elapsed_ms,longest_callback_ms,p95_callback_ms,wakeup_dispatches,private_delta_bytes,sampled_peak_private_delta_bytes,hits,files,rows\n";
+    out << "workload,run,elapsed_ms,longest_callback_ms,p95_callback_ms,wakeup_dispatches,private_delta_bytes,sampled_"
+           "peak_private_delta_bytes,hits,files,rows,first_applied_ms,input_ms,first_results_paint_ms,ui_cpu_ms\n";
 
     auto runOne = [&](const char* name, const std::filesystem::path& dir, size_t expectedHits, size_t expectedFiles,
                       int runs) {
@@ -81,13 +93,49 @@ inline void RunFileSearchWakeupBenchmark(MainFrame& frame, const wchar_t* output
             SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, dir.c_str());
             SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_FILTER, L"*.txt");
             SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
+            results.Reveal();
+            frame.UpdateLayout();
+            check(IsWindowVisible(results.editor) && IsWindowVisible(openDoc->hwnd));
+            RECT resultRectangle{};
+            check(GetClientRect(results.editor, &resultRectangle) && resultRectangle.right > 0 &&
+                  resultRectangle.bottom > 0);
+            RECT inputRectangle{};
+            check(GetClientRect(openDoc->hwnd, &inputRectangle) && inputRectangle.right > 0 &&
+                  inputRectangle.bottom > 0);
+            openDoc->Send(SCI_GOTOPOS, 0);
+            struct UiProbe {
+                Clock::time_point start;
+                HWND inputWindow, resultsWindow;
+                double inputMs = -1, paintMs = -1;
+                bool applied = false;
+                static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR id,
+                                                  DWORD_PTR data) {
+                    auto& probe = *reinterpret_cast<UiProbe*>(data);
+                    const bool update = message == WM_PAINT && GetUpdateRect(window, nullptr, FALSE);
+                    const auto result = DefSubclassProc(window, message, w, l);
+                    if (message == WM_KEYDOWN && w == VK_RIGHT && id == 1 && probe.inputMs < 0 &&
+                        SendMessageW(window, SCI_GETCURRENTPOS, 0, 0) == 1)
+                        probe.inputMs = std::chrono::duration<double, std::milli>(Clock::now() - probe.start).count();
+                    if (update && id == 2 && probe.applied && probe.paintMs < 0 && IsWindowVisible(window) &&
+                        !GetUpdateRect(window, nullptr, FALSE))
+                        probe.paintMs = std::chrono::duration<double, std::milli>(Clock::now() - probe.start).count();
+                    return result;
+                }
+                ~UiProbe() {
+                    RemoveWindowSubclass(inputWindow, Procedure, 1);
+                    RemoveWindowSubclass(resultsWindow, Procedure, 2);
+                }
+            } probe{{}, openDoc->hwnd, results.editor};
+            check(SetWindowSubclass(probe.inputWindow, UiProbe::Procedure, 1, reinterpret_cast<DWORD_PTR>(&probe)));
+            check(SetWindowSubclass(probe.resultsWindow, UiProbe::Procedure, 2, reinterpret_cast<DWORD_PTR>(&probe)));
 
             PROCESS_MEMORY_COUNTERS_EX before{}, after{};
             before.cb = sizeof(before);
             after.cb = sizeof(after);
-            GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&before), sizeof(before));
+            GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&before),
+                                 sizeof(before));
             std::atomic<SIZE_T> peak{before.PrivateUsage};
-            std::jthread sampler([&](std::stop_token stop) {
+            std::jthread sampler([&](const std::stop_token& stop) {
                 while (!stop.stop_requested()) {
                     PROCESS_MEMORY_COUNTERS_EX sample{};
                     sample.cb = sizeof(sample);
@@ -100,27 +148,42 @@ inline void RunFileSearchWakeupBenchmark(MainFrame& frame, const wchar_t* output
 
             std::vector<double> slices;
             slices.reserve(256);
+            const auto cpuBefore = uiCpu();
             const auto started = Clock::now();
+            probe.start = started;
+            double firstApplied = -1;
+            auto observeApplication = [&] {
+                if (firstApplied < 0 && dialog.foundFiles && results.lines.size() > 1) {
+                    firstApplied = std::chrono::duration<double, std::milli>(Clock::now() - started).count();
+                    probe.applied = true;
+                    InvalidateRect(results.editor, nullptr, FALSE);
+                }
+            };
+            check(PostMessageW(openDoc->hwnd, WM_KEYDOWN, VK_RIGHT, 0));
             auto step = Clock::now();
             dialog.Execute(IDC_SEARCH_FILES);
             slices.push_back(std::chrono::duration<double, std::milli>(Clock::now() - step).count());
+            observeApplication();
             const auto deadline = Clock::now() + std::chrono::seconds(60);
-            while (dialog.fileRunning) {
+            while (dialog.fileRunning || firstApplied < 0 || probe.inputMs < 0 || probe.paintMs < 0) {
                 check(Clock::now() < deadline);
                 MSG message{};
                 if (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
                     step = Clock::now();
                     TranslateMessage(&message);
                     DispatchMessageW(&message);
+                    observeApplication();
                     slices.push_back(std::chrono::duration<double, std::milli>(Clock::now() - step).count());
                 } else {
                     MsgWaitForMultipleObjects(0, nullptr, FALSE, 10, QS_ALLINPUT);
                 }
             }
             const auto elapsed = std::chrono::duration<double, std::milli>(Clock::now() - started).count();
+            const auto cpu = uiCpu() - cpuBefore;
             sampler.request_stop();
             sampler.join();
-            GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&after), sizeof(after));
+            GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&after),
+                                 sizeof(after));
 
             check(dialog.fileHits == expectedHits && dialog.foundFiles == expectedFiles && dialog.fileErrors == 0);
             std::sort(slices.begin(), slices.end());
@@ -132,7 +195,8 @@ inline void RunFileSearchWakeupBenchmark(MainFrame& frame, const wchar_t* output
 
             out << name << ',' << run << ',' << elapsed << ',' << longest << ',' << p95 << ',' << slices.size() << ','
                 << privateDelta << ',' << peakDelta << ',' << dialog.fileHits << ',' << dialog.foundFiles << ','
-                << results.lines.size() << '\n';
+                << results.lines.size() << ',' << firstApplied << ',' << probe.inputMs << ',' << probe.paintMs << ','
+                << cpu << '\n';
             out.flush();
             dialog.Close();
         }
@@ -154,8 +218,7 @@ inline void RunFileSearchWakeupBenchmark(MainFrame& frame, const wchar_t* output
         SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
         dialog.Execute(IDC_SEARCH_FILES);
         const auto waitStart = Clock::now();
-        while (dialog.fileRunning && dialog.foundFiles == 0 &&
-               Clock::now() - waitStart < std::chrono::seconds(5)) {
+        while (dialog.fileRunning && dialog.foundFiles == 0 && Clock::now() - waitStart < std::chrono::seconds(5)) {
             MSG message{};
             if (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
                 TranslateMessage(&message);
@@ -169,7 +232,7 @@ inline void RunFileSearchWakeupBenchmark(MainFrame& frame, const wchar_t* output
         const auto cancelMs = std::chrono::duration<double, std::milli>(Clock::now() - cancelStart).count();
         check(!dialog.fileRunning && !dialog.fileTask && !dialog.openSearch);
         out << "cancel_active," << run << ',' << cancelMs << ',' << cancelMs << ',' << cancelMs << ",1,0,0,"
-            << dialog.fileHits << ',' << dialog.foundFiles << ',' << results.lines.size() << '\n';
+            << dialog.fileHits << ',' << dialog.foundFiles << ',' << results.lines.size() << ",-1,-1,-1,-1\n";
         out.flush();
     }
 
@@ -184,7 +247,8 @@ inline void RunFileSearchWakeupBenchmark(MainFrame& frame, const wchar_t* output
 inline void RunFileSearchWakeupTests(MainFrame& frame) {
     using Clock = std::chrono::steady_clock;
     auto check = [](bool condition, std::source_location where = std::source_location::current()) {
-        if (!condition) throw std::runtime_error("File search wakeup regression at line " + std::to_string(where.line()));
+        if (!condition)
+            throw std::runtime_error("File search wakeup regression at line " + std::to_string(where.line()));
     };
     auto pump = [&] {
         MSG message{};
@@ -351,4 +415,3 @@ inline void RunFileSearchWakeupTests(MainFrame& frame) {
     check(frame.Close(frame.tabs.GetActivePage()));
     std::filesystem::remove_all(root, ignored);
 }
-
