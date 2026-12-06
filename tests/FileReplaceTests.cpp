@@ -43,9 +43,14 @@ struct Editor {
         std::string output(Send(SCI_GETLENGTH) + 1, '\0'); Send(SCI_GETTEXT, output.size(), reinterpret_cast<LPARAM>(output.data())); output.pop_back(); return {output, count};
     }
 };
+#include "CaseConvertConcurrencyTests.h"
 int main(int argc, char** argv) {
     try {
         Require(Scintilla_RegisterClasses(GetModuleHandleW(nullptr)));
+        if (argc > 1 && std::string_view(argv[1]) == "--cold-case-conversion") {
+            CheckColdCaseConversion();
+            return 0;
+        }
         Editor editor;
         std::atomic<bool> cancel{false};
         if (argc > 1 && std::string_view(argv[1]) == "--p1-03-benchmark") {

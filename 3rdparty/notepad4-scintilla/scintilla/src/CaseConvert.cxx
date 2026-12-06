@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <mutex>
 #include <algorithm>
 
 #include "CaseConvert.h"
@@ -611,9 +612,6 @@ class CaseConverter final : public ICaseConverter {
 	std::vector<ConversionString> conversions;
 
 public:
-	[[nodiscard]] bool Initialised() const noexcept {
-		return !characters.empty();
-	}
 	void Add(int character, const char *conversion) {
 		characterToConversion.emplace_back(character, conversion);
 	}
@@ -684,6 +682,7 @@ public:
 };
 
 CaseConverter caseConvList[3];
+std::once_flag caseConvOnce[std::size(caseConvList)];
 
 void CaseConverter::AddSymmetric(CaseConversion conversion, int lower, int upper) {
 	const int character = (conversion == CaseConversion::upper) ? lower : upper;
@@ -773,9 +772,7 @@ const CaseConverter *ConverterForConversion(CaseConversion conversion) {
 	const unsigned index = static_cast<unsigned>(conversion);
 	assert(index < std::size(caseConvList));
 	CaseConverter *pCaseConv = &caseConvList[index];
-	if (!pCaseConv->Initialised()) {
-		pCaseConv->SetupConversions(conversion);
-	}
+	std::call_once(caseConvOnce[index], [pCaseConv, conversion] { pCaseConv->SetupConversions(conversion); });
 	return pCaseConv;
 }
 
