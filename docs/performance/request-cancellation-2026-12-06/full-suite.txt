@@ -1,0 +1,171 @@
+Test project D:/Shareware/multipad4/.worktree/issue-224/cmake-msvc-build
+      Start  1: plugin_shutdown
+ 1/69 Test  #1: plugin_shutdown ..................   Passed    0.05 sec
+      Start  2: reverse_search
+ 2/69 Test  #2: reverse_search ...................   Passed    9.45 sec
+      Start  3: long_line_layout
+ 3/69 Test  #3: long_line_layout .................   Passed    3.00 sec
+      Start  4: file_replace
+ 4/69 Test  #4: file_replace .....................   Passed    3.61 sec
+      Start  5: file_replacement_integration
+ 5/69 Test  #5: file_replacement_integration .....   Passed    1.54 sec
+      Start  6: indent_read
+ 6/69 Test  #6: indent_read ......................   Passed    0.14 sec
+      Start  7: tab_strip
+ 7/69 Test  #7: tab_strip ........................   Passed   27.66 sec
+      Start  8: tab_strip_layout
+ 8/69 Test  #8: tab_strip_layout .................   Passed    1.86 sec
+      Start  9: frame_refresh
+ 9/69 Test  #9: frame_refresh ....................   Passed    0.13 sec
+      Start 10: modeline_preferences
+10/69 Test #10: modeline_preferences .............   Passed    0.97 sec
+      Start 11: status_presentation
+11/69 Test #11: status_presentation ..............   Passed    0.50 sec
+      Start 12: edit_transforms
+12/69 Test #12: edit_transforms ..................   Passed    4.68 sec
+      Start 13: comment_commands
+13/69 Test #13: comment_commands .................   Passed    2.32 sec
+      Start 14: autosave_capture
+14/69 Test #14: autosave_capture .................   Passed    1.03 sec
+      Start 15: save_whitespace
+15/69 Test #15: save_whitespace ..................   Passed    3.41 sec
+      Start 16: dpi_fonts
+16/69 Test #16: dpi_fonts ........................   Passed    1.00 sec
+      Start 17: theme_enumeration
+17/69 Test #17: theme_enumeration ................   Passed    0.51 sec
+      Start 18: session_capture
+18/69 Test #18: session_capture ..................   Passed    0.30 sec
+      Start 19: rich_text
+19/69 Test #19: rich_text ........................   Passed    5.02 sec
+      Start 20: lexer_configuration_baseline
+20/69 Test #20: lexer_configuration_baseline .....   Passed    0.73 sec
+      Start 21: lexer_behavior_baseline
+21/69 Test #21: lexer_behavior_baseline ..........   Passed    0.46 sec
+      Start 22: configuration_integration
+22/69 Test #22: configuration_integration ........   Passed    4.30 sec
+      Start 23: configuration_data_equivalence
+23/69 Test #23: configuration_data_equivalence ...   Passed    0.35 sec
+      Start 24: lexer_inventory_coverage
+24/69 Test #24: lexer_inventory_coverage .........   Passed    0.19 sec
+      Start 25: lexer_inventory_hashes
+25/69 Test #25: lexer_inventory_hashes ...........   Passed    0.10 sec
+      Start 26: scintilla_line_index
+26/69 Test #26: scintilla_line_index .............   Passed    0.12 sec
+      Start 27: bulk_delete
+27/69 Test #27: bulk_delete ......................   Passed    0.42 sec
+      Start 28: wrap_batches
+28/69 Test #28: wrap_batches .....................   Passed   26.22 sec
+      Start 29: background_wrap
+29/69 Test #29: background_wrap ..................   Passed    4.70 sec
+      Start 30: selection_dedup
+30/69 Test #30: selection_dedup ..................   Passed    1.92 sec
+      Start 31: literal_search
+31/69 Test #31: literal_search ...................   Passed    2.43 sec
+      Start 32: search_retirement
+32/69 Test #32: search_retirement ................   Passed    0.34 sec
+      Start 33: thread_pool
+33/69 Test #33: thread_pool ......................   Passed    0.74 sec
+      Start 34: file_stream
+34/69 Test #34: file_stream ......................   Passed    0.29 sec
+      Start 35: file_search
+35/69 Test #35: file_search ......................   Passed    1.98 sec
+      Start 36: directory_watch
+36/69 Test #36: directory_watch ..................   Passed    4.64 sec
+      Start 37: lazy_document
+37/69 Test #37: lazy_document ....................   Passed   12.07 sec
+      Start 38: append_block
+38/69 Test #38: append_block .....................   Passed    0.32 sec
+      Start 39: simd_boundaries
+39/69 Test #39: simd_boundaries ..................   Passed    0.15 sec
+      Start 40: piece_read
+40/69 Test #40: piece_read .......................   Passed    0.48 sec
+      Start 41: large_file_integration
+41/69 Test #41: large_file_integration ...........   Passed   10.57 sec
+      Start 42: fileio_roundtrip
+42/69 Test #42: fileio_roundtrip .................   Passed    2.72 sec
+      Start 43: search_retirement_ui
+43/69 Test #43: search_retirement_ui .............   Passed    1.68 sec
+      Start 44: file_search_wakeup
+44/69 Test #44: file_search_wakeup ...............   Passed    2.65 sec
+      Start 45: file_replace_wakeup
+45/69 Test #45: file_replace_wakeup ..............   Passed    8.04 sec
+      Start 46: ordinary_search_storage
+46/69 Test #46: ordinary_search_storage ..........   Passed   15.33 sec
+      Start 47: status_statistics
+47/69 Test #47: status_statistics ................   Passed    0.13 sec
+      Start 48: printing_separator
+48/69 Test #48: printing_separator ...............   Passed    0.66 sec
+      Start 49: deferred_queue
+49/69 Test #49: deferred_queue ...................   Passed    2.49 sec
+      Start 50: plugin_index
+50/69 Test #50: plugin_index .....................   Passed    0.38 sec
+      Start 51: settings_profile
+51/69 Test #51: settings_profile .................   Passed    7.14 sec
+      Start 52: file_windows
+52/69 Test #52: file_windows .....................   Passed    0.25 sec
+      Start 53: editor_integration
+53/69 Test #53: editor_integration ...............   Passed   53.30 sec
+      Start 54: editor_without_plugins
+54/69 Test #54: editor_without_plugins ...........***Timeout  60.10 sec
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=0 response=2 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=0 response=7 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=0 response=6 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=1 response=2 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=1 response=7 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=1 response=6 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=2 response=2 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=2 response=7 passed
+Close reentrancy: modal pages=5 expected=5 peerAlive=1 targetAlive=1
+Close reentrancy: mode=2 response=6 passed
+MDI layout: command=57650 windowA=[114,188,1090,648] windowB=[88,162,1064,622] overlap=[114,188,1064,622] clientA=[122,219,1082,640] clientB=[96,193,1056,614] mdi=[88,162,1272,830] styleA=1456406528 styleB=1456406528
+MDI layout: command=57652 windowA=[680,162,1272,830] windowB=[88,162,680,830] overlap=[0,0,0,0] clientA=[688,193,1264,822] clientB=[96,193,672,822] mdi=[88,162,1272,830] styleA=1456406528 styleB=1456406528
+MDI layout: command=57651 windowA=[88,496,1272,830] windowB=[88,162,1272,496] overlap=[0,0,0,0] clientA=[96,527,1264,822] clientB=[96,193,1264,488] mdi=[88,162,1272,830] styleA=1456406528 styleB=1456406528
+MDI layout: command=57649 moved=[680,496,840,524] arranged=[88,802,248,830] mdi=[88,162,1272,830]
+UI routing: 27 toolbar buttons and 202 accelerator entries checked (search routes and MDI override accounted for)
+
+      Start 55: single_instance_integration
+55/69 Test #55: single_instance_integration ......   Passed   56.71 sec
+      Start 56: plugin_maintenance
+56/69 Test #56: plugin_maintenance ...............   Passed    3.21 sec
+      Start 57: ini_transaction
+57/69 Test #57: ini_transaction ..................   Passed    0.35 sec
+      Start 58: hit_archive
+58/69 Test #58: hit_archive ......................   Passed    0.76 sec
+      Start 59: app_update
+59/69 Test #59: app_update .......................   Passed    0.09 sec
+      Start 60: regex_iterator
+60/69 Test #60: regex_iterator ...................   Passed    0.41 sec
+      Start 61: bundled_pane_restart
+61/69 Test #61: bundled_pane_restart .............   Passed    4.66 sec
+      Start 62: buffered_pipeline_contract
+62/69 Test #62: buffered_pipeline_contract .......   Passed    4.69 sec
+      Start 63: request_cancellation_contract
+63/69 Test #63: request_cancellation_contract ....   Passed    2.39 sec
+      Start 64: web_tools
+64/69 Test #64: web_tools ........................   Passed    0.19 sec
+      Start 65: lsp_editor_integration
+65/69 Test #65: lsp_editor_integration ...........   Passed   11.08 sec
+      Start 66: lsp_protocol_transport
+66/69 Test #66: lsp_protocol_transport ...........   Passed    2.60 sec
+      Start 67: lsp_protocol_callback
+67/69 Test #67: lsp_protocol_callback ............   Passed    2.13 sec
+      Start 68: lsp_editor_callback
+68/69 Test #68: lsp_editor_callback ..............   Passed   11.24 sec
+      Start 69: git_blame
+69/69 Test #69: git_blame ........................   Passed    2.38 sec
+
+99% tests passed, 1 tests failed out of 69
+
+Total Test time (real) = 398.53 sec
+
+The following tests FAILED:
+	 54 - editor_without_plugins (Timeout)
+Errors while running CTest
