@@ -1,17 +1,17 @@
 Test project D:/Shareware/multipad4/.worktree/issue-224/cmake-msvc-build
     Start 32: search_retirement
-1/6 Test #32: search_retirement ................   Passed    0.36 sec
+1/6 Test #32: search_retirement ................   Passed    0.38 sec
     Start 35: file_search
-2/6 Test #35: file_search ......................   Passed    2.16 sec
+2/6 Test #35: file_search ......................   Passed    1.96 sec
     Start 42: fileio_roundtrip
-3/6 Test #42: fileio_roundtrip .................   Passed    2.92 sec
+3/6 Test #42: fileio_roundtrip .................   Passed    2.64 sec
     Start 43: search_retirement_ui
-4/6 Test #43: search_retirement_ui .............   Passed    1.74 sec
+4/6 Test #43: search_retirement_ui .............   Passed    1.63 sec
     Start 44: file_search_wakeup
-5/6 Test #44: file_search_wakeup ...............   Passed    3.19 sec
+5/6 Test #44: file_search_wakeup ...............   Passed    2.37 sec
     Start 63: request_cancellation_contract
-6/6 Test #63: request_cancellation_contract ....   Passed    2.56 sec
+6/6 Test #63: request_cancellation_contract ....   Passed    2.46 sec
 
 100% tests passed, 0 tests failed out of 6
 
-Total Test time (real) =  12.95 sec
+Total Test time (real) =  11.46 sec

@@ -64,6 +64,8 @@ struct Request {
     std::array<char, 256 * 1024> buffer{};
     std::mutex mutex;
     bool pending = false, stopped = false;
+    std::atomic_flag cancelQueued;
+    std::atomic<unsigned> cancelCallbacks{0};
     DWORD transferred = 0;
     std::shared_ptr<Milestones> milestones;
     explicit Request(HANDLE handle, std::shared_ptr<Milestones> times)
@@ -113,10 +115,12 @@ struct Request {
         return error;
     }
     static void QueueCancel(const std::shared_ptr<Request>& request) {
+        if (request->cancelQueued.test_and_set()) return;
         auto owner = std::make_unique<std::shared_ptr<Request>>(request);
         Check(TrySubmitThreadpoolCallback(
                   [](PTP_CALLBACK_INSTANCE, void* context) noexcept {
                       std::unique_ptr<std::shared_ptr<Request>> value(static_cast<std::shared_ptr<Request>*>(context));
+                      ++(*value)->cancelCallbacks;
                       try {
                           (*value)->Cancel();
                       } catch (...) {
@@ -214,10 +218,16 @@ void Contracts() {
         });
     });
     Check(!work::TrySearchPermit());
+    for (const auto& task : tasks)
+        for (int repeat = 0; repeat < 100; ++repeat)
+            task.Cancel();
     for (auto& task : tasks)
         task.Reset();
     Until(Drained);
     Check(*aborted == 8);
+    Until([&] {
+        return std::ranges::all_of(requests, [](const auto& operation) { return operation->cancelCallbacks == 1; });
+    });
 }
 void Blocked(std::ostream& out, bool asynchronous, int run) {
     Until(Drained);

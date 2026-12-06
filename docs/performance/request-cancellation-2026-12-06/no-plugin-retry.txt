@@ -1,0 +1,7 @@
+Test project D:/Shareware/multipad4/.worktree/issue-224/cmake-msvc-build
+    Start 54: editor_without_plugins
+1/1 Test #54: editor_without_plugins ...........   Passed   46.05 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =  46.06 sec

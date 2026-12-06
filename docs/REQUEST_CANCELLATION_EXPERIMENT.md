@@ -18,6 +18,8 @@ and other synchronous phases.
 Each candidate operation owns a duplicated file handle, event, OVERLAPPED, explicit
 64-bit offset and 256 KiB buffer. A mutex serializes token-check/submission against
 request cancellation. The cancel callback runs in the Windows background pool;
+an atomic flag permits only one cancellation callback per operation, including
+repeated Cancel calls before final completion.
 Reset only requests cancellation and retires ownership. A successful cancellation
 does not authorize destruction: final completion and all callback references must
 finish first. ERROR_NOT_FOUND and success winning a cancellation race are accepted.
@@ -71,7 +73,8 @@ The contract checks cancellation before submission, pending request cancellation
 100 submission/completion races accepting either success or abort, one-byte short
 read, ERROR_NOT_FOUND after completion, independently cancelled requests sharing
 one underlying handle, eight blocked groups rejecting a ninth, and full group
-drain before replacing jobs. Repeated processes exercise handle reuse only after
+drain before replacing jobs. Each of the eight pending groups receives 100 Cancel
+calls and verifies exactly one native cancellation callback. Repeated processes exercise handle reuse only after
 final completion; numeric Windows handle reuse is not assumed or forced. Late
 notifications cannot target freed request memory because callbacks own the request.
 
@@ -112,13 +115,13 @@ No tail percentile is claimed from these session medians.
 
 | Metric (ms) | Synchronous median [95% CI] | Request median [95% CI] |
 |---|---|---|
-| Reset-return proxy | 0.01320 [0.01273, 0.01393] | 0.01045 [0.00995, 0.01078] |
-| Final I/O API return | 0.06443 [0.05965, 0.06748] | 0.08328 [0.07708, 0.09033] |
-| Request event/handle release | 0.06975 [0.06715, 0.07415] | 0.08683 [0.08090, 0.09453] |
-| Group-release observation | 31.34750 [31.24962, 31.46218] | 31.36958 [31.26143, 31.64470] |
-| Warm 64 MiB read | 10.85530 [10.66060, 11.05895] | 11.01373 [10.81365, 11.49028] |
+| Reset-return proxy | 0.01228 [0.01180, 0.01280] | 0.00968 [0.00908, 0.01010] |
+| Final I/O API return | 0.06715 [0.06275, 0.06950] | 0.08173 [0.07850, 0.08485] |
+| Request event/handle release | 0.07208 [0.06933, 0.07642] | 0.08575 [0.08213, 0.08915] |
+| Group-release observation | 31.73772 [31.58705, 31.78782] | 31.42740 [31.29473, 31.66293] |
+| Warm 64 MiB read | 10.46898 [10.32570, 10.66908] | 10.44283 [10.36040, 10.58950] |
 
-Both controls had 71 pre-cancel handles and 3,670,016 median private bytes; these
+Both controls had 71 pre-cancel handles and 3,876,864 median private bytes; these
 matched-allocation snapshots establish no production resource improvement. Both
 retain their SearchTask worker through final acknowledgement; replacing the read
 cancellation primitive alone does not return that worker early. The group remains
@@ -126,10 +129,11 @@ subject to the existing retry-owner lifetime, independently of request completio
 The 1 ms polling interval and Windows sleep scheduling limit group timing precision.
 
 **Decision: retain the production path.** The request candidate does not improve
-final completion, request release or group retirement in this local fixture. Warm
+final completion or request release; it establishes no group-retirement benefit
+(overlapping CIs and less than the 5% minimum effect). Warm
 read CIs overlap; no throughput advantage is established. Reset-return is a proxy
-on the main benchmark thread, not a measured UI gesture/paint; its observed 20.8%
-median improvement also falls below the #220 MAD-derived 26.1% minimum effect for
+on the main benchmark thread, not a measured UI gesture/paint; its observed 21.2%
+median improvement also falls below the #220 MAD-derived 27.2% minimum effect for
 this control. No adoption claim is made for SMB, disks, GUI latency, CPU, peak
 memory, thread count or kernel fault/cancellation attribution. This is a negative
 decision for the measured worker-retaining candidate, not proof that every future
@@ -138,18 +142,13 @@ different scheduling policy separately and obtain controllable SMB read/open
 fixtures before a filesystem-wide cancellation claim.
 
 The [raw dataset](performance/request-cancellation-2026-12-06/) contains complete
-CSV files, summary, isolated-test and SMB-failure evidence. Measured source SHA256:
-`E016ED7312F82234E7B9CFB371F398A7B8E2EBFAC2F209CE524444234D7E1257`.
-Final source SHA256:
-`6CD119A0ED39691B94199D79349F44333076B5EB516390355FEF764CFBEA3C8D`.
-The post-sampling C++ changes add explicit standard-library headers and
-`cancel.close(); reads.close();` before success to expose final flush errors.
-All measured CSVs were subsequently parsed
-and verified complete. Timed code is identical; the final binary's contract test
-passed. Final binary SHA256:
-`838B39DCA9BB303F700D587F0BA24F21E47F934DF5D937F7F646C69460C2D39E`.
-The measured executable hash was not captured before that rebuild; source identity
-and the exact include/close-only difference are recorded instead.
+CSV files, summary, isolated-test and SMB-failure evidence. Final measured source SHA256:
+`82A2C36E76E8A8147C82508DE7556EE08737E9CBB33568173EB0BB777BFDFC9A`.
+Final measured binary SHA256:
+`8010A51C25416F203816154AE2BF79FDB2D929B711D83A9D637891888C5E1172`.
+All 20 sessions were recollected after the cancellation-deduplication regression;
+there are no subsequent C++ changes. The initial pre-deduplication samples/source
+remain separately identifiable in Git commit `ba65e82cdc4d11c3fa9362807d5a49297e34820a`.
 
 During preliminary concurrent checks, editor smoke timed out and one contract
 run failed a generic handle-creation check. Diagnostics were improved to preserve
@@ -158,12 +157,15 @@ The initial handle failure was not reproduced and no root cause is asserted.
 Isolated editor smoke then passed in 51.77 s. These preliminary timings were
 discarded. Correctness evidence does not depend on latency thresholds in the probe.
 
-Validation before the initial commit: wrapper build passed; repository-configured
+Validation: wrapper build passed; repository-configured
 clang-format and clang-tidy passed (MSVC-compatible C++20/SSE4.2 analysis settings,
 one documented ownership-transfer suppression); all four required C++ guideline
 chapter passes and finding rechecks cleared. Main-agent Enum/A/NR coverage found
 no issue. Final focused file/search/GUI-retirement tests passed 6/6; isolated editor
-smoke plus candidate passed 2/2; the final candidate binary passed again after the
-include/CSV-close fixes. The full 69-test enabled suite is pending the other
-owner's measurement-window release. No product visuals changed; screenshots and
+smoke plus candidate passed 2/2. The full enabled suite ran all 69 tests: 68 passed,
+and editor_without_plugins timed out at 60 seconds during another owner's large
+build. After that build ended it passed alone in 46.05 seconds. The raw full run
+and isolated retry are retained; this is not a single-run 69/69 pass. The final
+deduplication change passed all six affected checks and all four scoped review
+rechecks, followed by 20 complete quiet-session contract runs. No product visuals changed; screenshots and
 drag/IME/multi-monitor manual checks are not applicable to this test-only change.
