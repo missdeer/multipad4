@@ -1,0 +1,28 @@
+UpdateCTestConfiguration  from :D:/Shareware/multipad4/.worktree/issue-224/cmake-msvc-build/DartConfiguration.tcl
+Parse Config file:D:/Shareware/multipad4/.worktree/issue-224/cmake-msvc-build/DartConfiguration.tcl
+Test project D:/Shareware/multipad4/.worktree/issue-224/cmake-msvc-build
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 32
+    Start 32: search_retirement
+
+32: Test command: D:\Shareware\multipad4\.worktree\issue-224\cmake-msvc-build\search_work_tests.exe
+32: Working Directory: D:/Shareware/multipad4/.worktree/issue-224/cmake-msvc-build
+32: Test timeout computed to be: 30
+32: Remote protocol SMB 3.1.1
+32: SMB oplock request failed: 1
+1/1 Test #32: search_retirement ................***Failed    1.42 sec
+
+0% tests passed, 1 tests failed out of 1
+
+Total Test time (real) =   1.45 sec
+
+The following tests FAILED:
+	 32 - search_retirement (Failed)
+Errors while running CTest
+Output from these tests are in: D:/Shareware/multipad4/.worktree/issue-224/cmake-msvc-build/Testing/Temporary/LastTest.log
+Use "--rerun-failed --output-on-failure" to re-run the failed cases verbosely.

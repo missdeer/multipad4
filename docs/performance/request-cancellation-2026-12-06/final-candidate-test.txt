@@ -1,0 +1,7 @@
+Test project D:/Shareware/multipad4/.worktree/issue-224/cmake-msvc-build
+    Start 63: request_cancellation_contract
+1/1 Test #63: request_cancellation_contract ....   Passed    2.36 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   2.36 sec
