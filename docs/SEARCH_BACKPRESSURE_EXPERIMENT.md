@@ -173,7 +173,10 @@ Actual baseline: `6f3bd725945121c304281219537735b4baccfec8`, containing #222 and
 #224. Candidate identity is that baseline plus the exact committed experiment
 patch and test sources; their SHA-256 and executable identities are recorded in
 [identities.csv](performance/search-backpressure-2026-12-06/identities.csv).
-The PR's final source head supplies the Git commit identity. The experiment
+Measured C++ source commit: `82e4469b8c7359f46a4a5b5176888e93eba62c8b`.
+A subsequent CMake portability fix copies the original UI target's linker
+options, including MinGW's Unicode entry point; MSVC linker options and measured
+C++ code are unchanged. The PR's final head identifies that complete delivery. The experiment
 keeps matching/decoding kernels intact. Machine: Windows 11 Pro 10.0.26300,
 Core i9-12900HK (14 cores/20 logical processors), 34,107,224,064 bytes physical
 RAM, CT1000P3PSSD8 NVMe volume D:. MSVC 19.44.35228, x64 SSE4.2,
@@ -254,7 +257,8 @@ shutdown before owner destruction, no-hit, huge-result progress and complete
 payload retirement. The actual visible UI sanity and both retained campaigns
 passed their content/application/input/paint checks.
 
-Final full enabled CTest: pending at PR creation; merge is gated on completion.
+Full enabled CTest is required before merge; the final run/count and current-head
+CI results are recorded in PR #233's validation. They were pending at PR creation.
 No product visuals changed, so no new screenshots were added. SMB, controlled
 cold-cache/storage throughput, physical display latency and complete ETW context
 switch/wait attribution remain unmeasured.

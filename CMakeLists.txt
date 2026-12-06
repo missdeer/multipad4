@@ -619,7 +619,7 @@ if(BUILD_TESTING)
   get_target_property(backpressure_ui_sources multipad4-tests SOURCES)
   add_executable(search_backpressure_ui_deferred WIN32 ${backpressure_ui_sources} tests/SearchBackpressureUI.cpp)
   foreach(property IN ITEMS INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES COMPILE_OPTIONS
-      INTERFACE_COMPILE_OPTIONS COMPILE_DEFINITIONS INTERFACE_COMPILE_DEFINITIONS LINK_LIBRARIES)
+      INTERFACE_COMPILE_OPTIONS COMPILE_DEFINITIONS INTERFACE_COMPILE_DEFINITIONS LINK_LIBRARIES LINK_OPTIONS)
     get_target_property(value multipad4-tests ${property})
     if(NOT value STREQUAL "value-NOTFOUND")
       set_property(TARGET search_backpressure_ui_deferred PROPERTY ${property} "${value}")
