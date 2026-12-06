@@ -34,7 +34,7 @@ endif()
 
 if(BUILD_TESTING)
   add_executable(lsp_coroutine_tests ../../tests/IoContinuationTests.cpp)
-  target_compile_options(lsp_coroutine_tests PRIVATE ${MULTIPAD4_WARNINGS} /UNDEBUG)
+  target_compile_options(lsp_coroutine_tests PRIVATE ${MULTIPAD4_WARNINGS} -UNDEBUG)
   add_test(NAME lsp_coroutine_lifetime COMMAND lsp_coroutine_tests)
   add_test(NAME lsp_protocol_coroutine COMMAND lsp_tests)
   set_tests_properties(lsp_protocol_coroutine PROPERTIES TIMEOUT 30 ENVIRONMENT "MULTIPAD4_LSP_IO=coroutine")

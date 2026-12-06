@@ -1,7 +1,9 @@
 # LSP coroutine continuation experiment (#222)
 
 Source baseline: `9622a71b149f9ed49ef41158973a87534166ec58`. The delivery
-PR records the final candidate SHA; the sample manifest separately identifies
+PR records the final candidate SHA; measured C++ is commit `c642ec1bbc356a970e97b802739308b47504daaf`.
+A follow-up only uses the portable `-UNDEBUG` spelling for the same test assertion
+configuration; it changes no measured C++ implementation. The sample manifest separately identifies
 the measured sources and binaries. This follows the completed
 [baseline](ASYNC_BASELINE.md) and [native callback B comparison](LSP_CALLBACK_COMPARISON.md).
 
