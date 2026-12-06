@@ -4,11 +4,12 @@ Production baseline: `ae6cac6647f602938af17d984d1221f56a3775ff`.
 The source/binary SHA-256 manifest in
 `performance/ui-completion-2026-12-06/source-binary-hashes.csv` identifies the
 measured candidate, including its test-only control paths. No coroutine is used.
-`final-source-binary-hashes.csv` records delivery after a test-only logging guard:
-unmeasured concurrent regression workers no longer write the shared timestamp.
-The measured single-write phase still records the same endpoints. The 20-session
-timings were not recollected for that guard; a final visible application regression
-and affected checks were rerun instead. No byte-identical binary claim is made.
+`final-source-binary-hashes.csv` records delivery after test-only logging and cleanup
+fixes: unmeasured concurrent workers no longer write the shared timestamp, and
+retirement cannot delete an already-consumed outcome's path a second time. Measured
+single-write operations still use the same endpoints and nonretired outcome path.
+The timings were not recollected for these fixes; final visible and focused
+regressions were rerun instead. No byte-identical binary claim is made.
 
 ## Ownership and scheduling
 
@@ -141,11 +142,19 @@ CPU-saving claim for either candidate.
 The wrapper build, clang-format verification, worktree-local clang-tidy for both
 production/test configurations, and all four C++ Core Guidelines chapter groups
 completed without unresolved findings. Review found test-only defects in mutable
-callback mode access, timeout guard cleanup and disabled-phase timestamp logging;
+callback mode access, timeout guard cleanup, disabled-phase timestamp logging and
+repeated deletion of a retired snapshot;
 all were fixed and rechecked.
 Exact worker/UI endpoints, visible client setup and actual WM_PAINT checks were
 verified before retained collection. Final setup-boundary self-review keeps
 AutoSave disabled while setup messages are pumped.
+
+`autosave_completion_cleanup` deterministically recreates a deleted snapshot path
+while onDone is held, then destroys the retained owner off the UI thread and checks
+that the replacement survives. The old handoff failed in 0.55 s; the fixed handoff
+passed in 0.55 s. All four chapter groups rechecked the followup diff. Six focused
+tests passed in 14.19 s. This small regression is registered in CTest and can run
+without collecting the performance campaign.
 
 Focused checks passed for notification ownership/fallback, AutoSave capture,
 mapped integration, worker retirement and retirement UI. The earlier full-suite

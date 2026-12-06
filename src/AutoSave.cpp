@@ -278,7 +278,11 @@ void PumpDocumentBackup(MainFrame& frame) {
         } catch (const std::exception&) {
         }
 #ifdef MULTIPAD4_AUTOSAVE_TEST_HOOKS
-        if (task.completionExperiment) work::RetireOwner(std::move(*it));
+        if (task.completionExperiment) {
+            // Pump already handled this outcome; retirement must only drain the callback.
+            task.retired = false;
+            work::RetireOwner(std::move(*it));
+        }
 #endif
         it = frame.runtime.autoSaveWrites.erase(it);
     }

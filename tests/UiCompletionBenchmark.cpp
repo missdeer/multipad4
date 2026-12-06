@@ -42,9 +42,62 @@ unsigned long long Cpu() {
     return ((static_cast<unsigned long long>(k.dwHighDateTime) << 32) | k.dwLowDateTime) +
            ((static_cast<unsigned long long>(u.dwHighDateTime) << 32) | u.dwLowDateTime);
 }
-void Run(MainFrame& frame, const std::filesystem::path& report) {
+void ValidateRetiredCleanup(MainFrame& frame, const std::filesystem::path& folder) {
     using autosavecapturetest::Require;
-    const auto folder = report.parent_path() / L"fixture";
+    auto* document = frame.NewDocument();
+    Require(document != nullptr);
+    document->path = folder / L"retired-owner.txt";
+    files::WriteNew(document->path, {"original"});
+    document->Load({"backup"});
+    document->Send(SCI_APPENDTEXT, 1, reinterpret_cast<LPARAM>("x"));
+    frame.settings.Set(IDM_SET_FILE_AUTOSAVE, 1);
+    auto release = std::make_shared<std::atomic<bool>>(false);
+    auto entered = std::make_shared<std::atomic<bool>>(false);
+    auto exited = std::make_shared<std::atomic<bool>>(false);
+    autosavetest::notifyCompletion = [release, entered, exited] {
+        *entered = true;
+        const auto deadline = GetTickCount64() + 5000;
+        while (!release->load() && GetTickCount64() < deadline)
+            Sleep(1);
+        *exited = true;
+    };
+    autosavecapturetest::StartWrite(frame, *document);
+    auto owner = frame.runtime.autoSaveWrites.front();
+    struct ReleaseOnExit {
+        std::shared_ptr<std::atomic<bool>> release;
+        ~ReleaseOnExit() { *release = true; }
+    } releaseOnExit{release};
+    frame.settings.Set(IDM_SET_FILE_AUTOSAVE, 0);
+    frame.KillTimer(3);
+    frame.runtime.workTimerArmed = false;
+    CancelDocumentBackup(frame, *document);
+    const auto deadline = GetTickCount64() + 5000;
+    while (!entered->load()) {
+        Require(GetTickCount64() < deadline);
+        Sleep(1);
+    }
+    std::filesystem::path snapshot;
+    for (const auto& file : std::filesystem::directory_iterator(folder))
+        if (file.path().filename().native().starts_with(L"retired-owner.txt ") && file.path().extension() != L".ini")
+            snapshot = file.path();
+    Require(!snapshot.empty());
+    PumpDocumentBackup(frame);
+    Require(frame.runtime.autoSaveWrites.empty() && !std::filesystem::exists(snapshot) && !exited->load());
+    Until([&] { return owner.use_count() == 1; });
+    files::WriteNew(snapshot, {"replacement"});
+    *release = true;
+    auto destroy = work::Submit([owner = std::move(owner)]() mutable { owner.reset(); });
+    Until([&] { return destroy.Ready(); });
+    destroy.Get();
+    Require(files::Read(snapshot).utf8 == "replacement");
+    autosavetest::notifyCompletion = {};
+    document->Send(SCI_SETSAVEPOINT);
+    Require(frame.Close(frame.tabs.GetActivePage(), false));
+}
+void Run(MainFrame& frame, const std::filesystem::path& report, bool cleanupOnly) {
+    using autosavecapturetest::Require;
+    const auto folder =
+        report.parent_path() / (cleanupOnly ? L"fixture-" + std::to_wstring(GetCurrentProcessId()) : L"fixture");
     std::filesystem::create_directories(folder);
     frame.settings = AppSettings{};
     frame.settings.Initialize(true);
@@ -56,6 +109,13 @@ void Run(MainFrame& frame, const std::filesystem::path& report) {
     frame.UpdateWindow();
     Require(SetWindowPos(frame, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW) !=
             0);
+    if (cleanupOnly) {
+        frame.settings.WriteString(L"AutoSave", L"PeriodMilliseconds", L"1");
+        autosavetest::completionExperiment = true;
+        ValidateRetiredCleanup(frame, folder);
+        autosavetest::completionExperiment = false;
+        return;
+    }
     const auto mapped = folder / L"mapped.txt";
     files::WriteNew(mapped, {std::string(8 * 1024 * 1024, 'x') + "needle"});
     std::ofstream out(report);
@@ -173,13 +233,16 @@ void Run(MainFrame& frame, const std::filesystem::path& report) {
     autosavetest::completionExperiment = true;
     Require(out.good());
     RunAutoSaveCaptureTests(frame, false);
+    ValidateRetiredCleanup(frame, folder);
     autosavetest::completionExperiment = false;
 }
 } // namespace
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     int count = 0;
     std::unique_ptr<wchar_t*, decltype(&LocalFree)> args(CommandLineToArgvW(GetCommandLineW(), &count), LocalFree);
-    if (count != 2) return 2;
+    if (count != 2 && count != 3) return 2;
+    const bool cleanupOnly = count == 3;
+    if (cleanupOnly && std::wstring_view(args.get()[2]) != L"--cleanup-only") return 2;
     const std::filesystem::path output(args.get()[1]);
     std::filesystem::create_directories(output.parent_path());
     ApplicationStartup startup;
@@ -188,9 +251,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     startup.run = [&](MainFrame& frame) {
         int result = 0;
         try {
-            Run(frame, output);
+            Run(frame, output, cleanupOnly);
         } catch (const std::exception& e) {
-            std::ofstream(output.string() + ".error") << e.what();
+            auto errorPath = output;
+            errorPath += L".error";
+            std::ofstream(errorPath) << e.what();
             result = 1;
         }
         frame.DestroyWindow();

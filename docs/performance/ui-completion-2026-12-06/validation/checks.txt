@@ -16,4 +16,7 @@ Every retained process also passed controlled onDone-tail blocking and the compl
 Focused CTest: autosave_capture, search_retirement, large_file_integration, completion_notification, search_retirement_ui passed.
 Screening full suite (compile/analysis overlap, excluded as final acceptance): 71/72; editor_integration timed out at 60s.
 Final full-suite evidence is posted on the PR/issue before merge.
+Followup: consumed retired outcomes no longer repeat deletion in the owner destructor.
+Recreated-path regression: old handoff failed0.55s; fixed handoff passed0.55s.
+Followup formatter/tidy/build and all four scoped chapter passes clean; focused6/6 passed14.19s.
 No local MinGW, cold-cache, SMB, ETW/kernel attribution, hardware-input or compositor-presentation measurement.
