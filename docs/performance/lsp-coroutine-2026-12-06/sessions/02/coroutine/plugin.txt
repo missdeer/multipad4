@@ -1,0 +1,39 @@
+sample,hover,0,14.0207
+sample,hover,1,5.2641
+sample,hover,2,5.15
+sample,hover,3,8.9034
+sample,hover,4,7.5679
+sample,hover,5,7.1912
+sample,hover,6,7.7873
+sample,hover,7,6.834
+sample,hover,8,8.899
+sample,hover,9,6.2246
+sample,hover,10,8.8238
+sample,hover,11,5.9656
+sample,hover,12,6.8539
+sample,hover,13,7.1741
+sample,hover,14,6.0624
+sample,hover,15,6.1978
+sample,hover,16,5.4746
+sample,hover,17,8.6327
+sample,hover,18,6.1746
+sample,hover,19,5.1054
+lsp_sync_hover_2mib bytes=672940 iters=20 median_ms=6.844 max_ms=14.021 hash=5b2df44dbf8de941 private_bytes=16400384
+sample,format_save,0,32.290
+sample,format_save,1,35.239
+sample,format_save,2,34.766
+sample,format_save,3,35.626
+sample,format_save,4,37.992
+sample,format_save,5,37.774
+sample,format_save,6,39.615
+sample,format_save,7,36.217
+sample,format_save,8,37.601
+sample,format_save,9,37.630
+sample,format_save,10,36.887
+sample,format_save,11,38.757
+sample,format_save,12,49.445
+sample,format_save,13,40.279
+sample,format_save,14,35.536
+lsp_format_on_save_2mib iters=15 median_ms=37.601 max_ms=49.445 hash=aa73c74921e02555 private_bytes=17551360
+resources,plugin,cpu_tree_ms=734.375,context_switches_observed=3992,threads_tree=13,private_tree_bytes=20385792,working_set_tree_bytes=48418816,observer_cpu_ms=453.125
+process_memory peak_working_set=124243968 private_bytes=11902976

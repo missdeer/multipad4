@@ -1,18 +1,20 @@
-param([int]$Sessions = 20, [switch]$RefreshTransport)
+param([int]$Sessions = 20, [switch]$RefreshTransport, [switch]$Coroutine)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $env:TEMP = Join-Path $root 'tmp'
 $env:TMP = $env:TEMP
 $env:MULTIPAD4_BASELINE_FILES = Join-Path $root 'tmp/lsp-callback-files'
-$output = Join-Path $root 'docs/performance/lsp-callback-2026-12-05/sessions'
+$dataset = if ($Coroutine) { 'lsp-coroutine-2026-12-06' } else { 'lsp-callback-2026-12-05' }
+$output = Join-Path $root ('docs/performance/' + $dataset + '/sessions')
+$backends = if ($Coroutine) { @('callback', 'coroutine') } else { @('synchronous', 'callback') }
 $probe = Join-Path $root 'cmake-msvc-build/async_baseline_benchmark.exe'
 $editor = Join-Path $root 'cmake-msvc-build/multipad4-tests.exe'
 if ($Sessions -lt 1) { throw 'Sessions must be positive' }
 $process = Start-Process -FilePath $probe -ArgumentList @('--files', ('"' + $env:MULTIPAD4_BASELINE_FILES + '"')) -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput (Join-Path $root 'tmp/lsp-fixtures.csv') -RedirectStandardError (Join-Path $root 'tmp/lsp-fixtures.resources.csv')
 if ($process.ExitCode -ne 0) { throw 'Fixture generation failed' }
 for ($session = 0; $session -lt $Sessions; ++$session) {
-    $order = if ($session % 2) { @('callback', 'synchronous') } else { @('synchronous', 'callback') }
+    $order = if ($session % 2) { @($backends[1], $backends[0]) } else { $backends }
     foreach ($backend in $order) {
         $env:MULTIPAD4_LSP_IO = $backend
         $destination = Join-Path $output ('{0:d2}/{1}' -f $session,$backend)
@@ -25,8 +27,12 @@ for ($session = 0; $session -lt $Sessions; ++$session) {
         }
         Write-Output "Completed $session/$backend"
     }
+    if ($Coroutine) {
+        & (Join-Path $root 'cmake-msvc-build/plugins/LSPClient/lsp_coroutine_tests.exe') | Set-Content (Join-Path $output ('{0:d2}/micro.csv' -f $session))
+        if ($LASTEXITCODE -ne 0) { throw 'Coroutine lifetime/micro probe failed' }
+    }
 }
 Remove-Item Env:MULTIPAD4_LSP_IO
-Get-Item $probe,$editor,(Join-Path $root 'cmake-msvc-build/plugins/LSPClient/LSPClient.dll'),(Join-Path $root 'cmake-msvc-build/plugins/LSPClient/lsp_tests.exe'),(Join-Path $root 'tests/LSPTests.cpp'),(Join-Path $root 'plugins/LSPClient/Transport.cpp'),(Join-Path $root 'tests/AsyncBaselineBenchmark.cpp'),(Join-Path $env:MULTIPAD4_BASELINE_FILES '*.txt') | ForEach-Object {
+Get-Item $probe,$editor,(Join-Path $root 'cmake-msvc-build/plugins/LSPClient/lsp_coroutine_tests.exe'),(Join-Path $root 'cmake-msvc-build/plugins/LSPClient/LSPClient.dll'),(Join-Path $root 'cmake-msvc-build/plugins/LSPClient/lsp_tests.exe'),(Join-Path $root 'tests/LSPTests.cpp'),(Join-Path $root 'plugins/LSPClient/Transport.cpp'),(Join-Path $root 'plugins/LSPClient/Transport.h'),(Join-Path $root 'plugins/LSPClient/Plugin.cpp'),(Join-Path $root 'plugins/LSPClient/IoContinuation.h'),(Join-Path $root 'tests/IoContinuationTests.cpp'),(Join-Path $root 'tests/AsyncBaselineBenchmark.cpp'),(Join-Path $env:MULTIPAD4_BASELINE_FILES '*.txt') | ForEach-Object {
     [pscustomobject]@{Path=$_.FullName;Bytes=$_.Length;SHA256=(Get-FileHash $_.FullName).Hash}
 } | Export-Csv -NoTypeInformation (Join-Path $output $(if ($RefreshTransport) { 'transport-hashes.csv' } else { 'hashes.csv' }))

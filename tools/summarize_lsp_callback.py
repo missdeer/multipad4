@@ -7,12 +7,12 @@ import sys
 from summarize_async_baseline import summarize
 
 
-def main(root):
+def main(root, coroutine=False):
     metrics = defaultdict(list)
     sessions = sorted(p for p in root.iterdir() if p.is_dir() and p.name.isdigit())
     assert len(sessions) >= 20
     for session in sessions:
-        for backend in ('synchronous', 'callback'):
+        for backend in (('callback', 'coroutine') if coroutine else ('synchronous', 'callback')):
             directory = session / backend
             deliveries = defaultdict(list)
             for row in list(csv.reader((directory / 'lsp.csv').open()))[1:]:
@@ -41,6 +41,11 @@ def main(root):
             assert len(plugin['hover']) == 20 and len(plugin['format_save']) == 15
             for kind, values in plugin.items():
                 metrics[backend, f'plugin_{kind}_median_ms'].append(statistics.median(values))
+        if coroutine:
+            micro = dict(csv.reader((session / 'micro.csv').open()))
+            assert micro.pop('lifetime_interleavings') == 'passed'
+            for key, value in micro.items():
+                metrics['coroutine', 'micro_' + key].append(float(value))
     with (root / 'summary.csv').open('w', newline='') as output:
         writer = csv.writer(output)
         writer.writerow(['backend', 'metric', 'sessions', 'median', 'min', 'max', 'mad', 'ci95_low', 'ci95_high', 'band_low', 'band_high'])
@@ -52,4 +57,4 @@ def main(root):
 
 if __name__ == '__main__':
     assert summarize([1, 2, 3])[:5] == [3, 2, 1, 3, 1]
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), '--coroutine' in sys.argv[2:])

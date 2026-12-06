@@ -29,12 +29,16 @@ class Transport {
     void Fail(const char* message);
     struct Async;
     std::unique_ptr<Async> async;
+    struct Retirement;
+    std::unique_ptr<Retirement> retirement;
+    void Notify();
     void Receive(Decoder& decoder, const char* bytes, DWORD count);
 
   public:
     Transport(const std::wstring& command, const std::filesystem::path& root,
               const std::filesystem::path& stderrFile = {}, std::function<void()> wakeCallback = {});
     ~Transport();
+    static void Retire(std::unique_ptr<Transport> transport) noexcept;
     void Send(Json value);
     std::deque<Json> Poll();
     std::string Error();
