@@ -6,8 +6,10 @@
 #include "LazySearch.h"
 #include <atomic>
 #include <mutex>
+#include <chrono>
 #include "ThreadPool.h"
 #include "SearchWork.h"
+#include "CompletionWakeup.h"
 struct EditorDocument;
 // The Scintilla window is a bounded rendering/editing viewport. Source text,
 // global positions, undo and the lazy line index belong to the piece tree.
@@ -45,6 +47,7 @@ class FastFileView {
         std::function<void()> apply;
     };
     work::SearchTask<TaskResult> worker;
+    std::shared_ptr<CompletionWakeup> completionWakeup;
     using Action = std::function<TaskResult(const large::Document::Snapshot&, const std::atomic<bool>&)>;
     struct Request {
         large::Document::Snapshot snapshot;

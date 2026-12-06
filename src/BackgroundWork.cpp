@@ -3,6 +3,9 @@
 #include <shellapi.h>
 #include "StyleManager.h"
 #include "AutoSave.h"
+#ifdef MULTIPAD4_AUTOSAVE_TEST_HOOKS
+#include "../tests/AutoSaveCaptureHooks.h"
+#endif
 #include <chrono>
 #include <system_error>
 void SnapshotDocument(EditorDocument& document) {
@@ -209,6 +212,9 @@ LRESULT MainFrame::OnTimer(UINT, WPARAM id, LPARAM, BOOL& handled) {
         return 0;
     }
     if (id == 3) {
+#ifdef MULTIPAD4_AUTOSAVE_TEST_HOOKS
+        ++autosavetest::workTimerCount;
+#endif
         if (!IsWindowEnabled() || runtime.operationDepth || runtime.inBackgroundWork) return 0;
         auto* activeDocument = Active();
         const auto before = activeDocument ? activeDocument->style.occurrences : 0;

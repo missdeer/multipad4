@@ -1,0 +1,12 @@
+Test project D:/Shareware/multipad4/.worktree/issue-225/cmake-msvc-build
+    Start 43: autosave_completion_cleanup
+1/1 Test #43: autosave_completion_cleanup ......***Failed    0.55 sec
+
+
+0% tests passed, 1 tests failed out of 1
+
+Total Test time (real) =   0.56 sec
+
+The following tests FAILED:
+	 43 - autosave_completion_cleanup (Failed)
+Errors while running CTest
