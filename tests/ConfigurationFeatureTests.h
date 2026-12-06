@@ -916,8 +916,37 @@ inline void RunConfigurationFeatureTests(MainFrame& frame, const std::filesystem
         ConfigureDocumentStyle(*tabC);
         require(tabC->Send(SCI_GETIDLESTYLING) == SC_IDLESTYLING_AFTERVISIBLE);
         require(tabC->Send(SCI_GETENDSTYLED) < tabC->Send(SCI_GETLENGTH));
+        // HWND queries used by GitBlame/LSP must configure styles without lexing the tail.
+        frame.tabs.SetActivePage(idxC);
+        frame.Refresh();
+        const auto bufferC = frame.plugins.Buffer(tabC);
+        auto queryEditor = [&]() {
+            const auto endStyled = tabC->Send(SCI_GETENDSTYLED);
+            require(endStyled < tabC->Send(SCI_GETLENGTH));
+            require(reinterpret_cast<HWND>(frame.plugins.Message(MPM_GETEDITORWINDOW, 0, 0)) == tabC->hwnd);
+            require(reinterpret_cast<HWND>(frame.plugins.Message(MPM_GETBUFFEREDITORWINDOW, bufferC, 0)) == tabC->hwnd);
+            require(tabC->Send(SCI_GETENDSTYLED) == endStyled);
+        };
+        queryEditor();
+        tabC->Send(SCI_INSERTTEXT, 0, reinterpret_cast<LPARAM>("// edited\n"));
+        queryEditor();
+
+        // Before-close queries on a deferred hidden buffer retain viewport-only styling.
+        tabA->Load({bigCpp});
+        MarkDocumentStylePending(*tabA);
+        require(reinterpret_cast<HWND>(frame.plugins.Message(MPM_GETBUFFEREDITORWINDOW, bufA, 0)) == tabA->hwnd);
+        require(!tabA->style.pendingConfigure);
+        require(tabA->Send(SCI_GETLEXER) == tabC->Send(SCI_GETLEXER));
+        require(tabA->Send(SCI_GETENDSTYLED) < tabA->Send(SCI_GETLENGTH));
+
+        // Styled consumers explicitly configure metadata and colourise their requested range.
+        MultiPadLexerMetadata metadata{};
+        require(frame.plugins.Message(MPM_GETLEXERMETADATA, 0, reinterpret_cast<LPARAM>(&metadata)) != 0);
+        require(metadata.iLexer == tabC->Send(SCI_GETLEXER));
         EnsureDocumentStyleConfigured(*tabC, true);
         require(tabC->Send(SCI_GETENDSTYLED) >= tabC->Send(SCI_GETLENGTH));
+        frame.tabs.SetActivePage(idxB);
+        frame.Refresh();
 
         // External modified XML detection & invalid XML fallback.
         {

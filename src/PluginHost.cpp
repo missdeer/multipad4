@@ -414,12 +414,12 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l) {
     case MPM_GETBUFFEREDITORWINDOW: {
         auto* doc = Document(w);
         if (!doc || doc->FastView()) return 0;
-        EnsureDocumentStyleConfigured(*doc, true);
+        EnsureDocumentStyleConfigured(*doc);
         return reinterpret_cast<LRESULT>(doc->hwnd);
     }
     case MPM_GETEDITORWINDOW:
         if (!d || d->FastView()) return 0;
-        EnsureDocumentStyleConfigured(*d, true);
+        EnsureDocumentStyleConfigured(*d);
         return reinterpret_cast<LRESULT>(d->hwnd);
     case MPM_GETLEXERMETADATA: {
         if (!d || d->FastView() || !l) return FALSE;

@@ -41,6 +41,7 @@ struct MultiPadLexerMetadata {
     unsigned stringStyleFirst, stringStyleLast;
 };
 // Returns the active full editor's native HWND, or zero if unavailable.
+// Configures pending lexer/styles without colourising to EOF; styled reads must colourise their range.
 constexpr UINT MPM_GETEDITORWINDOW = WM_USER + 1000 + 958;
 // Like NPPM_GETFULLPATHFROMBUFFERID, with an empty path for untitled buffers.
 // wParam is the buffer ID. Query length with lParam zero, or pass length + 1 wchar_t slots.
@@ -59,6 +60,7 @@ struct MultiPadBufferTitle {
 constexpr UINT MPM_GETBUFFEREDITORWINDOW = WM_USER + 1000 + 961;
 // wParam = buffer ID; returns its full editor HWND, or zero for closed/fast views.
 // HWND is borrowed and must be revalidated after document lifecycle callbacks.
+// Configures pending lexer/styles without colourising to EOF; styled reads must colourise their range.
 
 // wParam = buffer ID, lParam = BOOL; suspend built-in completion for that buffer.
 // Reset on plugin stop; does not suppress indentation or paired-character handling.
