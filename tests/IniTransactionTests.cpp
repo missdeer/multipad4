@@ -1,14 +1,29 @@
 #include <windows.h>
 DWORD WINAPI FinalPathDuringReplacement(HANDLE file, LPWSTR path, DWORD capacity, DWORD flags);
+void WINAPI RetryDelay(DWORD milliseconds);
 #define GetFinalPathNameByHandleW FinalPathDuringReplacement
+#define Sleep RetryDelay
 #include "../src/IniStore.cpp" // NOLINT(bugprone-suspicious-include): exercise the private transaction lock.
 #undef GetFinalPathNameByHandleW
+#undef Sleep
 #include <cstdio>
 #include <future>
+#include <source_location>
 #include <stdexcept>
 
 std::filesystem::path replacementTarget;
 bool replaceDuringFinalPath = false;
+HANDLE sharingBlocker = INVALID_HANDLE_VALUE;
+unsigned retryDelays = 0;
+
+void WINAPI RetryDelay(DWORD milliseconds) {
+    ++retryDelays;
+    if (sharingBlocker != INVALID_HANDLE_VALUE) {
+        CloseHandle(sharingBlocker);
+        sharingBlocker = INVALID_HANDLE_VALUE;
+    }
+    Sleep(milliseconds);
+}
 
 DWORD WINAPI FinalPathDuringReplacement(HANDLE file, LPWSTR path, DWORD capacity, DWORD flags) {
     BY_HANDLE_FILE_INFORMATION info{};
@@ -28,8 +43,9 @@ int main() try {
                            (L"MultiPad4-ini-transaction-" + std::to_wstring(GetCurrentProcessId()));
     std::filesystem::create_directories(directory);
     const auto path = directory / L"LongProfileSettings.ini";
-    auto require = [](bool condition) {
-        if (!condition) throw std::runtime_error("INI transaction assertion failed");
+    auto require = [](bool condition, const std::source_location location = std::source_location::current()) {
+        if (!condition)
+            throw std::runtime_error("INI transaction assertion failed at line " + std::to_string(location.line()));
     };
     ini::IniDocument initial;
     initial.SetRaw(L"Test", L"First", L"before");
@@ -89,6 +105,95 @@ int main() try {
     require(ini::IniDocument::LoadFromFile(path, result) == ini::IniDocument::LoadStatus::Loaded);
     require(result.GetRaw(L"Test", L"First") == L"published");
     require(result.GetRaw(L"Test", L"Second") == L"preserved");
+
+    // Hold the transaction open at a missing pathname or a partially overwritten stream.
+    const auto checkSnapshot = [&](const std::filesystem::path& target, bool missingPath) {
+        require(ini::WriteIniFileAtomic(target, initial.SerializeUtf16LE()));
+        std::future<std::wstring> reader;
+        std::promise<void> started;
+        auto ready = started.get_future();
+        bool blocked = false;
+        {
+            ini::ScopedIniMutex writer(target);
+            require(writer.IsOwned());
+            const auto hidden = std::filesystem::path(target.native() + L".hidden");
+            if (missingPath) {
+                require(MoveFileExW(target.c_str(), hidden.c_str(), 0) != FALSE);
+            } else {
+                HANDLE partial = CreateFileW(target.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                             TRUNCATE_EXISTING, 0, nullptr);
+                require(partial != INVALID_HANDLE_VALUE);
+                require(ini::WriteAllBytes(partial, "[Test]\r\nFirst=partial\r\n"));
+                CloseHandle(partial);
+            }
+            reader = std::async(std::launch::async, [&] {
+                ini::IniStore store;
+                store.SetPath(target);
+                started.set_value();
+                return store.GetRaw(L"Test", L"First");
+            });
+            ready.wait();
+            blocked = reader.wait_for(std::chrono::milliseconds(100)) == std::future_status::timeout;
+            if (missingPath) require(MoveFileExW(hidden.c_str(), target.c_str(), 0) != FALSE);
+            require(ini::WriteIniFileAtomic(target, initial.SerializeUtf16LE()));
+        }
+        require(reader.get() == L"published");
+        require(blocked);
+    };
+    checkSnapshot(path, true);
+    const auto hardLink = directory / L"hardlink.ini";
+    require(CreateHardLinkW(hardLink.c_str(), path.c_str(), nullptr) != FALSE);
+    checkSnapshot(hardLink, false);
+    const auto stream = std::filesystem::path(path.native() + L":settings");
+    HANDLE streamFile = CreateFileW(stream.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    require(streamFile != INVALID_HANDLE_VALUE);
+    CloseHandle(streamFile);
+    checkSnapshot(stream, false);
+
+    const auto checkSharingRetry = [&](const std::filesystem::path& target, DWORD shareMode) {
+        sharingBlocker = CreateFileW(target.c_str(), GENERIC_READ, shareMode, nullptr, OPEN_EXISTING, 0, nullptr);
+        require(sharingBlocker != INVALID_HANDLE_VALUE);
+        retryDelays = 0;
+        const bool saved = ini::WriteIniFileAtomic(target, initial.SerializeUtf16LE());
+        if (sharingBlocker != INVALID_HANDLE_VALUE) CloseHandle(sharingBlocker);
+        sharingBlocker = INVALID_HANDLE_VALUE;
+        require(saved && retryDelays > 0 && retryDelays <= 10);
+    };
+    const auto ordinary = directory / L"ordinary.ini";
+    require(ini::WriteIniFileAtomic(ordinary, initial.SerializeUtf16LE()));
+    checkSharingRetry(ordinary, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    checkSharingRetry(hardLink, FILE_SHARE_READ);
+    checkSharingRetry(stream, FILE_SHARE_READ);
+
+    retryDelays = 0;
+    require(!ini::RetrySharingViolation([] {
+        SetLastError(ERROR_SHARING_VIOLATION);
+        return false;
+    }));
+    require(retryDelays == 10);
+    retryDelays = 0;
+    require(!ini::RetrySharingViolation([] {
+        SetLastError(ERROR_ACCESS_DENIED);
+        return false;
+    }));
+    require(retryDelays == 0);
+    HANDLE permanentBlocker = CreateFileW(ordinary.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                          OPEN_EXISTING, 0, nullptr);
+    require(permanentBlocker != INVALID_HANDLE_VALUE);
+    const bool failedSave = ini::WriteIniFileAtomic(ordinary, "invalid replacement");
+    CloseHandle(permanentBlocker);
+    require(!failedSave);
+    require(ini::IniDocument::LoadFromFile(ordinary, result) == ini::IniDocument::LoadStatus::Loaded);
+    require(result.GetRaw(L"Test", L"First") == L"published");
+    // A fully sharing reader is compatible with atomic replacement.
+    HANDLE compatibleReader =
+        CreateFileW(ordinary.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                    OPEN_EXISTING, 0, nullptr);
+    require(compatibleReader != INVALID_HANDLE_VALUE);
+    retryDelays = 0;
+    const bool compatibleSave = ini::WriteIniFileAtomic(ordinary, initial.SerializeUtf16LE());
+    CloseHandle(compatibleReader);
+    require(compatibleSave && retryDelays == 0);
     std::filesystem::remove_all(directory);
     return 0;
 } catch (const std::exception& error) {
