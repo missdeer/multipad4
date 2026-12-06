@@ -770,6 +770,30 @@ int main(int argc, char** argv) {
             Require(receivedSeq == 250 && wakes.load() > 0);
             Require(WaitForSingleObject(transport.EventHandle(), 0) == WAIT_TIMEOUT);
         }
+        // Native retirement returns ownership immediately; pending I/O and final payload
+        // destruction complete on a worker while the transport's module stays retained.
+        {
+            wchar_t backend[16]{};
+            const DWORD length = GetEnvironmentVariableW(L"MULTIPAD4_LSP_IO", backend, 16);
+            if ((length == 8 && std::wstring_view(backend) == L"callback") ||
+                (length == 9 && std::wstring_view(backend) == L"coroutine")) {
+                HANDLE destroyed = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                Require(destroyed != nullptr);
+                const DWORD caller = GetCurrentThreadId();
+                auto lifetime = std::shared_ptr<int>(new int(0), [destroyed, caller](int* value) {
+                    delete value;
+                    Require(GetCurrentThreadId() != caller);
+                    SetEvent(destroyed);
+                });
+                auto transport = std::make_unique<Transport>(Quote(executable) + L" --idle-server",
+                                                             std::filesystem::path(executable).parent_path(),
+                                                             std::filesystem::path{}, [lifetime] {});
+                lifetime.reset();
+                Transport::Retire(std::move(transport));
+                Require(WaitForSingleObject(destroyed, 10000) == WAIT_OBJECT_0);
+                CloseHandle(destroyed);
+            }
+        }
         // Stress exit wakeup on writer/reader destruction (20 rapid cycles).
         for (int cycle = 0; cycle < 20; ++cycle) {
             Transport transport(Quote(executable) + L" --idle-server", std::filesystem::path(executable).parent_path());

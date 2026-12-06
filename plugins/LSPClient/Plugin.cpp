@@ -187,6 +187,7 @@ void Log(const std::string& text) noexcept {
 }
 struct Session {
     std::unique_ptr<Transport> transport;
+    ~Session() { Transport::Retire(std::move(transport)); }
     fs::path stderrFile;
     Json capabilities, settings;
     fs::path root;
@@ -1225,7 +1226,7 @@ void ProcessIncoming() {
                     Error(std::runtime_error(std::string(e.what()) +
                                              "; server log: " + files::ToUtf8(s->stderrFile.wstring())));
                     s->failed = true;
-                    s->transport.reset();
+                    Transport::Retire(std::move(s->transport));
                     for (auto& [id, d] : documents)
                         if (d.session == s.get()) {
                             d.opened = false;

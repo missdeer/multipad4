@@ -1,4 +1,5 @@
 #include "Transport.h"
+#include "IoContinuation.h"
 #include <vector>
 #include <sddl.h>
 
@@ -8,6 +9,54 @@ constexpr size_t MaxOutgoingMessages = 4096;
 constexpr size_t MaxIncomingMessages = 1024;
 constexpr size_t ReadBufferSize = 65536;
 } // namespace
+
+// Prepare ownership and pin the containing module before exposing a native transport.
+struct Transport::Retirement {
+    HMODULE module = nullptr;
+    PTP_WORK work = nullptr;
+    std::mutex notificationGate;
+    bool notifications = true;
+    static void CALLBACK Cleanup(PTP_CALLBACK_INSTANCE instance, void* context, PTP_WORK) noexcept {
+        auto* transport = static_cast<Transport*>(context);
+        auto& self = *transport->retirement;
+        FreeLibraryWhenCallbackReturns(instance, std::exchange(self.module, nullptr));
+        delete transport;
+    }
+    explicit Retirement(Transport& transport) {
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&Cleanup), &module))
+            throw std::runtime_error("Cannot retain LSP transport module");
+        work = CreateThreadpoolWork(Cleanup, &transport, nullptr);
+        if (!work) {
+            FreeLibrary(module);
+            throw std::runtime_error("Cannot create LSP retirement worker");
+        }
+    }
+    ~Retirement() {
+        if (work) CloseThreadpoolWork(work);
+        if (module) FreeLibrary(module);
+    }
+};
+
+void Transport::Notify() {
+    if (retirement) {
+        std::lock_guard lock(retirement->notificationGate);
+        if (retirement->notifications && onWake) onWake();
+    } else if (onWake)
+        onWake();
+}
+
+void Transport::Retire(std::unique_ptr<Transport> transport) noexcept {
+    if (!transport || !transport->retirement) return;
+    auto& retirement = *transport->retirement;
+    {
+        // Only waits for the bounded wake callback, never native I/O or JSON work.
+        std::lock_guard lock(retirement.notificationGate);
+        retirement.notifications = false;
+        transport->stopped = true;
+    }
+    auto* retired = transport.release();
+    SubmitThreadpoolWork(retired->retirement->work);
+}
 
 // Experimental backend: selected per process so the DLL and probe use identical policy.
 struct Transport::Async {
@@ -20,6 +69,7 @@ struct Transport::Async {
         DWORD error = ERROR_SUCCESS;
         size_t count = 0;
         bool pending = false;
+        IoContinuation continuation;
     } read, write;
     Decoder decoder;
     std::vector<char> bytes{std::vector<char>(ReadBufferSize)};
@@ -27,7 +77,19 @@ struct Transport::Async {
     Json sending;
     size_t written = 0;
 
-    explicit Async(Transport& transport) : owner(transport) {}
+    bool coroutine = false;
+    explicit Async(Transport& transport, bool useCoroutine) : owner(transport), coroutine(useCoroutine) {}
+    struct IoCycle {
+        Async& self;
+        bool reading;
+        bool await_ready() const noexcept { return false; }
+        void await_suspend(std::coroutine_handle<>) const noexcept { self.Process(reading); }
+        void await_resume() const noexcept {}
+    };
+    IoContinuation Loop(bool reading) {
+        while (true)
+            co_await IoCycle{*this, reading};
+    }
     static void CALLBACK Completed(PTP_CALLBACK_INSTANCE, void* context, void* overlap, ULONG result,
                                    ULONG_PTR transferred, PTP_IO) noexcept {
         auto& self = *static_cast<Async*>(context);
@@ -44,6 +106,14 @@ struct Transport::Async {
         auto& direction = reading ? self.read : self.write;
         std::lock_guard lock(direction.gate);
         if (self.owner.stopped) return;
+        if (self.coroutine)
+            direction.continuation.Resume();
+        else
+            self.Process(reading);
+    }
+    void Process(bool reading) noexcept {
+        auto& self = *this;
+        auto& direction = reading ? read : write;
         try {
             if (direction.pending) return;
             if (direction.error != ERROR_SUCCESS)
@@ -91,6 +161,10 @@ struct Transport::Async {
         }
     }
     void Start() {
+        if (coroutine) {
+            read.continuation = Loop(true);
+            write.continuation = Loop(false);
+        }
         read.work = CreateThreadpoolWork(Work, this, nullptr);
         write.work = CreateThreadpoolWork(Work, this, nullptr);
         read.io = CreateThreadpoolIo(owner.output, Completed, this, nullptr);
@@ -193,7 +267,7 @@ void Transport::Receive(Decoder& decoder, const char* bytes, DWORD count) {
             notify = true;
         }
     });
-    if (notify && onWake) onWake();
+    if (notify) Notify();
 }
 
 void Transport::Fail(const char* message) {
@@ -208,7 +282,7 @@ void Transport::Fail(const char* message) {
         if (wakeEvent) SetEvent(wakeEvent);
     }
     wake.notify_all();
-    if (notify && onWake) onWake();
+    if (notify) Notify();
 }
 
 Transport::Transport(const std::wstring& command, const std::filesystem::path& root,
@@ -221,9 +295,11 @@ Transport::Transport(const std::wstring& command, const std::filesystem::path& r
         wakeEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (!wakeEvent) throw std::runtime_error("Cannot create LSP wake event");
         wchar_t backend[16]{};
-        if (GetEnvironmentVariableW(L"MULTIPAD4_LSP_IO", backend, 16) == 8 &&
-            std::wstring_view(backend) == L"callback") {
-            async = std::make_unique<Async>(*this);
+        const DWORD backendLength = GetEnvironmentVariableW(L"MULTIPAD4_LSP_IO", backend, 16);
+        const bool coroutine = backendLength == 9 && std::wstring_view(backend) == L"coroutine";
+        if (coroutine || (backendLength == 8 && std::wstring_view(backend) == L"callback")) {
+            retirement = std::make_unique<Retirement>(*this);
+            async = std::make_unique<Async>(*this, coroutine);
             NamedPipe(input, childIn, false);
             NamedPipe(output, childOut, true);
         } else if (!CreatePipe(&childIn, &input, &security, 0) || !CreatePipe(&output, &childOut, &security, 0) ||

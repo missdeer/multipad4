@@ -37,7 +37,11 @@ separately bounded active requests/decoder storage. The existing wake/event and
 plugin timeout, stale-response, encoding, sync and format-before-save policies
 are unchanged. Shutdown publishes stopped, takes direction gates, cancels pending
 requests, waits for I/O callbacks, then cancels/joins work callbacks before
-releasing buffers and handles. This preserves background retirement by callers.
+releasing buffers and handles. At this revision plugin callers destroy Transport directly, so this drain can
+run on the UI. The [#222 follow-up](LSP_COROUTINE_COMPARISON.md) corrects the earlier
+background-retirement claim and adds identical off-UI retirement to opt-in B/C.
+The historical measurements below still describe this revision, not that later
+retirement implementation.
 
 ## Reproduction and measurement policy
 

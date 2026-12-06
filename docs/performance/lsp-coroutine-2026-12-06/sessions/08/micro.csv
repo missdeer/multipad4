@@ -1,0 +1,7 @@
+frame_allocations,1
+frame_bytes,64
+suspend_resume_ns,3.6359
+ready_await_ns,0.262
+create_destroy_ns,61.632
+cross_thread_roundtrip_ns,401.18
+lifetime_interleavings,passed

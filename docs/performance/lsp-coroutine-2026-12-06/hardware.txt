@@ -1,0 +1,11 @@
+
+Name                      : 12th Gen Intel(R) Core(TM) i9-12900HK
+NumberOfLogicalProcessors : 20
+
+
+
+Caption     : Microsoft Windows 11 Pro
+Version     : 10.0.26300
+BuildNumber : 26300
+
+
