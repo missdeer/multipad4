@@ -45,10 +45,15 @@ void Verify(files::Encoding encoding, const std::string& text) {
     large::Search acrossBlocks(spanning->Capture(), encoding, {L"(word)([0-9]+)(?= suffix)", true, true});
     auto tail = acrossBlocks.Next(0, spanning->Size()); Require(tail && acrossBlocks.Utf8(tail->start, tail->end - tail->start) == "word123");
 }
+#include "LazySearchMappingTests.h"
 int main(int argc, char**) {
     try {
-        for (auto encoding : {files::Encoding::Utf8, files::Encoding::Utf16LEPlain, files::Encoding::Utf16BEPlain}) Verify(encoding, "中😀 word123\r\nline");
-        for (auto page : {932u, 54936u}) if (IsValidCodePage(page)) Verify(files::FromCodePage(page), page == 932 ? "ソ word123\r\nline" : "中😀 word123\r\nline");
+        VerifyUnsupportedSearchMappings();
+        for (auto encoding : {files::Encoding::Utf8, files::Encoding::Utf16LEPlain, files::Encoding::Utf16BEPlain})
+            Verify(encoding, "中😀 word123\r\nline");
+        for (auto page : {932u, 54936u})
+            if (IsValidCodePage(page))
+                Verify(files::FromCodePage(page), page == 932 ? "ソ word123\r\nline" : "中😀 word123\r\nline");
         // Invalid bytes are deferred until reached, even after a successful early match.
         for (auto page : {65001u, 932u, 54936u}) {
             if (!IsValidCodePage(page)) continue;

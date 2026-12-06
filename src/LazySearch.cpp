@@ -88,6 +88,14 @@ struct Reader {
         if (independent) session = std::make_unique<Document::ReadSession>(snapshot);
         BindEncoding(codec);
     }
+    bool SupportsMapping() const {
+        // Lead-byte tables cannot describe stateful or other variable-width encodings (including ISCII).
+        return !files::IsStatefulCodePage(codePage) && (leadTable.isGb18030 || leadTable.maxCharSize == 1 ||
+                                                        (leadTable.maxCharSize == 2 && leadTable.hasLeadBytes));
+    }
+    void CheckMapping() const {
+        if (!SupportsMapping()) throw std::runtime_error("Unsupported code-page mapping in search input.");
+    }
     void Check() const {
         if (cancel && cancel->load(std::memory_order_relaxed)) throw std::runtime_error("Search cancelled.");
     }
@@ -549,23 +557,27 @@ struct Search::Impl {
     void EnsureWideOffsets() {
         if (!wideOffsets.empty() || reader.width == 2 || literalAscii) return;
         size_t byte = 0, character = 0;
-        wideOffsets.resize(literalWide.size() + 1);
+        std::vector<uint32_t> offsets;
+        offsets.swap(wideOffsets);
+        offsets.resize(literalWide.size() + 1);
         while (byte < literalBytes.size()) {
+            if (character >= literalWide.size()) throw std::runtime_error("Invalid character mapping in search input.");
             const auto c = static_cast<unsigned char>(literalBytes[byte]);
             const size_t width = reader.utf8 ? (c < 0x80   ? 1
                                                 : c < 0xE0 ? 2
                                                 : c < 0xF0 ? 3
                                                            : 4)
                                              : reader.leadTable.CharWidth(literalBytes, byte);
-            wideOffsets[character++] = static_cast<uint32_t>(byte);
+            offsets[character++] = static_cast<uint32_t>(byte);
             if (character < literalWide.size() && literalWide[character - 1] >= 0xD800 &&
                 literalWide[character - 1] <= 0xDBFF && literalWide[character] >= 0xDC00 &&
                 literalWide[character] <= 0xDFFF)
-                wideOffsets[character++] = static_cast<uint32_t>(byte);
+                offsets[character++] = static_cast<uint32_t>(byte);
             byte += width;
         }
         if (character != literalWide.size()) throw std::runtime_error("Invalid character mapping in search input.");
-        wideOffsets.back() = static_cast<uint32_t>(literalBytes.size());
+        offsets.back() = static_cast<uint32_t>(literalBytes.size());
+        wideOffsets = std::move(offsets);
     }
     size_t TailByteOffset(size_t targetWide) {
         if (!wideOffsets.empty() || reader.width == 2 || literalAscii)
@@ -811,6 +823,8 @@ struct Search::Impl {
         : reader(std::move(snapshot), encoding, cancel, independentReads), options(std::move(value)),
           fastLiteral(!options.regex && options.matchCase && !options.wholeWord && !options.wordStart && !reader.dbcs) {
         if (options.pattern.size() > INT_MAX) throw std::runtime_error("Search expression is too long.");
+        // Decode-only consumers do not need a compiled expression or an encodable native needle.
+        if (!reader.SupportsMapping()) return;
         try {
             boost::wregex::flag_type flags = options.regex ? boost::wregex::ECMAScript : boost::wregex::literal;
             if (!options.matchCase) flags |= boost::wregex::icase;
@@ -986,12 +1000,14 @@ void Search::Rebase(Document::Snapshot snapshot) {
     impl->reverseRegex.reset();
 }
 Position Search::Advance(Position position, bool backwards) const {
+    impl->reader.CheckMapping();
     return impl->reader.Advance(position, backwards);
 }
 Position Search::Size() const {
     return impl->reader.Size();
 }
 std::optional<SearchHit> Search::Next(Position start, Position limit, bool backwards) {
+    impl->reader.CheckMapping();
     const auto size = Size();
     if (start > size || limit > size || (!backwards && start > limit) || (backwards && start < limit)) return {};
     const auto workers = impl->Workers(backwards ? start - limit : limit - start);
@@ -1081,6 +1097,7 @@ std::optional<SearchHit> Search::Next(Position start, Position limit, bool backw
     return last;
 }
 void Search::Enumerate(Position first, Position limit, HitArchive& hits) {
+    impl->reader.CheckMapping();
     if (first > limit || limit > Size() || impl->options.pattern.empty()) return;
     const auto workers = impl->Workers(limit - first);
     if (workers == 1) {
