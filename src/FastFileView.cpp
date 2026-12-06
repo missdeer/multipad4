@@ -10,6 +10,7 @@
 namespace {
 constexpr size_t WindowBytes = 128 * 1024, LookBehind = 32 * 1024;
 constexpr int ScrollRange = 1000000;
+constexpr UINT TaskCompleted = WM_APP + 0x270;
 bool Utf16(files::Encoding e) {
     return e == files::Encoding::Utf16LE || e == files::Encoding::Utf16BE || e == files::Encoding::Utf16LEPlain ||
            e == files::Encoding::Utf16BEPlain;
@@ -698,6 +699,8 @@ void FastFileView::Redo() {
     }
 }
 void FastFileView::CancelTask() {
+    if (completionWakeup) completionWakeup->Invalidate();
+    completionWakeup.reset();
     ++workVersion;
     pendingAction.reset();
     worker.Reset();
@@ -724,20 +727,41 @@ void FastFileView::StartPending() {
     if (!permit) return;
     if (!permit->HasCapacity()) return;
     auto request = *pendingAction;
-    worker = work::SearchTask<TaskResult>(std::move(permit), [request = std::move(request)](const auto& stop) {
-        TaskResult completed;
-        completed.snapshot = request.snapshot;
-        try {
-            completed = request.action(request.snapshot, stop);
+    completionWakeup = std::make_shared<CompletionWakeup>(window, TaskCompleted);
+    bool notify = true;
+#ifdef MULTIPAD4_TESTING
+    notify = NotificationTestHooks::enabled;
+#endif
+    worker = work::SearchTask<TaskResult>(
+        std::move(permit),
+        [request = std::move(request)](const auto& stop) {
+            TaskResult completed;
             completed.snapshot = request.snapshot;
-        } catch (const std::exception& error) {
-            completed.error = error.what();
-        } catch (...) {
-            completed.error = "Search failed.";
-        }
-        return completed;
-    });
-    if (worker.Valid()) pendingAction.reset();
+            try {
+                completed = request.action(request.snapshot, stop);
+                completed.snapshot = request.snapshot;
+            } catch (const std::exception& error) {
+                completed.error = error.what();
+            } catch (...) {
+                completed.error = "Search failed.";
+            }
+#ifdef MULTIPAD4_TESTING
+            if (NotificationTestHooks::measuring) NotificationTestHooks::finished = std::chrono::steady_clock::now();
+#endif
+            return completed;
+        },
+        {},
+        [wakeup = completionWakeup, notify] {
+            if (notify) wakeup->Notify();
+        });
+    if (worker.Valid()) {
+        pendingAction.reset();
+        // Admission keeps its 10 ms retry; an admitted task only needs a lost-post fallback.
+        SetTimer(window, 41, 1000, nullptr);
+#ifdef MULTIPAD4_TESTING
+        if (!NotificationTestHooks::enabled) SetTimer(window, 41, 10, nullptr);
+#endif
+    }
 }
 void FastFileView::CompleteTask() {
     if (!model) return;
@@ -757,6 +781,9 @@ void FastFileView::CompleteTask() {
     }
     if (completed.apply) {
         completed.apply();
+#ifdef MULTIPAD4_TESTING
+        if (NotificationTestHooks::measuring) NotificationTestHooks::applied = std::chrono::steady_clock::now();
+#endif
         return;
     }
     if (!completed.match) {
@@ -766,6 +793,9 @@ void FastFileView::CompleteTask() {
     }
     ShowSelection(completed.match->position, completed.match->length);
     SetWindowTextW(label, readOnly ? L"Large file · Read only" : L"Large file · Editable on demand");
+#ifdef MULTIPAD4_TESTING
+    if (NotificationTestHooks::measuring) NotificationTestHooks::applied = std::chrono::steady_clock::now();
+#endif
 }
 void FastFileView::StartGoToLine(large::Position line) {
     Launch([line](const auto& snapshot, const auto& stop) -> TaskResult {
@@ -1166,7 +1196,23 @@ LRESULT CALLBACK FastFileView::WindowProc(HWND window, UINT message, WPARAM w, L
     }
     if (!self) return DefWindowProcW(window, message, w, l);
     try {
+        if (message == WM_NCDESTROY) {
+            self->CancelTask();
+            self->window = nullptr;
+            SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+            return DefWindowProcW(window, message, w, l);
+        }
+        if (message == TaskCompleted) {
+#ifdef MULTIPAD4_TESTING
+            ++NotificationTestHooks::notifications;
+#endif
+            if (self->completionWakeup && self->completionWakeup->identity == w) self->CompleteTask();
+            return 0;
+        }
         if (message == WM_TIMER && w == 41) {
+#ifdef MULTIPAD4_TESTING
+            ++NotificationTestHooks::timers;
+#endif
             self->CompleteTask();
             return 0;
         }

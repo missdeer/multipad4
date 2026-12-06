@@ -1,0 +1,19 @@
+Baseline: ae6cac6647f602938af17d984d1221f56a3775ff.
+Final wrapper build passed, including production and testing executables.
+clang-format --dry-run --Werror passed for all changed/new C++ files and hook include.
+clang-tidy: local tmp/tidy compilation DB derived only from this worktree's cmake-msvc-build/compile_commands.json.
+Only /Yu, /Fp and /FI switches naming cmake_pch were removed for analysis.
+Production/test source entries analyzed; final logs accompany this file.
+Four chapter groups reviewed: P/I/F; C/R/GSL; ES/Con/T/SL/CPL; Per/CP/E/SF/NL/Pro.
+Main review also covered Enum/A/NR (no relevant new enums, architectural rules or negative-rule violations).
+Found and fixed: callback control flag data race (captured per task); timeout guard cleanup deadlock (scoped guards).
+Pre-commit consolidation also guarded candidate timestamp stores when measurement is disabled; CP/E/Per recheck found no flag-publication race.
+Required chapter rechecks passed, with no remaining findings.
+Final timing-enable move was self-rechecked after the agent service declined a followup with a thread-limit error.
+Final benchmark shows frame and mapped MDI client, requires visible editor and actual WM_PAINT.
+20 retained independent visible sessions passed, 80 observations each: 1600 total.
+Every retained process also passed controlled onDone-tail blocking and the complete callback-candidate autosave regression suite.
+Focused CTest: autosave_capture, search_retirement, large_file_integration, completion_notification, search_retirement_ui passed.
+Screening full suite (compile/analysis overlap, excluded as final acceptance): 71/72; editor_integration timed out at 60s.
+Final full-suite evidence is posted on the PR/issue before merge.
+No local MinGW, cold-cache, SMB, ETW/kernel attribution, hardware-input or compositor-presentation measurement.

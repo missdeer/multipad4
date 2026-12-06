@@ -9,6 +9,7 @@
 #include <limits>
 #include <chrono>
 #include "ThreadPool.h"
+#include "SearchWork.h"
 #include <shlobj.h>
 namespace {
 constexpr size_t NormalCount = 6, ForcedCount = NormalCount + 2;
@@ -166,6 +167,9 @@ void ApplyRecovery(MainFrame& frame, EditorDocument& document, const RecoveryReq
     state.lastRecoveryRevision = request.revision;
     state.lastRecoveryEncoding = static_cast<unsigned>(request.encoding);
     state.lastRecoveryEol = request.eol;
+#ifdef MULTIPAD4_AUTOSAVE_TEST_HOOKS
+    if (autosavetest::measureCompletion) autosavetest::applied = std::chrono::steady_clock::now();
+#endif
 }
 } // namespace
 struct AutoSaveTask {
@@ -176,6 +180,11 @@ struct AutoSaveTask {
     bool retired = false, keepBackup = true;
     size_t captureBytes = 256 * 1024;
     work::Task<RecoveryOutcome> write;
+#ifdef MULTIPAD4_AUTOSAVE_TEST_HOOKS
+    bool completionExperiment = false;
+    std::optional<RecoveryOutcome> completion;
+    std::exception_ptr completionError;
+#endif
     ~AutoSaveTask() {
         if (write.Valid()) try {
                 auto outcome = write.Get();
@@ -252,7 +261,15 @@ void PumpDocumentBackup(MainFrame& frame) {
             continue;
         }
         try {
-            auto outcome = task.write.Get();
+            auto outcome = [&] {
+#ifdef MULTIPAD4_AUTOSAVE_TEST_HOOKS
+                if (task.completionExperiment) {
+                    if (task.completionError) std::rethrow_exception(task.completionError);
+                    return task.completion.value();
+                }
+#endif
+                return task.write.Get();
+            }();
             const auto found = frame.tabs.documentsById.find(task.identity);
             if (!task.retired && found != frame.tabs.documentsById.end() && found->second->path == task.request.path)
                 ApplyRecovery(frame, *found->second, task.request, outcome, false);
@@ -260,6 +277,9 @@ void PumpDocumentBackup(MainFrame& frame) {
                 DeleteSnapshot(outcome.path);
         } catch (const std::exception&) {
         }
+#ifdef MULTIPAD4_AUTOSAVE_TEST_HOOKS
+        if (task.completionExperiment) work::RetireOwner(std::move(*it));
+#endif
         it = frame.runtime.autoSaveWrites.erase(it);
     }
     if (!frame.runtime.autoSaveTask && (frame.settings.Get(IDM_SET_FILE_AUTOSAVE, 6) & 1)) QueueDocumentBackups(frame);
@@ -306,8 +326,31 @@ void PumpDocumentBackup(MainFrame& frame) {
             static_cast<size_t>((std::clamp)(count * (0.25 / (std::max)(elapsed, 0.001)), 65536.0, 1048576.0));
         if (std::chrono::steady_clock::now() >= deadline || captured >= 8 * 1024 * 1024) return;
     }
-    task->write =
-        work::Submit([request = task->request, text = std::move(task->text)] { return WriteRecovery(request, text); });
+#ifdef MULTIPAD4_AUTOSAVE_TEST_HOOKS
+    task->completionExperiment = autosavetest::completionExperiment;
+    if (task->completionExperiment) {
+        task->write = work::Submit(
+            [owner = task.get(), text = std::move(task->text)] {
+                try {
+                    auto outcome = WriteRecovery(owner->request, text);
+                    owner->completion = outcome;
+                    if (autosavetest::measureCompletion) autosavetest::writeFinished = std::chrono::steady_clock::now();
+                    return outcome;
+                } catch (...) {
+                    owner->completionError = std::current_exception();
+                    throw;
+                }
+            },
+            work::Queue::Background, autosavetest::notifyCompletion);
+    } else
+#endif
+        task->write = work::Submit([request = task->request, text = std::move(task->text)] {
+            auto outcome = WriteRecovery(request, text);
+#ifdef MULTIPAD4_AUTOSAVE_TEST_HOOKS
+            if (autosavetest::measureCompletion) autosavetest::writeFinished = std::chrono::steady_clock::now();
+#endif
+            return outcome;
+        });
     frame.runtime.autoSaveWrites.push_back(task);
     frame.runtime.autoSaveTask.reset();
 }

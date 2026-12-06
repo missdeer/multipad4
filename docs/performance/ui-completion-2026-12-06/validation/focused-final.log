@@ -1,0 +1,15 @@
+Test project D:/Shareware/multipad4/.worktree/issue-225/cmake-msvc-build
+    Start 14: autosave_capture
+1/5 Test #14: autosave_capture .................   Passed    2.51 sec
+    Start 32: search_retirement
+2/5 Test #32: search_retirement ................   Passed    0.40 sec
+    Start 41: large_file_integration
+3/5 Test #41: large_file_integration ...........   Passed   13.20 sec
+    Start 42: completion_notification
+4/5 Test #42: completion_notification ..........   Passed    0.19 sec
+    Start 44: search_retirement_ui
+5/5 Test #44: search_retirement_ui .............   Passed    1.87 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Total Test time (real) =  18.20 sec
