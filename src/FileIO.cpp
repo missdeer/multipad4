@@ -806,7 +806,8 @@ size_t ChunkEnd(std::string_view bytes, Encoding encoding, bool last) {
     if (last) return bytes.size();
     size_t end = bytes.size() - SampleLookahead;
     if (encoding == Encoding::Utf8 || encoding == Encoding::Utf8Bom) {
-        while (end && (static_cast<unsigned char>(bytes[end]) & 0xC0) == 0x80)
+        const size_t boundary = end;
+        while (end && boundary - end < 3 && (static_cast<unsigned char>(bytes[end]) & 0xC0) == 0x80)
             --end;
     } else if (encoding == Encoding::Utf16LE || encoding == Encoding::Utf16BE || encoding == Encoding::Utf16LEPlain ||
                encoding == Encoding::Utf16BEPlain) {
@@ -991,6 +992,7 @@ Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const 
             sampleStillValid = false;
             auto bytes = input.View(offset, ConversionChunk + SampleLookahead);
             auto count = ChunkEnd(bytes, encoding, offset + bytes.size() == input.size);
+            if (!count) throw InvalidByteSequence("Invalid byte sequence for selected encoding.");
 #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
             input.Prefetch(offset + count);
 #endif
@@ -1031,6 +1033,7 @@ Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const 
             count = ChunkEnd(bytes, encoding, offset + bytes.size() == input.size);
             bytes = bytes.substr(0, count);
         }
+        if (!count) throw InvalidByteSequence("Invalid byte sequence for selected encoding.");
 #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
         input.Prefetch(offset + count);
 #endif

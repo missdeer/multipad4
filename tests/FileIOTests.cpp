@@ -38,6 +38,40 @@ int wmain(int argc, wchar_t** argv) {
             Require(stats.sourceBytes == raw.size(), "Forced read still copied a detection probe");
             if (failed) Require(files::DetectSample(raw, true, {false, false, files::Encoding::Utf8}).encoding == files::Latin1, "Sample detection lost invalid UTF8 fallback semantics");
         }
+        // More than one conversion block of continuation bytes must fail or fall back, never stall.
+        for (const auto& prefix : {std::string(), std::string("\xEF\xBB\xBF"), std::string(1024 * 1024, 'a'),
+                                   "\xEF\xBB\xBF" + std::string(1024 * 1024, 'a')}) {
+            const auto raw = prefix + std::string(17 * 1024 * 1024, '\x80');
+            {
+                std::ofstream out(path, std::ios::binary);
+                out.write(raw.data(), raw.size());
+            }
+            for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped}) {
+                for (bool forced : {false, true}) {
+                    files::ReadOptions options{false, true, files::Latin1, backend};
+                    std::string output;
+                    bool rejected = false;
+                    size_t callbacks = 0;
+                    auto encoding = files::Encoding::Utf8;
+                    try {
+                        encoding = files::ReadChunks(
+                            path,
+                            [&](std::string_view chunk) {
+                                ++callbacks;
+                                output += chunk;
+                            },
+                            options, forced ? std::optional{files::Encoding::Utf8} : std::nullopt);
+                    } catch (const std::runtime_error&) {
+                        rejected = true;
+                    }
+                    if (forced || prefix.starts_with("\xEF\xBB\xBF"))
+                        Require(rejected && callbacks == 0, "Invalid UTF-8 continuation run was accepted or delivered");
+                    else
+                        Require(!rejected && encoding == files::Latin1 && files::Encode({output, encoding}) == raw,
+                                "Continuation run fallback changed bytes");
+                }
+            }
+        }
         for (const auto encoding : {files::Encoding::Utf16LEPlain, files::Encoding::Utf16BEPlain}) {
             files::WriteAtomic(path, {"plain UTF16 中文\r\n", encoding}); std::string output;
             Require(files::ReadChunks(path, [&](auto value) { output += value; }) == encoding && output == "plain UTF16 中文\r\n", "UTF16 probe validation changed");
@@ -112,8 +146,9 @@ int wmain(int argc, wchar_t** argv) {
             }
         }
         // Exercise UTF-8 characters across both worker partitions and I/O blocks.
-        auto parallelText = std::string(16 * 1024 * 1024 + 37, 'a');
-        for (size_t boundary : {size_t(4 * 1024 * 1024), size_t(8 * 1024 * 1024), size_t(12 * 1024 * 1024), size_t(16 * 1024 * 1024)})
+        auto parallelText = std::string(17 * 1024 * 1024 + 37, 'a');
+        for (size_t boundary : {size_t(1024 * 1024), size_t(17 * 1024 * 1024 - 1), size_t(4 * 1024 * 1024),
+                                size_t(8 * 1024 * 1024), size_t(12 * 1024 * 1024), size_t(16 * 1024 * 1024)})
             parallelText.replace(boundary - 1, 4, "\xF0\x9F\x98\x80");
         files::WriteAtomic(path, {parallelText});
         for (auto backend : {files::ReadBackend::Mapped, files::ReadBackend::Buffered}) {
