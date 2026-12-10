@@ -3,6 +3,7 @@
 #include "StyleDialogTests.h"
 #include "../src/MainFrame.h"
 #include "QAArtifacts.h"
+#include "RuntimeDialogTests.h"
 #include <source_location>
 
 inline void RunMDILayoutTests(MainFrame& frame) {
@@ -357,8 +358,69 @@ inline void RunPerTabCloseTest(MainFrame& frame) {
     require(frame.Close(0));
 }
 
+inline void RunTabDoubleClickCloseTest(MainFrame& frame) {
+    auto require = [](bool ok, std::source_location where = std::source_location::current()) {
+        if (!ok) throw std::runtime_error("Tab double-click close assertion at line " + std::to_string(where.line()));
+    };
+    auto* target = frame.NewDocument();
+    require(target && frame.NewDocument());
+    const HWND targetTab = frame.tabs.GetPageHWND(0);
+    const HWND peer = frame.tabs.GetPageHWND(1);
+    auto& control = frame.GetMDITabCtrl();
+    require((GetClassLongW(control, GCL_STYLE) & CS_DBLCLKS) != 0);
+    RECT first{}, second{};
+    require(control.GetItemRect(0, &first) && control.GetItemRect(1, &second));
+    const int y = (first.top + first.bottom) / 2;
+    const LPARAM label = MAKELPARAM(first.left + 4, y);
+    const LPARAM blank = MAKELPARAM(second.right + 4, y);
+    const auto click = [&](UINT down, LPARAM point) {
+        control.SendMessage(down, MK_LBUTTON, point);
+        control.SendMessage(WM_LBUTTONUP, 0, point);
+    };
+    MSG close{};
+    click(WM_LBUTTONDOWN, blank);
+    click(WM_LBUTTONDBLCLK, blank);
+    require(!PeekMessageW(&close, frame, WM_CLOSE_TAB, WM_CLOSE_TAB, PM_REMOVE));
+    click(WM_LBUTTONDOWN, label);
+    click(WM_LBUTTONDBLCLK, blank);
+    require(!PeekMessageW(&close, frame, WM_CLOSE_TAB, WM_CLOSE_TAB, PM_REMOVE));
+
+    control.SendMessage(WM_LBUTTONDOWN, MK_LBUTTON, label);
+    control.SendMessage(WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(first.left + 4, y + GetSystemMetrics(SM_CYDRAG)));
+    control.SendMessage(WM_LBUTTONUP, 0, label);
+    click(WM_LBUTTONDBLCLK, label);
+    require(!PeekMessageW(&close, frame, WM_CLOSE_TAB, WM_CLOSE_TAB, PM_REMOVE));
+
+    control.SendMessage(WM_LBUTTONDOWN, MK_LBUTTON, label);
+    require(control.MoveItem(0, 1));
+    control.SendMessage(WM_LBUTTONUP, 0, label);
+    click(WM_LBUTTONDBLCLK, label);
+    require(!PeekMessageW(&close, frame, WM_CLOSE_TAB, WM_CLOSE_TAB, PM_REMOVE));
+    require(control.MoveItem(1, 0));
+
+    target->Send(SCI_ADDTEXT, 1, reinterpret_cast<LPARAM>("x"));
+    const auto requestClose = [&] {
+        frame.tabs.SetActivePage(1);
+        click(WM_LBUTTONDOWN, label);
+        require(frame.Active() == target && !PeekMessageW(&close, frame, WM_CLOSE_TAB, WM_CLOSE_TAB, PM_REMOVE));
+        click(WM_LBUTTONDBLCLK, label);
+        require(PeekMessageW(&close, frame, WM_CLOSE_TAB, WM_CLOSE_TAB, PM_REMOVE) != FALSE);
+        require(reinterpret_cast<HWND>(close.wParam) == targetTab);
+    };
+    requestClose();
+    runtimedialogtest::Run(
+        frame, [&] { DispatchMessageW(&close); }, [](HWND dialog) { PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0); });
+    require(frame.tabs.GetPageCount() == 2 && frame.Active() == target && target->Send(SCI_GETMODIFY));
+    target->Send(SCI_SETSAVEPOINT);
+    requestClose();
+    DispatchMessageW(&close);
+    require(frame.tabs.GetPageCount() == 1 && frame.tabs.GetPageHWND(0) == peer);
+    require(frame.Close(0));
+}
+
 inline void RunTabCloseTests(MainFrame& frame, const std::filesystem::path& dir) {
     RunPerTabCloseTest(frame);
+    RunTabDoubleClickCloseTest(frame);
     auto require = [](bool ok, std::source_location where = std::source_location::current()) {
         if (!ok) throw std::runtime_error("Tab close assertion at line " + std::to_string(where.line()));
     };

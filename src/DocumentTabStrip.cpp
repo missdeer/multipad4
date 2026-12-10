@@ -609,8 +609,18 @@ LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARA
         RestoreDC(dc, saved);
         return result;
     }
-    case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK: {
+        // The native double-click belongs to the control, which can contain several tabs.
+        const HWND clicked = tabs.clickedTab;
+        tabs.clickedTab = nullptr;
+        if (clicked && clicked == tabs.ChildAt(tabs.HitTest(point))) {
+            ::PostMessageW(tabs.frame, WM_CLOSE_TAB, reinterpret_cast<WPARAM>(clicked), 0);
+            return 0;
+        }
+        break;
+    }
+    case WM_LBUTTONDOWN: {
+        tabs.clickedTab = nullptr;
         if (const HWND child = tabs.TabCloseAt(point)) {
             const HWND old = tabs.hotClose;
             tabs.pressedClose = tabs.hotClose = child;
@@ -618,12 +628,13 @@ LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARA
             tabs.InvalidateCloses(old, child);
             return 0;
         }
-        if (message == WM_LBUTTONDBLCLK) break;
+        const HWND clicked = tabs.ChildAt(tabs.HitTest(point));
         const auto result = DefSubclassProc(window, message, w, l);
-        tabs.dragIndex = tabs.HitTest(point);
+        tabs.dragIndex = tabs.IndexOf(clicked);
         tabs.dragOrigin = point;
         if (tabs.dragIndex >= 0) {
             SetCapture(window);
+            tabs.clickedTab = clicked;
             tabs.InvalidateCloses(tabs.hotClose);
         }
         return result;
@@ -666,12 +677,18 @@ LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARA
             if (child == tabs.hotClose) ::PostMessageW(tabs.frame, WM_CLOSE_TAB, reinterpret_cast<WPARAM>(child), 0);
             return 0;
         }
-        if (GetCapture() == window) ReleaseCapture();
+        if (GetCapture() == window) {
+            const HWND clicked = tabs.clickedTab;
+            const bool sameTab = clicked && !tabs.dragging && clicked == tabs.ChildAt(tabs.HitTest(point));
+            ReleaseCapture();
+            if (sameTab) tabs.clickedTab = clicked;
+        }
         break;
     case WM_CAPTURECHANGED: {
         const HWND old = tabs.pressedClose;
         const bool wasDragging = tabs.dragIndex >= 0;
         tabs.pressedClose = nullptr;
+        tabs.clickedTab = nullptr;
         tabs.dragIndex = -1;
         tabs.dragging = false;
         tabs.InvalidateCloses(old, wasDragging ? tabs.hotClose : nullptr);
