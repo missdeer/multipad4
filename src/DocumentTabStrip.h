@@ -64,6 +64,6 @@ class DocumentTabStrip {
     POINT dragOrigin{};
     std::vector<HWND> order;
     std::unordered_map<HWND, int> positions;
-    HWND pressedClose = nullptr, hotClose = nullptr;
+    HWND pressedClose = nullptr, hotClose = nullptr, clickedTab = nullptr;
     bool dragging = false;
 };
