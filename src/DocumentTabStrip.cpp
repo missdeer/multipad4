@@ -609,17 +609,9 @@ LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARA
         RestoreDC(dc, saved);
         return result;
     }
+    case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK: {
-        // The native double-click belongs to the control, which can contain several tabs.
-        const HWND clicked = tabs.clickedTab;
-        tabs.clickedTab = nullptr;
-        if (clicked && clicked == tabs.ChildAt(tabs.HitTest(point))) {
-            ::PostMessageW(tabs.frame, WM_CLOSE_TAB, reinterpret_cast<WPARAM>(clicked), 0);
-            return 0;
-        }
-        break;
-    }
-    case WM_LBUTTONDOWN: {
+        const HWND firstClick = tabs.clickedTab;
         tabs.clickedTab = nullptr;
         if (const HWND child = tabs.TabCloseAt(point)) {
             const HWND old = tabs.hotClose;
@@ -627,6 +619,14 @@ LRESULT CALLBACK DocumentTabStrip::TabProcedure(HWND window, UINT message, WPARA
             SetCapture(window);
             tabs.InvalidateCloses(old, child);
             return 0;
+        }
+        if (message == WM_LBUTTONDBLCLK) {
+            // The native double-click belongs to the control, which can contain several tabs.
+            if (firstClick && firstClick == tabs.ChildAt(tabs.HitTest(point))) {
+                ::PostMessageW(tabs.frame, WM_CLOSE_TAB, reinterpret_cast<WPARAM>(firstClick), 0);
+                return 0;
+            }
+            break;
         }
         const HWND clicked = tabs.ChildAt(tabs.HitTest(point));
         const auto result = DefSubclassProc(window, message, w, l);

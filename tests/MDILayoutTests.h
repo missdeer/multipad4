@@ -355,7 +355,15 @@ inline void RunPerTabCloseTest(MainFrame& frame) {
     require(reinterpret_cast<HWND>(close.wParam) == inactive && frame.MDIGetActive() == active);
     DispatchMessageW(&close);
     require(frame.tabs.GetPageCount() == 1 && frame.MDIGetActive() == active);
-    require(frame.Close(0));
+    require(control.GetItemRect(0, &tab) != FALSE);
+    const LPARAM nextButton = MAKELPARAM(tab.right - MulDiv(10, control.TitleDpi(), 96), (tab.top + tab.bottom) / 2);
+    control.SendMessage(WM_LBUTTONDBLCLK, MK_LBUTTON, nextButton);
+    require(!PeekMessageW(&close, frame, WM_CLOSE_TAB, WM_CLOSE_TAB, PM_REMOVE));
+    control.SendMessage(WM_LBUTTONUP, 0, nextButton);
+    require(PeekMessageW(&close, frame, WM_CLOSE_TAB, WM_CLOSE_TAB, PM_REMOVE) != FALSE);
+    require(reinterpret_cast<HWND>(close.wParam) == active);
+    DispatchMessageW(&close);
+    require(frame.tabs.GetPageCount() == 0);
 }
 
 inline void RunTabDoubleClickCloseTest(MainFrame& frame) {
