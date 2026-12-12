@@ -11,10 +11,12 @@
 #include <unordered_map>
 #include "StatusStatistics.h"
 #include "SimdText.h"
-namespace files {
+namespace files
+{
 struct ReplacePattern;
 }
-struct SearchState {
+struct SearchState
+{
     std::wstring findText, replaceText;
     int flags = 0;
     bool wrap = true;
@@ -26,7 +28,8 @@ struct SearchState {
     LRESULT lastMatchStart = -1, lastMatchEnd = -1;
     size_t matches = 0;
 };
-struct SearchMatch {
+struct SearchMatch
+{
     LRESULT start = 0, end = 0, line = 0, lineStart = 0;
     std::shared_ptr<const std::string> source;
     std::shared_ptr<const large::Document::Snapshot> mappedSource;
@@ -37,22 +40,30 @@ struct SearchMatch {
     LRESULT sourceBase = 0;
     std::optional<files::ReplacementTarget> replacementTarget;
 };
-struct OrdinarySearchResult {
-    struct Line {
+struct OrdinarySearchResult
+{
+    struct Line
+    {
         LRESULT number, start;
         std::shared_ptr<const std::string> text;
     };
     std::shared_ptr<large::HitArchive> hits;
     std::vector<Line> lines;
 };
-struct EditorDocument {
+struct EditorDocument
+{
     inline static unsigned long long nextSearchIdentity = 0;
     const unsigned long long searchIdentity = ++nextSearchIdentity;
-    ~EditorDocument() {
+    ~EditorDocument()
+    {
         fastView.reset();
-        if (hwnd && ::IsWindow(hwnd)) ::DestroyWindow(hwnd);
+        if (hwnd && ::IsWindow(hwnd))
+        {
+            ::DestroyWindow(hwnd);
+        }
     }
-    struct LoadMetrics {
+    struct LoadMetrics
+    {
         files::ReadStats fileRead;
         double allocation = 0, readDecode = 0, lineScan = 0, insertion = 0, configure = 0;
         simd::LineEndings endings;
@@ -60,8 +71,14 @@ struct EditorDocument {
         LRESULT document = 0;
     } loadMetrics;
     std::unique_ptr<FastFileView> fastView;
-    bool FastView() const { return fastView && fastView->Active(); }
-    HWND ViewWindow() const { return fastView ? fastView->Window() : hwnd; }
+    bool FastView() const
+    {
+        return fastView && fastView->Active();
+    }
+    HWND ViewWindow() const
+    {
+        return fastView ? fastView->Window() : hwnd;
+    }
     void OpenFastFile(const std::filesystem::path& source, const files::ReadOptions& options,
                       std::optional<files::Encoding> forced = {});
     HWND hwnd = nullptr;
@@ -77,7 +94,8 @@ struct EditorDocument {
     size_t publishedTabIndex = 0;
     files::Encoding encoding = files::Encoding::Utf8;
     mutable files::DbcsLeadTable dbcsLeadTable;
-    const files::DbcsLeadTable& BoundDbcsLeadTable() const {
+    const files::DbcsLeadTable& BoundDbcsLeadTable() const
+    {
         dbcsLeadTable.Bind(files::CodePage(encoding));
         return dbcsLeadTable;
     }
@@ -92,20 +110,37 @@ struct EditorDocument {
     FileVariableState fileVariables;
     bool encodingDirty = false;
     int edgeMode = EDGE_LINE;
-    LRESULT Send(UINT msg, WPARAM w = 0, LPARAM l = 0) const {
+    LRESULT Send(UINT msg, WPARAM w = 0, LPARAM l = 0) const
+    {
         // This fork accepts an optional line hint for GETCOLUMN. Its default
         // must be -1; zero means "use line 0" and corrupts later-line columns.
-        if (FastView()) {
-            if (msg == SCI_SETWRAPMODE) w = SC_WRAP_NONE;
-            if (msg == SCI_SETMARGINWIDTHN && !w) l = 0;
+        if (FastView())
+        {
+            if (msg == SCI_SETWRAPMODE)
+            {
+                w = SC_WRAP_NONE;
+            }
+            if (msg == SCI_SETMARGINWIDTHN && !w)
+            {
+                l = 0;
+            }
             // Painting/preferences queries never become whole-file operations.
             // Document-wide APIs are explicit on FastFileView/large::Document.
         }
-        if (msg == SCI_GETCOLUMN && l == 0) l = -1;
-        if (directFunction && GetCurrentThreadId() == editorThread) return directFunction(directPointer, msg, w, l);
+        if (msg == SCI_GETCOLUMN && l == 0)
+        {
+            l = -1;
+        }
+        if (directFunction && GetCurrentThreadId() == editorThread)
+        {
+            return directFunction(directPointer, msg, w, l);
+        }
         return ::SendMessageW(hwnd, msg, w, l);
     }
-    bool Modified() const { return encodingDirty || (FastView() ? fastView->Modified() : Send(SCI_GETMODIFY) != 0); }
+    bool Modified() const
+    {
+        return encodingDirty || (FastView() ? fastView->Modified() : Send(SCI_GETMODIFY) != 0);
+    }
     std::wstring Title() const;
     bool Create(HWND parent, bool configure = true);
     void Load(const files::Text& text, int additionalDocumentOptions = 0);
@@ -124,8 +159,12 @@ struct EditorDocument {
 #ifdef MULTIPAD4_TESTING
 #include "../tests/hooks/EditorDocument.h.01.inc"
 #endif
-    bool LargeFile() const { return (Send(SCI_GETDOCUMENTOPTIONS) & SC_DOCUMENTOPTION_TEXT_LARGE) != 0; }
-    struct BufferSegments {
+    bool LargeFile() const
+    {
+        return (Send(SCI_GETDOCUMENTOPTIONS) & SC_DOCUMENTOPTION_TEXT_LARGE) != 0;
+    }
+    struct BufferSegments
+    {
         std::string_view first;
         std::string_view second;
     };
@@ -147,7 +186,8 @@ struct EditorDocument {
     bool ReplaceOne();
     size_t ReplaceAll(bool selectionOnly = false);
     std::vector<SearchMatch> CollectMatches(bool selectionOnly = false);
-    struct MatchCursor {
+    struct MatchCursor
+    {
         std::string needle;
         LRESULT next = 0, limit = 0;
         int flags = 0;
@@ -159,7 +199,8 @@ struct EditorDocument {
     void SetEncoding(files::Encoding value);
 };
 void HandleStyleNotification(EditorDocument& document, const SCNotification& notification);
-class EditorChild {
+class EditorChild
+{
   public:
     HWND owner = nullptr;
     HWND m_hWnd = nullptr, m_hWndClient = nullptr;
@@ -167,11 +208,16 @@ class EditorChild {
     bool Create(HWND mdi, const wchar_t* title);
     void UpdateLayout();
     void UpdateFileIcon();
-    HICON GetIcon(bool large = true) const {
+    HICON GetIcon(bool large = true) const
+    {
         return reinterpret_cast<HICON>(SendMessageW(m_hWnd, WM_GETICON, large ? ICON_BIG : ICON_SMALL, 0));
     }
-    ~EditorChild() {
-        if (fileIcon) DestroyIcon(fileIcon);
+    ~EditorChild()
+    {
+        if (fileIcon)
+        {
+            DestroyIcon(fileIcon);
+        }
     }
 
   private:
@@ -182,60 +228,95 @@ class EditorChild {
     UINT fileIconDpi = 0;
 };
 // Document lookup follows the tab control order, including drag reordering.
-class EditorTabs {
+class EditorTabs
+{
   public:
     HWND owner = nullptr, m_hWnd = nullptr;
     DocumentTabStrip* control = nullptr;
     std::vector<std::unique_ptr<EditorChild>> children;
     std::unordered_map<HWND, EditorChild*> childrenByWindow;
     std::unordered_map<UINT_PTR, EditorDocument*> documentsById;
-    operator HWND() const { return m_hWnd; }
-    int GetPageCount() const { return control ? control->GetItemCount() : 0; }
-    HWND GetPageHWND(int i) const { return control ? control->ChildAt(i) : nullptr; }
-    EditorChild* Child(int i) const {
+    operator HWND() const
+    {
+        return m_hWnd;
+    }
+    int GetPageCount() const
+    {
+        return control ? control->GetItemCount() : 0;
+    }
+    HWND GetPageHWND(int i) const
+    {
+        return control ? control->ChildAt(i) : nullptr;
+    }
+    EditorChild* Child(int i) const
+    {
         HWND window = GetPageHWND(i);
         auto found = childrenByWindow.find(window);
         return found == childrenByWindow.end() ? nullptr : found->second;
     }
-    void* GetPageData(int i) const {
+    void* GetPageData(int i) const
+    {
         auto* child = Child(i);
         return child ? child->document : nullptr;
     }
-    int Position(const EditorDocument* document) const {
-        if (!control || !document) return -1;
-        for (HWND window = document->ViewWindow(); window && window != m_hWnd; window = ::GetParent(window)) {
+    int Position(const EditorDocument* document) const
+    {
+        if (!control || !document)
+        {
+            return -1;
+        }
+        for (HWND window = document->ViewWindow(); window && window != m_hWnd; window = ::GetParent(window))
+        {
             const auto child = childrenByWindow.find(window);
-            if (child != childrenByWindow.end() && child->second->document == document) return control->IndexOf(window);
+            if (child != childrenByWindow.end() && child->second->document == document)
+            {
+                return control->IndexOf(window);
+            }
         }
         return -1;
     }
-    int GetActivePage() const { return control ? control->GetCurSel() : -1; }
-    void SetActivePage(int i) {
-        if (control) control->Activate(i);
+    int GetActivePage() const
+    {
+        return control ? control->GetCurSel() : -1;
+    }
+    void SetActivePage(int i)
+    {
+        if (control)
+        {
+            control->Activate(i);
+        }
         ::PostMessageW(owner, WM_DOCUMENT_CHANGED, 0, 0);
     }
-    std::wstring GetPageTitle(int i) const {
+    std::wstring GetPageTitle(int i) const
+    {
         const HWND child = GetPageHWND(i);
         const int length = GetWindowTextLengthW(child);
         std::wstring title(static_cast<size_t>(length) + 1, L'\0');
         title.resize(GetWindowTextW(child, title.data(), length + 1));
         return title;
     }
-    void SetPageTitle(int i, const wchar_t* title) {
-        if (auto* child = Child(i)) {
+    void SetPageTitle(int i, const wchar_t* title)
+    {
+        if (auto* child = Child(i))
+        {
             SetWindowTextW(child->m_hWnd, title);
             control->SetTitle(i, title);
             child->UpdateFileIcon();
             control->SetIcon(child->m_hWnd, child->GetIcon(false));
         }
     }
-    bool AddPage(HWND editor, const wchar_t* title, int, void* data) {
+    bool AddPage(HWND editor, const wchar_t* title, int, void* data)
+    {
         auto child = std::make_unique<EditorChild>();
         child->owner = owner;
         child->document = static_cast<EditorDocument*>(data);
-        if (!child->Create(m_hWnd, title)) return false;
+        if (!child->Create(m_hWnd, title))
+        {
+            return false;
+        }
         child->UpdateFileIcon();
-        if (!control->Insert(child->m_hWnd, title)) {
+        if (!control->Insert(child->m_hWnd, title))
+        {
             ::SendMessageW(m_hWnd, WM_MDIDESTROY, reinterpret_cast<WPARAM>(child->m_hWnd), 0);
             control->SyncSelection();
             return false;
@@ -250,16 +331,27 @@ class EditorTabs {
         const HWND childWindow = children.back()->m_hWnd;
         control->SetIcon(childWindow, children.back()->GetIcon(false));
         // MDI can focus the child while it is still being created, before its editor is attached.
-        if (::GetFocus() == childWindow) ::SetFocus(editor);
+        if (::GetFocus() == childWindow)
+        {
+            ::SetFocus(editor);
+        }
         return true;
     }
-    void RemovePage(int i) {
+    void RemovePage(int i)
+    {
         auto* child = Child(i);
-        if (!child) return;
+        if (!child)
+        {
+            return;
+        }
         childrenByWindow.erase(child->m_hWnd);
         documentsById.erase(child->document->searchIdentity);
         ::SendMessageW(m_hWnd, WM_MDIDESTROY, reinterpret_cast<WPARAM>(child->m_hWnd), 0);
         control->Remove(i);
-        std::erase_if(children, [child](const auto& p) { return p.get() == child; });
+        std::erase_if(children,
+                      [child](const auto& p)
+                      {
+                          return p.get() == child;
+                      });
     }
 };

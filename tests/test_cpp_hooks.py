@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -80,6 +81,21 @@ class HookTests(unittest.TestCase):
 
         with patch.object(hooks.subprocess, 'run', side_effect=run):
             self.assertEqual(hooks.tidy([self.cpp, self.header]), '')
+
+    def test_tidy_runs_six_at_a_time_and_preserves_order(self):
+        self.database()
+        batch = threading.Barrier(6, timeout=5)
+        workers = set()
+
+        def run(args, **kwargs):
+            workers.add(threading.get_ident())
+            batch.wait()
+            return subprocess.CompletedProcess(args, 0, f'warning: {pathlib.Path(args[1]).name}', '')
+
+        with patch.object(hooks.subprocess, 'run', side_effect=run):
+            diagnostics = hooks.tidy([self.header] * 12)
+        self.assertEqual(len(workers), 6)
+        self.assertEqual(diagnostics.splitlines(), [f'warning: header-{i}.cpp' for i in range(12)])
 
     def test_failures_are_reported(self):
         with self.assertRaisesRegex(RuntimeError, 'Missing .*compile_commands'):

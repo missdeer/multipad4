@@ -1,7 +1,8 @@
 #pragma once
 #include "FileEncodingCatalog.h"
 #include <initializer_list>
-struct FileEncodingGroup {
+struct FileEncodingGroup
+{
     UINT label;
     std::initializer_list<files::Encoding> encodings;
 };

@@ -8,9 +8,11 @@
 constexpr UINT WM_FILE_CHANGE = WM_APP + 0x105;
 
 // Subscriptions share one outstanding directory read, independent of UI dispatch.
-class DirectoryWatch {
+class DirectoryWatch
+{
   public:
-    struct Change {
+    struct Change
+    {
         UINT_PTR identity, token;
         DWORD error;
     };

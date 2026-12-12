@@ -4,8 +4,10 @@
 #include <string>
 #include <vector>
 
-namespace packages {
-struct FileMove {
+namespace packages
+{
+struct FileMove
+{
     std::filesystem::path destination, source, backup;
     bool installed = false, backedUp = false;
 };

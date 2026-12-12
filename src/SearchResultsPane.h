@@ -4,12 +4,14 @@
 #include "SearchResultLexer.h"
 #include "FileSearch.h"
 class MainFrame;
-class SearchResultsPane : public PaneWindow<SearchResultsPane> {
+class SearchResultsPane : public PaneWindow<SearchResultsPane>
+{
   public:
     static constexpr auto WindowClass = L"MultiPad4.SearchResults";
     MainFrame* owner = nullptr;
     HWND editor = nullptr;
-    struct Target {
+    struct Target
+    {
         unsigned long long identity = 0;
         std::filesystem::path path;
         SearchMatch match;
@@ -23,7 +25,8 @@ class SearchResultsPane : public PaneWindow<SearchResultsPane> {
     void CreatePane(MainFrame& frame);
     void Reveal();
     void Clear();
-    struct Batch {
+    struct Batch
+    {
         SearchResultsPane& pane;
         int exceptions;
         explicit Batch(SearchResultsPane& pane);
@@ -42,8 +45,10 @@ class SearchResultsPane : public PaneWindow<SearchResultsPane> {
     void Skipped(const std::filesystem::path& path, const std::string& reason);
     bool Navigate(size_t line, size_t matchIndex = 0);
     BOOL PreTranslateMessage(MSG* message);
-    LRESULT Dispatch(UINT message, WPARAM w, LPARAM l, BOOL& handled) {
-        switch (message) {
+    LRESULT Dispatch(UINT message, WPARAM w, LPARAM l, BOOL& handled)
+    {
+        switch (message)
+        {
         case WM_CREATE:
             return OnCreate(message, w, l, handled);
         case WM_SIZE:
@@ -65,7 +70,8 @@ class SearchResultsPane : public PaneWindow<SearchResultsPane> {
     LRESULT OnContext(UINT, WPARAM, LPARAM, BOOL&);
 
   private:
-    struct MappedPage {
+    struct MappedPage
+    {
         unsigned long long identity;
         std::filesystem::path path;
         large::Document::Snapshot snapshot;
@@ -78,7 +84,8 @@ class SearchResultsPane : public PaneWindow<SearchResultsPane> {
         std::wstring title;
     };
     std::vector<MappedPage> archives;
-    struct Row {
+    struct Row
+    {
         std::string text;
         SearchResultLexer::Line style;
         Target target;

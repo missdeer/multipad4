@@ -6,12 +6,15 @@
 #include <climits>
 #include <set>
 #include <sstream>
-namespace {
-struct Context {
+namespace
+{
+struct Context
+{
     EditorDocument& d;
     UINT resource;
 };
-int Scheme(const EditorDocument& d) {
+int Scheme(const EditorDocument& d)
+{
     return d.style.appliedTabScheme >= 0 ? d.style.appliedTabScheme : d.style.scheme;
 }
 int globalTabWidth = 4, globalIndentWidth = 4;
@@ -19,7 +22,8 @@ bool globalSpaces = false;
 bool tabsDirty = false;
 std::map<int, std::array<int, 3>> schemeTabs;
 std::set<int> removedSchemeTabs;
-std::wstring Text(HWND window, int id) {
+std::wstring Text(HWND window, int id)
+{
     auto control = GetDlgItem(window, id);
     int n = GetWindowTextLengthW(control);
     std::wstring s(n + 1, L'\0');
@@ -27,22 +31,31 @@ std::wstring Text(HWND window, int id) {
     s.resize(n);
     return s;
 }
-void ComboResource(HWND window, int id, UINT resource, int selection) {
+void ComboResource(HWND window, int id, UINT resource, int selection)
+{
     wchar_t labels[4096]{};
     LoadStringW(GetModuleHandleW(nullptr), resource, labels, 4096);
     std::wistringstream stream(labels);
     std::wstring item;
     while (std::getline(stream, item, L'|'))
-        if (!item.empty()) SendDlgItemMessageW(window, id, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item.c_str()));
+    {
+        if (!item.empty())
+        {
+            SendDlgItemMessageW(window, id, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item.c_str()));
+        }
+    }
     SendDlgItemMessageW(window, id, CB_SETCURSEL, selection, 0);
 }
-int Selected(HWND window, int id) {
+int Selected(HWND window, int id)
+{
     return static_cast<int>(SendDlgItemMessageW(window, id, CB_GETCURSEL, 0, 0));
 }
-void Check(HWND window, int id, bool yes) {
+void Check(HWND window, int id, bool yes)
+{
     CheckDlgButton(window, id, yes ? BST_CHECKED : BST_UNCHECKED);
 }
-bool Checked(HWND window, int id) {
+bool Checked(HWND window, int id)
+{
     return IsDlgButtonChecked(window, id) == BST_CHECKED;
 }
 constexpr int autoChecks[] = {IDC_AUTO_COMPLETE_WORD,
@@ -72,14 +85,18 @@ constexpr int autoChecks[] = {IDC_AUTO_COMPLETE_WORD,
                               IDC_SCAN_WORD_INSIDE_PLAINTEXT};
 constexpr int autoNumbers[] = {IDC_AUTOC_VISIBLE_ITEM_COUNT, IDC_AUTOC_MIN_WORD_LENGTH, IDC_AUTOC_MIN_NUMBER_LENGTH,
                                IDC_AUTOC_SCAN_WORDS_TIMEOUT};
-INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
-    try {
+INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l)
+{
+    try
+    {
         auto* c = reinterpret_cast<Context*>(GetWindowLongPtrW(window, DWLP_USER));
-        if (message == WM_INITDIALOG) {
+        if (message == WM_INITDIALOG)
+        {
             c = reinterpret_cast<Context*>(l);
             SetWindowLongPtrW(window, DWLP_USER, l);
             auto& d = c->d;
-            if (c->resource == IDD_TABSETTINGS) {
+            if (c->resource == IDD_TABSETTINGS)
+            {
                 auto scheme = schemeTabs.contains(Scheme(d)) ? schemeTabs[Scheme(d)] : std::array<int, 3>{4, 4, 1};
                 for (auto entry : std::initializer_list<std::pair<int, int>>{
                          {IDC_GLOBAL_TAB_WIDTH, globalTabWidth},
@@ -88,7 +105,9 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
                          {IDC_SCHEME_INDENT_WIDTH, scheme[1]},
                          {IDC_FILE_TAB_WIDTH, static_cast<int>(d.Send(SCI_GETTABWIDTH))},
                          {IDC_FILE_INDENT_WIDTH, static_cast<int>(d.Send(SCI_GETINDENT))}})
+                {
                     SetDlgItemInt(window, entry.first, entry.second, FALSE);
+                }
                 SetDlgItemTextW(window, IDC_SCHEME_TAB_GROUPBOX, d.language.c_str());
                 SetDlgItemTextW(window, IDC_FILE_TAB_GROUPBOX, L"Current document");
                 Check(window, IDC_GLOBAL_TAB_AS_SPACE, globalSpaces);
@@ -100,7 +119,9 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
                 Check(window, IDC_BACKSPACE_UNINDENT, (d.Send(SCI_GETBACKSPACEUNINDENTS) & 1) != 0);
                 Check(window, IDC_BACKSPACE_SMARTDEL, (d.Send(SCI_GETBACKSPACEUNINDENTS) & 2) != 0);
                 Check(window, IDC_DETECT_INDENTATION, d.style.detectIndentation);
-            } else if (c->resource == IDD_WORDWRAP) {
+            }
+            else if (c->resource == IDD_WORDWRAP)
+            {
                 ComboResource(window, IDC_WRAP_INDENT, IDS_WRAP_INDENT_OPTIONS, d.style.wrapIndent);
                 ComboResource(window, IDC_WRAP_SYMBOL_BEFORE, IDS_WRAP_SYMBOL_BEFORE_OPTIONS,
                               d.Send(SCI_GETWRAPVISUALFLAGS) ? d.style.wrapSymbols % 10 : 0);
@@ -110,21 +131,27 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
                 Check(window, IDC_WRAP_SELECT_SUBLINE,
                       (d.Send(SCI_GETMARGINOPTIONS) & SC_MARGINOPTION_SUBLINESELECT) != 0);
                 Check(window, IDC_WRAP_HIGHLIGHT_SUBLINE, d.Send(SCI_GETCARETLINEHIGHLIGHTSUBLINE) != 0);
-            } else if (c->resource == IDD_AUTOCOMPLETION) {
+            }
+            else if (c->resource == IDD_AUTOCOMPLETION)
+            {
                 for (int id : autoChecks)
+                {
                     Check(window, id,
                           d.style.completionOptions.contains(id)
                               ? d.style.completionOptions[id] != 0
                               : id != IDC_AUTOC_ONLY_DOCUMENT_WORDS && id != IDC_AUTOC_ENGLISH_IME_ONLY);
+                }
                 Check(window, IDC_AUTO_COMPLETE_WORD, d.style.completion);
                 Check(window, IDC_AUTO_INDENT_TEXT, d.style.autoIndent);
                 int defaults[] = {16, 1, 3, 500};
                 for (unsigned i = 0; i < 4; ++i)
+                {
                     SetDlgItemInt(window, autoNumbers[i],
                                   d.style.completionOptions.contains(autoNumbers[i])
                                       ? d.style.completionOptions[autoNumbers[i]]
                                       : defaults[i],
                                   FALSE);
+                }
                 auto timeout = std::to_wstring(d.style.completionOptions.contains(IDC_AUTOC_SCAN_WORDS_TIMEOUT)
                                                    ? d.style.completionOptions[IDC_AUTOC_SCAN_WORDS_TIMEOUT]
                                                    : 500) +
@@ -135,7 +162,9 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
                                  d.style.completionOptions.contains(IDC_ASM_LINE_COMMENT_SEMICOLON)
                                      ? d.style.completionOptions[IDC_ASM_LINE_COMMENT_SEMICOLON]
                                      : IDC_ASM_LINE_COMMENT_SEMICOLON);
-            } else if (c->resource == IDD_CSV_OPTIONS) {
+            }
+            else if (c->resource == IDD_CSV_OPTIONS)
+            {
                 int option = d.style.csvOptions, delimiter = option & 127;
                 int selected = IDC_CSV_DELIMITER_OTHER;
                 for (auto entry : std::initializer_list<std::pair<int, int>>{{',', IDC_CSV_DELIMITER_COMMA},
@@ -143,7 +172,12 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
                                                                              {'|', IDC_CSV_DELIMITER_PIPE},
                                                                              {';', IDC_CSV_DELIMITER_SEMICOLON},
                                                                              {' ', IDC_CSV_DELIMITER_SPACE}})
-                    if (delimiter == entry.first) selected = entry.second;
+                {
+                    if (delimiter == entry.first)
+                    {
+                        selected = entry.second;
+                    }
+                }
                 CheckRadioButton(window, IDC_CSV_DELIMITER_COMMA, IDC_CSV_DELIMITER_OTHER, selected);
                 wchar_t text[2] = {static_cast<wchar_t>(delimiter), 0};
                 SetDlgItemTextW(window, IDC_CSV_DELIMITER_OTHER_TEXT, text);
@@ -157,21 +191,31 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
             CenterWindow(window, GetParent(window));
             return TRUE;
         }
-        if (!c) return FALSE;
-        if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(w) == IDCANCEL)) {
+        if (!c)
+        {
+            return FALSE;
+        }
+        if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(w) == IDCANCEL))
+        {
             EndDialog(window, IDCANCEL);
             return TRUE;
         }
-        if (message != WM_COMMAND || LOWORD(w) != IDOK) return FALSE;
+        if (message != WM_COMMAND || LOWORD(w) != IDOK)
+        {
+            return FALSE;
+        }
         auto& d = c->d;
-        if (c->resource == IDD_TABSETTINGS) {
+        if (c->resource == IDD_TABSETTINGS)
+        {
             int ids[] = {IDC_GLOBAL_TAB_WIDTH,    IDC_GLOBAL_INDENT_WIDTH, IDC_SCHEME_TAB_WIDTH,
                          IDC_SCHEME_INDENT_WIDTH, IDC_FILE_TAB_WIDTH,      IDC_FILE_INDENT_WIDTH};
             int values[6]{};
-            for (unsigned i = 0; i < 6; ++i) {
+            for (unsigned i = 0; i < 6; ++i)
+            {
                 BOOL valid = FALSE;
                 values[i] = GetDlgItemInt(window, ids[i], &valid, FALSE);
-                if (!valid || values[i] > 256 || values[i] < (i % 2 ? 0 : 1)) {
+                if (!valid || values[i] > 256 || values[i] < (i % 2 ? 0 : 1))
+                {
                     SetFocus(GetDlgItem(window, ids[i]));
                     MessageBeep(MB_ICONWARNING);
                     return TRUE;
@@ -181,9 +225,15 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
             globalIndentWidth = values[1];
             globalSpaces = Checked(window, IDC_GLOBAL_TAB_AS_SPACE);
             tabsDirty = true;
-            if (Checked(window, IDC_SCHEME_USE_GLOBAL_TAB)) {
-                if (schemeTabs.erase(Scheme(d)) > 0) removedSchemeTabs.insert(Scheme(d));
-            } else {
+            if (Checked(window, IDC_SCHEME_USE_GLOBAL_TAB))
+            {
+                if (schemeTabs.erase(Scheme(d)) > 0)
+                {
+                    removedSchemeTabs.insert(Scheme(d));
+                }
+            }
+            else
+            {
                 removedSchemeTabs.erase(Scheme(d));
                 schemeTabs[Scheme(d)] = {values[2], values[3], Checked(window, IDC_SCHEME_TAB_AS_SPACE) ? 1 : 0};
             }
@@ -208,35 +258,52 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
                 (Checked(window, IDC_BACKSPACE_UNINDENT) ? 1 : 0) | (Checked(window, IDC_BACKSPACE_SMARTDEL) ? 2 : 0);
             d.style.backspaceUnindents = (d.style.backspaceMask & 1) != 0;
             d.Send(SCI_SETBACKSPACEUNINDENTS, d.style.backspaceMask);
-        } else if (c->resource == IDD_WORDWRAP) {
+        }
+        else if (c->resource == IDD_WORDWRAP)
+        {
             d.style.wrapIndent = std::clamp(Selected(window, IDC_WRAP_INDENT), 0, 7);
             int before = std::clamp(Selected(window, IDC_WRAP_SYMBOL_BEFORE), 0, 2),
                 after = std::clamp(Selected(window, IDC_WRAP_SYMBOL_AFTER), 0, 3);
             d.style.wrapSymbolsShown = before || after;
-            if (before || after) d.style.wrapSymbols = before + 10 * after;
+            if (before || after)
+            {
+                d.style.wrapSymbols = before + 10 * after;
+            }
             int mode = std::clamp(Selected(window, IDC_WRAP_MODE), 0, 4);
-            if (mode) d.style.wrapMode = mode;
+            if (mode)
+            {
+                d.style.wrapMode = mode;
+            }
             d.Send(SCI_SETWRAPMODE, mode);
             ApplyDocumentWrapSettings(d);
             d.Send(SCI_SETMARGINOPTIONS,
                    Checked(window, IDC_WRAP_SELECT_SUBLINE) ? SC_MARGINOPTION_SUBLINESELECT : SC_MARGINOPTION_NONE);
             d.style.highlightSubline = Checked(window, IDC_WRAP_HIGHLIGHT_SUBLINE);
             d.Send(SCI_SETCARETLINEHIGHLIGHTSUBLINE, d.style.highlightSubline);
-        } else if (c->resource == IDD_AUTOCOMPLETION) {
+        }
+        else if (c->resource == IDD_AUTOCOMPLETION)
+        {
             auto options = d.style.completionOptions;
             for (int id : autoChecks)
+            {
                 options[id] = Checked(window, id) ? 1 : 0;
-            for (int id : autoNumbers) {
+            }
+            for (int id : autoNumbers)
+            {
                 auto text = Text(window, id);
                 wchar_t* end = nullptr;
                 long long value = wcstoll(text.c_str(), &end, 10);
-                if (end == text.c_str() || value < 0 || value > INT_MAX) {
+                if (end == text.c_str() || value < 0 || value > INT_MAX)
+                {
                     SetFocus(GetDlgItem(window, id));
                     return TRUE;
                 }
                 while (*end == L' ')
+                {
                     ++end;
-                if (*end && !(id == IDC_AUTOC_SCAN_WORDS_TIMEOUT && wcscmp(end, L"ms") == 0)) {
+                }
+                if (*end && !(id == IDC_AUTOC_SCAN_WORDS_TIMEOUT && wcscmp(end, L"ms") == 0))
+                {
                     SetFocus(GetDlgItem(window, id));
                     return TRUE;
                 }
@@ -251,26 +318,55 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
             d.style.completion = Checked(window, IDC_AUTO_COMPLETE_WORD);
             d.style.autoIndent = Checked(window, IDC_AUTO_INDENT_TEXT);
             for (int id = IDC_ASM_LINE_COMMENT_SEMICOLON; id <= IDC_ASM_LINE_COMMENT_AT; ++id)
-                if (Checked(window, id)) d.style.completionOptions[IDC_ASM_LINE_COMMENT_SEMICOLON] = id;
+            {
+                if (Checked(window, id))
+                {
+                    d.style.completionOptions[IDC_ASM_LINE_COMMENT_SEMICOLON] = id;
+                }
+            }
             d.Send(SCI_AUTOCSETMAXHEIGHT, d.style.completionOptions[IDC_AUTOC_VISIBLE_ITEM_COUNT]);
             std::string fillups;
-            if (Checked(window, IDC_AUTOC_FILLUP_PUNCTUATION)) fillups = files::ToUtf8(d.style.completionFillups);
-            if (Checked(window, IDC_AUTOC_FILLUP_SPACE)) fillups += ' ';
-            if (Checked(window, IDC_AUTOC_FILLUP_ENTER)) fillups += '\n';
-            if (Checked(window, IDC_AUTOC_FILLUP_TAB)) fillups += '\t';
+            if (Checked(window, IDC_AUTOC_FILLUP_PUNCTUATION))
+            {
+                fillups = files::ToUtf8(d.style.completionFillups);
+            }
+            if (Checked(window, IDC_AUTOC_FILLUP_SPACE))
+            {
+                fillups += ' ';
+            }
+            if (Checked(window, IDC_AUTOC_FILLUP_ENTER))
+            {
+                fillups += '\n';
+            }
+            if (Checked(window, IDC_AUTOC_FILLUP_TAB))
+            {
+                fillups += '\t';
+            }
             d.Send(SCI_AUTOCSETFILLUPS, 0, reinterpret_cast<LPARAM>(fillups.c_str()));
-            if (!d.style.completion) d.Send(SCI_AUTOCCANCEL);
-        } else if (c->resource == IDD_CSV_OPTIONS) {
+            if (!d.style.completion)
+            {
+                d.Send(SCI_AUTOCCANCEL);
+            }
+        }
+        else if (c->resource == IDD_CSV_OPTIONS)
+        {
             int delimiter = 0;
             for (auto entry : std::initializer_list<std::pair<int, int>>{{',', IDC_CSV_DELIMITER_COMMA},
                                                                          {'\t', IDC_CSV_DELIMITER_TAB},
                                                                          {'|', IDC_CSV_DELIMITER_PIPE},
                                                                          {';', IDC_CSV_DELIMITER_SEMICOLON},
                                                                          {' ', IDC_CSV_DELIMITER_SPACE}})
-                if (Checked(window, entry.second)) delimiter = entry.first;
-            if (Checked(window, IDC_CSV_DELIMITER_OTHER)) {
+            {
+                if (Checked(window, entry.second))
+                {
+                    delimiter = entry.first;
+                }
+            }
+            if (Checked(window, IDC_CSV_DELIMITER_OTHER))
+            {
                 auto text = Text(window, IDC_CSV_DELIMITER_OTHER_TEXT);
-                if (text.size() != 1 || text[0] > 127) {
+                if (text.size() != 1 || text[0] > 127)
+                {
                     MessageBeep(MB_ICONWARNING);
                     return TRUE;
                 }
@@ -288,24 +384,35 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
         }
         EndDialog(window, IDOK);
         return TRUE;
-    } catch (const std::exception& error) {
+    }
+    catch (const std::exception& error)
+    {
         OutputDebugStringA(error.what());
         MessageBeep(MB_ICONERROR);
         return TRUE;
     }
 }
 } // namespace
-void ApplyStyleTabSettings(EditorDocument& d, int scheme, int defaultWidth, int defaultIndent, bool spaces,
-                           bool global) {
+void ApplyStyleTabSettings(EditorDocument& d, int scheme, int defaultWidth, int defaultIndent, bool spaces, bool global)
+{
     d.Send(SCI_SETTABINDENTS, d.style.tabIndents);
     d.Send(SCI_SETBACKSPACEUNINDENTS, d.style.backspaceMask & 3);
-    if (d.style.appliedTabScheme == scheme) return;
+    if (d.style.appliedTabScheme == scheme)
+    {
+        return;
+    }
     d.style.appliedTabScheme = scheme;
-    if (!d.style.useSchemeTabs) return;
+    if (!d.style.useSchemeTabs)
+    {
+        return;
+    }
     auto current = schemeTabs.contains(scheme) ? schemeTabs[scheme]
                    : global ? std::array<int, 3>{globalTabWidth, globalIndentWidth, globalSpaces ? 1 : 0}
                             : std::array<int, 3>{defaultWidth, defaultIndent, spaces ? 1 : 0};
-    if (d.style.tabsOverride) current[2] = d.style.tabsAsSpaces ? 1 : 0;
+    if (d.style.tabsOverride)
+    {
+        current[2] = d.style.tabsAsSpaces ? 1 : 0;
+    }
     d.style.tabWidth = current[0];
     d.style.indentWidth = current[1];
     d.style.tabsAsSpaces = current[2] != 0;
@@ -313,45 +420,58 @@ void ApplyStyleTabSettings(EditorDocument& d, int scheme, int defaultWidth, int 
     d.Send(SCI_SETINDENT, current[1]);
     d.Send(SCI_SETUSETABS, !current[2]);
 }
-INT_PTR ShowStyleSettingsDialog(HWND owner, EditorDocument& document, UINT resource) {
+INT_PTR ShowStyleSettingsDialog(HWND owner, EditorDocument& document, UINT resource)
+{
     Context context{document, resource};
     return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(resource), owner, Procedure,
                            reinterpret_cast<LPARAM>(&context));
 }
-void LoadStyleDialogPreferences(const AppSettings& settings) {
+void LoadStyleDialogPreferences(const AppSettings& settings)
+{
     globalTabWidth = std::clamp(settings.ReadInt(L"Tabs", L"Width", 4), 1, 256);
     globalIndentWidth = std::clamp(settings.ReadInt(L"Tabs", L"Indent", 4), 0, 256);
     globalSpaces = settings.ReadInt(L"Tabs", L"Spaces", 0) != 0;
     schemeTabs.clear();
     removedSchemeTabs.clear();
     tabsDirty = false;
-    for (int scheme = 0; scheme < 128; ++scheme) {
+    for (int scheme = 0; scheme < 128; ++scheme)
+    {
         auto section = L"Tabs.Scheme." + std::to_wstring(scheme);
         if (settings.HasSection(section.c_str()) && settings.ReadInt(section.c_str(), L"Override", 0))
+        {
             schemeTabs[scheme] = {std::clamp(settings.ReadInt(section.c_str(), L"Width", 4), 1, 256),
                                   std::clamp(settings.ReadInt(section.c_str(), L"Indent", 4), 0, 256),
                                   settings.ReadInt(section.c_str(), L"Spaces", 1) ? 1 : 0};
+        }
     }
 }
-void LoadStyleDialogPreferences(const std::filesystem::path& path) {
+void LoadStyleDialogPreferences(const std::filesystem::path& path)
+{
     AppSettings settings;
     settings.Initialize(true);
     settings.path = path;
     settings.persistent = true;
     LoadStyleDialogPreferences(settings);
 }
-void StageStyleDialogPreferences(AppSettings& settings, bool onlyIfDirty) {
-    if (onlyIfDirty && !tabsDirty) return;
+void StageStyleDialogPreferences(AppSettings& settings, bool onlyIfDirty)
+{
+    if (onlyIfDirty && !tabsDirty)
+    {
+        return;
+    }
     settings.WriteRawString(L"Tabs", L"Width", std::to_wstring(globalTabWidth));
     settings.WriteRawString(L"Tabs", L"Indent", std::to_wstring(globalIndentWidth));
     settings.WriteRawString(L"Tabs", L"Spaces", globalSpaces ? L"1" : L"0");
-    for (int scheme : removedSchemeTabs) {
-        if (!schemeTabs.contains(scheme)) {
+    for (int scheme : removedSchemeTabs)
+    {
+        if (!schemeTabs.contains(scheme))
+        {
             auto section = L"Tabs.Scheme." + std::to_wstring(scheme);
             settings.DeleteSection(section.c_str());
         }
     }
-    for (auto& [scheme, values] : schemeTabs) {
+    for (auto& [scheme, values] : schemeTabs)
+    {
         auto section = L"Tabs.Scheme." + std::to_wstring(scheme);
         settings.WriteRawString(section.c_str(), L"Override", L"1");
         settings.WriteRawString(section.c_str(), L"Width", std::to_wstring(values[0]));
@@ -361,21 +481,30 @@ void StageStyleDialogPreferences(AppSettings& settings, bool onlyIfDirty) {
     removedSchemeTabs.clear();
     tabsDirty = false;
 }
-void WriteStyleDialogPreferencesChecked(const std::filesystem::path& path) {
+void WriteStyleDialogPreferencesChecked(const std::filesystem::path& path)
+{
     AppSettings settings;
     settings.Initialize(true);
     settings.path = path;
     settings.persistent = true;
     StageStyleDialogPreferences(settings, false);
-    if (!settings.Save()) throw std::runtime_error("Cannot write tab settings.");
+    if (!settings.Save())
+    {
+        throw std::runtime_error("Cannot write tab settings.");
+    }
 }
 
 // Original EditSetWrapStartIndent/Mode and Notepad4::SetWrapVisualFlags mappings.
-void ApplyDocumentWrapSettings(EditorDocument& d) {
+void ApplyDocumentWrapSettings(EditorDocument& d)
+{
     int indent = 0, mode = SC_WRAPINDENT_FIXED;
     auto width = d.Send(SCI_GETINDENT);
-    if (!width) width = d.Send(SCI_GETTABWIDTH);
-    switch (d.style.wrapIndent) {
+    if (!width)
+    {
+        width = d.Send(SCI_GETTABWIDTH);
+    }
+    switch (d.style.wrapIndent)
+    {
     case 1:
         indent = 1;
         break;
@@ -401,28 +530,46 @@ void ApplyDocumentWrapSettings(EditorDocument& d) {
     d.Send(SCI_SETWRAPSTARTINDENT, indent);
     d.Send(SCI_SETWRAPINDENTMODE, mode);
     int flags = 0, location = 0;
-    if (d.style.wrapSymbolsShown) {
-        if (!d.style.wrapSymbols) d.style.wrapSymbols = 2;
-        int before = d.style.wrapSymbols % 10, after = d.style.wrapSymbols / 10;
-        if (before) {
-            flags |= SC_WRAPVISUALFLAG_END;
-            if (before == 1) location |= SC_WRAPVISUALFLAGLOC_END_BY_TEXT;
+    if (d.style.wrapSymbolsShown)
+    {
+        if (!d.style.wrapSymbols)
+        {
+            d.style.wrapSymbols = 2;
         }
-        if (after == 3) {
+        int before = d.style.wrapSymbols % 10, after = d.style.wrapSymbols / 10;
+        if (before)
+        {
+            flags |= SC_WRAPVISUALFLAG_END;
+            if (before == 1)
+            {
+                location |= SC_WRAPVISUALFLAGLOC_END_BY_TEXT;
+            }
+        }
+        if (after == 3)
+        {
             flags |= SC_WRAPVISUALFLAG_MARGIN;
             if (!d.Send(SCI_GETMARGINWIDTHN, 0))
+            {
                 d.Send(SCI_SETMARGINWIDTHN, 0, MulDiv(54, GetDpiForWindow(d.hwnd), 96));
-        } else if (after) {
+            }
+        }
+        else if (after)
+        {
             flags |= SC_WRAPVISUALFLAG_START;
-            if (after == 1) location |= SC_WRAPVISUALFLAGLOC_START_BY_TEXT;
+            if (after == 1)
+            {
+                location |= SC_WRAPVISUALFLAGLOC_START_BY_TEXT;
+            }
         }
     }
     d.Send(SCI_SETWRAPVISUALFLAGSLOCATION, location);
     d.Send(SCI_SETWRAPVISUALFLAGS, flags);
 }
 
-void SetDefaultTabsAsSpaces(bool spaces) {
-    if (globalSpaces != spaces) {
+void SetDefaultTabsAsSpaces(bool spaces)
+{
+    if (globalSpaces != spaces)
+    {
         globalSpaces = spaces;
         tabsDirty = true;
     }

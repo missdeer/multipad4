@@ -10,30 +10,39 @@
 #include <smmintrin.h>
 #include <tmmintrin.h>
 #endif
-namespace simd {
+namespace simd
+{
 #if MULTIPAD4_USE_SSE4_1
-namespace {
-inline __m128i UnpackColorEpi16Sse4Ptr64(const uint64_t* color) noexcept {
+namespace
+{
+inline __m128i UnpackColorEpi16Sse4Ptr64(const uint64_t* color) noexcept
+{
     return _mm_cvtepu8_epi16(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(color)));
 }
-inline __m128i RgbaToBgraEpi16x8Sse4Si32(uint32_t color) noexcept {
+inline __m128i RgbaToBgraEpi16x8Sse4Si32(uint32_t color) noexcept
+{
     const __m128i i16x4 = _mm_cvtepu8_epi16(_mm_cvtsi32_si128(color));
     return _mm_shuffle_epi32(_mm_shufflelo_epi16(i16x4, _MM_SHUFFLE(3, 0, 1, 2)), 0x44);
 }
-inline __m128i UnpackColorEpi32Sse4Si32(uint32_t color) noexcept {
+inline __m128i UnpackColorEpi32Sse4Si32(uint32_t color) noexcept
+{
     return _mm_cvtepu8_epi32(_mm_cvtsi32_si128(color));
 }
-inline int MmHaddEpi32Si32(__m128i i32x4) noexcept {
+inline int MmHaddEpi32Si32(__m128i i32x4) noexcept
+{
     i32x4 = _mm_hadd_epi32(i32x4, i32x4);
     i32x4 = _mm_hadd_epi32(i32x4, i32x4);
     return _mm_cvtsi128_si32(i32x4);
 }
 } // namespace
 #endif
-bool BitmapMergeAlpha(HBITMAP hbmp, COLORREF crDest) noexcept {
+bool BitmapMergeAlpha(HBITMAP hbmp, COLORREF crDest) noexcept
+{
     BITMAP bmp{};
-    if (GetObject(hbmp, sizeof(BITMAP), &bmp)) {
-        if (bmp.bmBitsPixel == 32 && bmp.bmBits && bmp.bmWidth > 0 && bmp.bmHeight > 0) {
+    if (GetObject(hbmp, sizeof(BITMAP), &bmp))
+    {
+        if (bmp.bmBitsPixel == 32 && bmp.bmBits && bmp.bmWidth > 0 && bmp.bmHeight > 0)
+        {
             // StopWatch watch;
             // watch.Start();
 #if MULTIPAD4_USE_SSE4_1
@@ -42,7 +51,8 @@ bool BitmapMergeAlpha(HBITMAP hbmp, COLORREF crDest) noexcept {
             uint64_t* prgba = static_cast<uint64_t*>(bmp.bmBits);
 
             const __m128i i16x8Back = RgbaToBgraEpi16x8Sse4Si32(crDest);
-            for (ULONG x = 0; x < count; x++, prgba++) {
+            for (ULONG x = 0; x < count; x++, prgba++)
+            {
                 __m128i i16x8Fore = UnpackColorEpi16Sse4Ptr64(prgba);
                 const __m128i i16x8Alpha = _mm_shufflehi_epi16(_mm_shufflelo_epi16(i16x8Fore, 0xff), 0xff);
                 i16x8Fore = mm_alpha_blend_epi16(i16x8Fore, i16x8Back, i16x8Alpha);
@@ -56,7 +66,8 @@ bool BitmapMergeAlpha(HBITMAP hbmp, COLORREF crDest) noexcept {
             uint32_t* prgba = static_cast<uint32_t*>(bmp.bmBits);
 
             const __m128i i16x4Back = rgba_to_bgra_epi16_sse2_si32(crDest);
-            for (ULONG x = 0; x < count; x++, prgba++) {
+            for (ULONG x = 0; x < count; x++, prgba++)
+            {
                 __m128i i16x4Fore = unpack_color_epi16_sse2_ptr32(prgba);
                 const __m128i i16x4Alpha = _mm_shufflelo_epi16(i16x4Fore, 0xff);
                 i16x4Fore = mm_alpha_blend_epi16(i16x4Fore, i16x4Back, i16x4Alpha);
@@ -72,7 +83,8 @@ bool BitmapMergeAlpha(HBITMAP hbmp, COLORREF crDest) noexcept {
             const BYTE red = GetRValue(crDest);
             const BYTE green = GetGValue(crDest);
             const BYTE blue = GetBValue(crDest);
-            for (ULONG x = 0; x < count; x++) {
+            for (ULONG x = 0; x < count; x++)
+            {
                 const BYTE alpha = prgba[x].rgbReserved;
                 prgba[x].rgbRed = ((prgba[x].rgbRed * alpha) + (red * (255 ^ alpha))) >> 8;
                 prgba[x].rgbGreen = ((prgba[x].rgbGreen * alpha) + (green * (255 ^ alpha))) >> 8;
@@ -81,7 +93,8 @@ bool BitmapMergeAlpha(HBITMAP hbmp, COLORREF crDest) noexcept {
             }
 #endif
 #if MULTIPAD4_USE_SSE4_1
-            if ((bmp.bmHeight * bmp.bmWidth) & 1) {
+            if ((bmp.bmHeight * bmp.bmWidth) & 1)
+            {
                 auto* pixel = static_cast<uint32_t*>(bmp.bmBits) + static_cast<size_t>(bmp.bmHeight) * bmp.bmWidth - 1;
                 auto color = unpack_color_epi16_sse2_ptr32(pixel);
                 color =
@@ -97,10 +110,13 @@ bool BitmapMergeAlpha(HBITMAP hbmp, COLORREF crDest) noexcept {
     }
     return false;
 }
-bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept {
+bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept
+{
     BITMAP bmp{};
-    if (GetObject(hbmp, sizeof(BITMAP), &bmp)) {
-        if (bmp.bmBitsPixel == 32 && bmp.bmBits && bmp.bmWidth > 0 && bmp.bmHeight > 0) {
+    if (GetObject(hbmp, sizeof(BITMAP), &bmp))
+    {
+        if (bmp.bmBitsPixel == 32 && bmp.bmBits && bmp.bmWidth > 0 && bmp.bmHeight > 0)
+        {
             // StopWatch watch;
             // watch.Start();
             // FILE *fp = fopen("bitmap.dat", "wb");
@@ -133,7 +149,8 @@ bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept {
             const __m256i i16x16Back = _mm256_broadcastq_epi64(_mm_mullo_epi16(
                 rgba_to_bgra_epi16_sse4_si32(crDest), mm_xor_alpha_epi16(_mm256_castsi256_si128(i16x16Alpha))));
             const __m256i i16x16_0x8081 = _mm256_broadcastsi128_si256(_mm_set1_epi16(-0x8000 | 0x81));
-            for (ULONG x = 0; x < count; x++, prgba++) {
+            for (ULONG x = 0; x < count; x++, prgba++)
+            {
                 const __m256i origin = unpack_color_epi16_avx2_ptr128(prgba);
                 __m256i i16x16Fore = _mm256_mullo_epi16(origin, i16x16Alpha);
                 i16x16Fore = _mm256_add_epi16(i16x16Fore, i16x16Back);
@@ -150,7 +167,8 @@ bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept {
             const __m128i i16x8Alpha = _mm_shuffle_epi32(mm_setlo_alpha_epi16(alpha), 0x44);
             const __m128i i16x8Back =
                 _mm_mullo_epi16(RgbaToBgraEpi16x8Sse4Si32(crDest), mm_xor_alpha_epi16(i16x8Alpha));
-            for (ULONG x = 0; x < count; x++, prgba++) {
+            for (ULONG x = 0; x < count; x++, prgba++)
+            {
                 const __m128i origin = UnpackColorEpi16Sse4Ptr64(prgba);
                 __m128i i16x8Fore = _mm_mullo_epi16(origin, i16x8Alpha);
                 i16x8Fore = _mm_add_epi16(i16x8Fore, i16x8Back);
@@ -167,7 +185,8 @@ bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept {
             const __m128i i16x8Alpha = _mm_shuffle_epi32(mm_setlo_alpha_epi16(alpha), 0x44);
             __m128i i16x8Back = _mm_shuffle_epi32(rgba_to_bgra_epi16_sse2_si32(crDest), 0x44);
             i16x8Back = _mm_mullo_epi16(i16x8Back, mm_xor_alpha_epi16(i16x8Alpha));
-            for (ULONG x = 0; x < count; x++, prgba++) {
+            for (ULONG x = 0; x < count; x++, prgba++)
+            {
                 __m128i origin = _mm_loadu_si128(prgba);
                 __m128i color42 = _mm_shuffle_epi32(origin, 0x31);
 
@@ -200,7 +219,8 @@ bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept {
             const WORD red = GetRValue(crDest) * (255 ^ alpha);
             const WORD green = GetGValue(crDest) * (255 ^ alpha);
             const WORD blue = GetBValue(crDest) * (255 ^ alpha);
-            for (ULONG x = 0; x < count; x++) {
+            for (ULONG x = 0; x < count; x++)
+            {
                 prgba[x].rgbRed = ((prgba[x].rgbRed * alpha) + red) >> 8;
                 prgba[x].rgbGreen = ((prgba[x].rgbGreen * alpha) + green) >> 8;
                 prgba[x].rgbBlue = ((prgba[x].rgbBlue * alpha) + blue) >> 8;
@@ -215,7 +235,8 @@ bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept {
 #else
             constexpr size_t tailMask = ~size_t(3);
 #endif
-            for (size_t i = pixelsCount & tailMask; i < pixelsCount; ++i) {
+            for (size_t i = pixelsCount & tailMask; i < pixelsCount; ++i)
+            {
                 pixels[i].rgbRed =
                     static_cast<BYTE>((pixels[i].rgbRed * alpha + GetRValue(crDest) * (255 - alpha)) / 255);
                 pixels[i].rgbGreen =
@@ -232,7 +253,8 @@ bool BitmapAlphaBlend(HBITMAP hbmp, COLORREF crDest, BYTE alpha) noexcept {
     }
     return false;
 }
-bool VerifyContrast(COLORREF cr1, COLORREF cr2) noexcept {
+bool VerifyContrast(COLORREF cr1, COLORREF cr2) noexcept
+{
     // reduce code size
 #if MULTIPAD4_USE_SSE4_1
     __m128i i32x4Fore = UnpackColorEpi32Sse4Si32(cr1);
@@ -240,7 +262,8 @@ bool VerifyContrast(COLORREF cr1, COLORREF cr2) noexcept {
 
     __m128i diff = _mm_sad_epu8(i32x4Fore, i32x4Back);
     int value = MmHaddEpi32Si32(diff);
-    if (value >= 400) {
+    if (value >= 400)
+    {
         return true;
     }
 
@@ -262,15 +285,18 @@ bool VerifyContrast(COLORREF cr1, COLORREF cr2) noexcept {
            ((abs(r1 - r2) + abs(b1 - b2) + abs(g1 - g2)) >= 400);
 #endif
 }
-std::string NarrowAsciiTag(std::wstring_view text) {
+std::string NarrowAsciiTag(std::wstring_view text)
+{
     std::string output(text.size(), '\0');
     size_t at = 0;
-    for (; text.size() - at >= 16; at += 16) {
+    for (; text.size() - at >= 16; at += 16)
+    {
         const auto* input = reinterpret_cast<const __m128i*>(text.data() + at);
         _mm_storeu_si128(reinterpret_cast<__m128i*>(output.data() + at),
                          _mm_packus_epi16(_mm_loadu_si128(input), _mm_loadu_si128(input + 1)));
     }
-    if (at < text.size()) {
+    if (at < text.size())
+    {
         wchar_t tail[16]{};
         char narrow[16];
         std::memcpy(tail, text.data() + at, (text.size() - at) * sizeof(wchar_t));

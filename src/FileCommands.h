@@ -14,8 +14,14 @@ bool PrepareEncodingSave(MainFrame& frame, EditorDocument& document, std::string
 void InitializeFileDocument(MainFrame& frame, EditorDocument& document);
 void PrepareFileSave(MainFrame& frame, EditorDocument& document);
 std::filesystem::path SaveDocumentBackup(MainFrame& frame, EditorDocument& document);
-enum class FolderOpenRequest { Browse, OpenFolder, ContainingFolder };
-struct FolderOpenPlan {
+enum class FolderOpenRequest
+{
+    Browse,
+    OpenFolder,
+    ContainingFolder
+};
+struct FolderOpenPlan
+{
     std::filesystem::path target, folder;
     std::wstring command;
     bool useMatepath = false, warnIfUnavailable = false, pluginAvailable = false, selectTarget = false;

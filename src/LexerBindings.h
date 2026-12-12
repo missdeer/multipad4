@@ -1,5 +1,6 @@
 #pragma once
-struct LexerBinding {
+struct LexerBinding
+{
     const char* id;
     int engine, resource;
 };

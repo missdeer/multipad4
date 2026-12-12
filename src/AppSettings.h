@@ -8,7 +8,8 @@
 #include <vector>
 #include <windows.h>
 
-class AppSettings {
+class AppSettings
+{
   public:
     std::filesystem::path path;
     bool persistent = true;
@@ -35,12 +36,17 @@ class AppSettings {
     bool SaveOption(UINT command) const;
 
   private:
-    struct CaseInsensitivePairLess {
+    struct CaseInsensitivePairLess
+    {
         using is_transparent = void;
         bool operator()(const std::pair<std::wstring, std::wstring>& left,
-                        const std::pair<std::wstring, std::wstring>& right) const noexcept {
+                        const std::pair<std::wstring, std::wstring>& right) const noexcept
+        {
             const int sectionCmp = ini::CompareIgnoreCase(left.first, right.first);
-            if (sectionCmp != 0) return sectionCmp < 0;
+            if (sectionCmp != 0)
+            {
+                return sectionCmp < 0;
+            }
             return ini::CompareIgnoreCase(left.second, right.second) < 0;
         }
     };

@@ -5,29 +5,35 @@
 #include <functional>
 #include <memory>
 #include <optional>
-namespace Scintilla {
+namespace Scintilla
+{
 class IDocumentEditable;
 }
-namespace large {
+namespace large
+{
 #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
 #include "../tests/hooks/LazyDocument.h.01.inc"
 #endif
 bool ResetHeadlessDocument(Scintilla::IDocumentEditable* handle, std::string_view text, bool readOnly);
 using Position = uint64_t;
-struct Selection {
+struct Selection
+{
     Position caret = 0, anchor = 0;
 };
-class Document {
+class Document
+{
     struct Node;
     struct Impl;
     std::unique_ptr<Impl> impl;
     Document();
 
   public:
-    struct Snapshot {
+    struct Snapshot
+    {
         std::shared_ptr<const Node> root;
     };
-    class ReadSession {
+    class ReadSession
+    {
         struct Impl;
         std::unique_ptr<Impl> impl;
 
@@ -36,7 +42,8 @@ class Document {
         ~ReadSession();
         std::string Read(Position offset, size_t length);
     };
-    struct Metrics {
+    struct Metrics
+    {
         Position sourceBytesRead = 0, addedBytes = 0, indexedBlocks = 0, allocatedNodes = 0;
     };
     Document(const std::shared_ptr<files::MappedFile>& file, files::Encoding encoding, std::string signature = {});
@@ -71,7 +78,8 @@ class Document {
                                      const std::atomic<bool>* cancel = nullptr);
     static Position LineFromPosition(const Snapshot& snapshot, Position position,
                                      const std::atomic<bool>* cancel = nullptr);
-    struct Match {
+    struct Match
+    {
         Position position = 0;
         size_t length = 0;
     };

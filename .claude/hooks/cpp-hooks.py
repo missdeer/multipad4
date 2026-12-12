@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SUFFIXES = {'.cpp', '.h', '.cc', '.cxx', '.hpp', '.hxx'}
@@ -70,7 +71,6 @@ def tidy(files):
         if path.is_relative_to(ROOT) and path.relative_to(ROOT).parts[0] in ('src', 'plugins'):
             entries.setdefault(path, entry)
     (ROOT / 'tmp').mkdir(exist_ok=True)
-    diagnostics = []
     # Each invocation gets its own database and header wrappers, including concurrent clients.
     with tempfile.TemporaryDirectory(prefix='cpp-hooks-', dir=ROOT / 'tmp') as directory:
         commands, inputs = [], []
@@ -97,13 +97,16 @@ def tidy(files):
             commands.append(entry)
             inputs.append(target)
         pathlib.Path(directory, 'compile_commands.json').write_text(json.dumps(commands), encoding='utf-8')
-        for path in inputs:
+
+        def run_tidy(path):
             result = subprocess.run(['clang-tidy', str(path), '-p', directory, '--quiet'],
                                     cwd=ROOT, capture_output=True, encoding='utf-8', errors='replace', timeout=120)
             output = result.stdout + result.stderr
             if result.returncode or re.search(r'\b(?:warning|error):', output):
-                diagnostics.append(output)
-    return '\n'.join(diagnostics)
+                return output
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            return '\n'.join(output for output in pool.map(run_tidy, inputs) if output is not None)
 
 
 def check(files, event):

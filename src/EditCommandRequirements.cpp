@@ -1,6 +1,7 @@
 #include "EditCommandRequirements.h"
 #include "resource.h"
-namespace {
+namespace
+{
 constexpr UINT menuRequiresDoc[] = {
     BME_EDIT_BOOKMARKCLEAR,
     BME_EDIT_BOOKMARKNEXT,
@@ -50,30 +51,49 @@ constexpr UINT menuRequiresSelection[] = {
     IDM_EDIT_TITLECASE,        IDM_EDIT_UNESCAPECCHARS,   IDM_VIEW_SHOWEXCERPT,
 };
 } // namespace
-CommandState ConstrainUpstreamEditorState(const EditorDocument* document, UINT command, CommandState state) {
-    if (!state.supported || !state.enabled) return state;
+CommandState ConstrainUpstreamEditorState(const EditorDocument* document, UINT command, CommandState state)
+{
+    if (!state.supported || !state.enabled)
+    {
+        return state;
+    }
     for (UINT item : menuRequiresDoc)
-        if (command == item && (!document || !document->Send(SCI_GETLENGTH))) {
+    {
+        if (command == item && (!document || !document->Send(SCI_GETLENGTH)))
+        {
             state.enabled = false;
             return state;
         }
+    }
     for (UINT item : menuRequiresSelection)
-        if (command == item && (!document || document->Send(SCI_GETSELECTIONEMPTY))) {
+    {
+        if (command == item && (!document || document->Send(SCI_GETSELECTIONEMPTY)))
+        {
             state.enabled = false;
             return state;
         }
+    }
     if (command == IDM_EDIT_SORTLINES || command == IDM_EDIT_REMOVEDUPLICATELINE ||
-        command == IDM_EDIT_MERGEDUPLICATELINE) {
+        command == IDM_EDIT_MERGEDUPLICATELINE)
+    {
         if (!document || document->Send(SCI_GETSELECTIONEMPTY))
+        {
             state.enabled = false;
-        else {
+        }
+        else
+        {
             auto first = document->Send(SCI_LINEFROMPOSITION, document->Send(SCI_GETSELECTIONSTART));
             auto end = document->Send(SCI_GETSELECTIONEND), last = document->Send(SCI_LINEFROMPOSITION, end);
-            if (last > first && end <= document->Send(SCI_POSITIONFROMLINE, last)) --last;
+            if (last > first && end <= document->Send(SCI_POSITIONFROMLINE, last))
+            {
+                --last;
+            }
             state.enabled = last > first;
         }
     }
     if (command == IDM_EDIT_SWAP && document)
+    {
         state.enabled = state.enabled && (!document->Send(SCI_GETSELECTIONEMPTY) || document->Send(SCI_CANPASTE));
+    }
     return state;
 }

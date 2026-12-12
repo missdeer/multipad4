@@ -10,7 +10,8 @@
 #include "DirectoryWatch.h"
 #include <unordered_set>
 struct AutoSaveTask;
-struct DocumentRuntime {
+struct DocumentRuntime
+{
     std::unique_ptr<DirectoryWatch> directoryWatch;
     FILETIME observedWriteTime{};
     DWORD fileAttributes = INVALID_FILE_ATTRIBUTES;
@@ -26,18 +27,23 @@ struct DocumentRuntime {
     int lastRecoveryEol = -1;
 };
 // Clear exhausted queues so existing empty checks always describe the live suffix.
-template <class T> T TakePending(std::vector<T>& queue, size_t& head) {
+template <class T> T TakePending(std::vector<T>& queue, size_t& head)
+{
     auto value = std::move(queue[head++]);
-    if (head == queue.size()) {
+    if (head == queue.size())
+    {
         queue.clear();
         head = 0;
-    } else if (head >= 1024 && head >= queue.size() - head) {
+    }
+    else if (head >= 1024 && head >= queue.size() - head)
+    {
         queue.erase(queue.begin(), queue.begin() + static_cast<std::ptrdiff_t>(head));
         head = 0;
     }
     return value;
 }
-struct FrameRuntime {
+struct FrameRuntime
+{
     HMENU mainMenu = nullptr;
     bool menuVisible = true, fullScreen = false, trayPresent = false;
     WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
@@ -52,7 +58,8 @@ struct FrameRuntime {
     std::vector<std::pair<ULONG_PTR, std::wstring>> pendingCommands;
     std::vector<HWND> pendingTabCloses;
     size_t pendingCommandHead = 0, pendingTabCloseHead = 0;
-    void ClearPendingTabCloses() {
+    void ClearPendingTabCloses()
+    {
         pendingTabCloses.clear();
         pendingTabCloseHead = 0;
     }
@@ -63,15 +70,23 @@ struct FrameRuntime {
     size_t autoSaveCursor = 0;
     bool workTimerArmed = false;
 };
-struct FrameOperation {
+struct FrameOperation
+{
     FrameRuntime& runtime;
     HWND owner;
-    FrameOperation(FrameRuntime& state, HWND window) : runtime(state), owner(window) { ++runtime.operationDepth; }
-    ~FrameOperation() {
-        if (--runtime.operationDepth == 0) {
+    FrameOperation(FrameRuntime& state, HWND window) : runtime(state), owner(window)
+    {
+        ++runtime.operationDepth;
+    }
+    ~FrameOperation()
+    {
+        if (--runtime.operationDepth == 0)
+        {
             PostMessageW(owner, WM_FILE_CHANGE, 0, 0);
             if (!runtime.pendingCommands.empty() || !runtime.pendingTabCloses.empty())
+            {
                 PostMessageW(owner, WM_APP + 0x104, 0, 0);
+            }
         }
     }
 };

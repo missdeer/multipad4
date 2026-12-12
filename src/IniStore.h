@@ -7,26 +7,32 @@
 #include <string_view>
 #include <vector>
 
-namespace ini {
+namespace ini
+{
 
 bool EqualsIgnoreCase(std::wstring_view left, std::wstring_view right) noexcept;
 int CompareIgnoreCase(std::wstring_view left, std::wstring_view right) noexcept;
 
-struct OrdinalCaseLess {
+struct OrdinalCaseLess
+{
     using is_transparent = void;
-    bool operator()(std::wstring_view left, std::wstring_view right) const noexcept {
+    bool operator()(std::wstring_view left, std::wstring_view right) const noexcept
+    {
         return CompareIgnoreCase(left, right) < 0;
     }
 };
 
-struct OrdinalCaseHash {
+struct OrdinalCaseHash
+{
     using is_transparent = void;
     size_t operator()(std::wstring_view text) const noexcept;
 };
 
-struct OrdinalCaseEqual {
+struct OrdinalCaseEqual
+{
     using is_transparent = void;
-    bool operator()(std::wstring_view left, std::wstring_view right) const noexcept {
+    bool operator()(std::wstring_view left, std::wstring_view right) const noexcept
+    {
         return EqualsIgnoreCase(left, right);
     }
 };
@@ -36,9 +42,15 @@ std::wstring DecodeProfileValue(std::wstring_view value);
 std::wstring ExtractProfileValue(std::wstring_view rawValue);
 int ParseProfileInt(std::wstring_view extractedValue, int fallback);
 
-class IniDocument {
+class IniDocument
+{
   public:
-    enum class LoadStatus { Loaded, NotFound, Error };
+    enum class LoadStatus
+    {
+        Loaded,
+        NotFound,
+        Error
+    };
 
     static LoadStatus LoadFromFile(const std::filesystem::path& path, IniDocument& out);
     static IniDocument ParseBytes(std::string_view bytes);
@@ -60,14 +72,21 @@ class IniDocument {
     std::string SerializeUtf16LE() const;
 
   private:
-    struct Line {
-        enum class Kind { Raw, KeyValue, Deleted };
+    struct Line
+    {
+        enum class Kind
+        {
+            Raw,
+            KeyValue,
+            Deleted
+        };
         Kind kind = Kind::Raw;
         std::wstring key;
         std::wstring rawValue;
         std::wstring rawLine;
     };
-    struct Section {
+    struct Section
+    {
         std::wstring name;
         std::wstring rawHeader;
         std::vector<Line> lines;
@@ -84,13 +103,16 @@ class IniDocument {
     const Section* FindFirstSection(std::wstring_view section) const;
 };
 
-struct PendingChanges {
-    struct KeyMutation {
+struct PendingChanges
+{
+    struct KeyMutation
+    {
         std::wstring keyName;
         std::optional<std::wstring> rawValue;
         bool onlyIfMissing = false;
     };
-    struct SectionMutations {
+    struct SectionMutations
+    {
         std::wstring sectionName;
         bool deleteSectionFirst = false;
         std::map<std::wstring, KeyMutation, OrdinalCaseLess> keys;
@@ -98,8 +120,14 @@ struct PendingChanges {
 
     std::map<std::wstring, SectionMutations, OrdinalCaseLess> sections;
 
-    bool Empty() const noexcept { return sections.empty(); }
-    void Clear() noexcept { sections.clear(); }
+    bool Empty() const noexcept
+    {
+        return sections.empty();
+    }
+    void Clear() noexcept
+    {
+        sections.clear();
+    }
 
     void SetRaw(std::wstring_view section, std::wstring_view key, std::wstring_view rawValue);
     void SetRawIfMissing(std::wstring_view section, std::wstring_view key, std::wstring_view rawValue);
@@ -109,16 +137,23 @@ struct PendingChanges {
     void ApplyTo(IniDocument& doc) const;
 };
 
-class IniStore {
+class IniStore
+{
   public:
     void SetPath(const std::filesystem::path& path);
-    const std::filesystem::path& Path() const noexcept { return filePath; }
+    const std::filesystem::path& Path() const noexcept
+    {
+        return filePath;
+    }
 
     void InvalidateCache() noexcept;
     void RefreshDocumentPreservingPending(IniDocument merged, std::wstring_view committedSection = {},
                                           std::wstring_view committedKey = {});
     bool EnsureLoaded() const;
-    bool IsLoaded() const noexcept { return loaded; }
+    bool IsLoaded() const noexcept
+    {
+        return loaded;
+    }
 
     bool HasSection(std::wstring_view section) const;
     bool HasKey(std::wstring_view section, std::wstring_view key) const;
@@ -131,7 +166,10 @@ class IniStore {
     void DeleteKey(std::wstring_view section, std::wstring_view key);
     void DeleteSection(std::wstring_view section);
 
-    bool HasPendingChanges() const noexcept { return !pending.Empty(); }
+    bool HasPendingChanges() const noexcept
+    {
+        return !pending.Empty();
+    }
     bool Commit();
     static bool CommitMutations(const std::filesystem::path& path, const PendingChanges& mutations,
                                 IniDocument* mergedOut = nullptr);

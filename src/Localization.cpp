@@ -1,7 +1,9 @@
 #include "Localization.h"
 #include "resource.h"
-namespace {
-struct Language {
+namespace
+{
+struct Language
+{
     UINT command;
     LANGID language;
 };
@@ -19,13 +21,25 @@ constexpr Language languages[] = {
     {IDM_LANG_POLISH, MAKELANGID(LANG_POLISH, SUBLANG_DEFAULT)},
     {IDM_LANG_SLOVENIAN, MAKELANGID(LANG_SLOVENIAN, SUBLANG_DEFAULT)}};
 } // namespace
-LANGID LanguageForCommand(UINT command) {
+LANGID LanguageForCommand(UINT command)
+{
     for (const auto& item : languages)
-        if (item.command == command) return item.language;
+    {
+        if (item.command == command)
+        {
+            return item.language;
+        }
+    }
     return GetUserDefaultUILanguage();
 }
-UINT CommandForLanguage(LANGID language) {
+UINT CommandForLanguage(LANGID language)
+{
     for (const auto& item : languages)
-        if (item.language == language) return item.command;
+    {
+        if (item.language == language)
+        {
+            return item.command;
+        }
+    }
     return IDM_LANG_USER_DEFAULT;
 }

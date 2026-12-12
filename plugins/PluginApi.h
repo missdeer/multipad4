@@ -21,7 +21,8 @@ constexpr UINT MPM_MAPSELECTION = WM_USER + 1000 + 953;
 using MultiPadSelectionMapper = char* (*)(const char* text, size_t& length, UINT codePage) noexcept;
 // lParam points to a request for a string from the host profile.
 constexpr UINT MPM_GETPROFILESTRING = WM_USER + 1000 + 954;
-struct MultiPadProfileString {
+struct MultiPadProfileString
+{
     const wchar_t* section;
     const wchar_t* key;
     const wchar_t* fallback;
@@ -34,7 +35,8 @@ constexpr UINT MPM_OPENFOLDER = WM_USER + 1000 + 955;
 constexpr UINT MPM_RUNCOMMAND = WM_USER + 1000 + 956;
 // lParam receives metadata from the active document's lexer configuration.
 constexpr UINT MPM_GETLEXERMETADATA = WM_USER + 1000 + 957;
-struct MultiPadLexerMetadata {
+struct MultiPadLexerMetadata
+{
     int iLexer;
     unsigned lexerAttr;
     unsigned commentStyleMarker, escapeCharacterStyle, operatorStyle, operatorStyle2;
@@ -48,7 +50,8 @@ constexpr UINT MPM_GETEDITORWINDOW = WM_USER + 1000 + 958;
 constexpr UINT MPM_GETBUFFERFILEPATH = WM_USER + 1000 + 959;
 // Close the buffer in wParam using the host's normal save/discard/cancel flow.
 constexpr UINT MPM_CLOSEBUFFER = WM_USER + 1000 + 960;
-struct MultiPadBufferTitle {
+struct MultiPadBufferTitle
+{
     wchar_t* text;
     size_t capacity; // Includes the terminator; query with nullptr for required length.
 };

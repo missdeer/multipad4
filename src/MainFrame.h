@@ -13,8 +13,14 @@
 #include "PluginMaintenance.h"
 #include "AppUpdate.h"
 class MainFrame;
-enum class SaveMode { Normal, As, Copy };
-class MainFrame : public WinWindow {
+enum class SaveMode
+{
+    Normal,
+    As,
+    Copy
+};
+class MainFrame : public WinWindow
+{
   public:
     static constexpr auto PortableWindowProperty = L"MultiPad4.Portable";
     ~MainFrame();
@@ -29,7 +35,10 @@ class MainFrame : public WinWindow {
     AppUpdater appUpdater;
     DocumentTabStrip tabStrip;
     EditorTabs tabs;
-    DocumentTabStrip& GetMDITabCtrl() { return tabStrip; }
+    DocumentTabStrip& GetMDITabCtrl()
+    {
+        return tabStrip;
+    }
     std::vector<std::unique_ptr<EditorDocument>> documents;
     unsigned untitledCount = 0;
     unsigned long long startupBlankIdentity = 0;
@@ -102,25 +111,41 @@ class MainFrame : public WinWindow {
     CommandState QueryState(UINT id);
     void Error(const std::exception& error);
     LRESULT Dispatch(UINT message, WPARAM w, LPARAM l, BOOL& handled);
-    LRESULT OnArrangeMDI(WORD, WORD command, HWND, BOOL&) {
+    LRESULT OnArrangeMDI(WORD, WORD command, HWND, BOOL&)
+    {
         if (command == ID_WINDOW_CASCADE)
+        {
             ::SendMessageW(m_hWndMDIClient, WM_MDICASCADE, 0, 0);
+        }
         else if (command == ID_WINDOW_ARRANGE)
+        {
             ::SendMessageW(m_hWndMDIClient, WM_MDIICONARRANGE, 0, 0);
+        }
         else
+        {
             ::SendMessageW(m_hWndMDIClient, WM_MDITILE,
                            command == ID_WINDOW_TILE_VERT ? MDITILE_VERTICAL : MDITILE_HORIZONTAL, 0);
+        }
         return 0;
     }
-    LRESULT OnPluginNotify(UINT, WPARAM, LPARAM l, BOOL&) {
+    LRESULT OnPluginNotify(UINT, WPARAM, LPARAM l, BOOL&)
+    {
         return plugins.ScintillaNotification(*reinterpret_cast<SCNotification*>(l));
     }
-    LRESULT OnPluginMessage(UINT msg, WPARAM w, LPARAM l, BOOL&) { return plugins.Message(msg, w, l); }
-    LRESULT OnPluginAdmin(WORD, WORD id, HWND, BOOL&) {
+    LRESULT OnPluginMessage(UINT msg, WPARAM w, LPARAM l, BOOL&)
+    {
+        return plugins.Message(msg, w, l);
+    }
+    LRESULT OnPluginAdmin(WORD, WORD id, HWND, BOOL&)
+    {
         if (id == IDM_SETTING_PLUGINADM)
+        {
             pluginAdmin.Show(*this);
+        }
         else
+        {
             ShellExecuteW(m_hWnd, L"open", plugins.home.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
         return 0;
     }
     LRESULT OnPluginCommand(WORD, WORD id, HWND, BOOL&);
@@ -132,7 +157,8 @@ class MainFrame : public WinWindow {
     LRESULT OnCloseTab(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnTabContextMenu(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnTabActivated(UINT, WPARAM, LPARAM child, BOOL&);
-    LRESULT OnDockLayout(UINT, WPARAM, LPARAM, BOOL&) {
+    LRESULT OnDockLayout(UINT, WPARAM, LPARAM, BOOL&)
+    {
         UpdateLayout();
         return 0;
     }

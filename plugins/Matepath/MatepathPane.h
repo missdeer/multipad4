@@ -3,13 +3,21 @@
 #include <filesystem>
 
 constexpr UINT WM_MATEPATH_ACTION = WM_APP + 0x110;
-enum class DockSide { Left, Right, Bottom, Floating };
-class MatepathPane : public PaneWindow<MatepathPane> {
+enum class DockSide
+{
+    Left,
+    Right,
+    Bottom,
+    Floating
+};
+class MatepathPane : public PaneWindow<MatepathPane>
+{
   public:
     static constexpr auto WindowClass = L"MultiPad4.MatepathPane";
     std::unique_ptr<std::remove_pointer_t<HMODULE>, WinDeleter<HMODULE, FreeLibrary>> richEditLibrary{
         LoadLibraryExW(L"Msftedit.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)};
-    enum {
+    enum
+    {
         Back = 100,
         Forward,
         Up,
@@ -54,8 +62,10 @@ class MatepathPane : public PaneWindow<MatepathPane> {
     BOOL PreTranslateMessage(MSG* msg);
     void FollowActive();
     LRESULT OnAction(UINT, WPARAM, LPARAM, BOOL&);
-    LRESULT Dispatch(UINT message, WPARAM w, LPARAM l, BOOL& handled) {
-        switch (message) {
+    LRESULT Dispatch(UINT message, WPARAM w, LPARAM l, BOOL& handled)
+    {
+        switch (message)
+        {
         case WM_MATEPATH_ACTION:
             return OnAction(message, w, l, handled);
         case WM_CREATE:
@@ -77,11 +87,14 @@ class MatepathPane : public PaneWindow<MatepathPane> {
         case WM_DPICHANGED:
         case WM_DPICHANGED_AFTERPARENT:
             return OnDpi(message, w, l, handled);
-        case WM_COMMAND: {
+        case WM_COMMAND:
+        {
             const WORD id = LOWORD(w), code = HIWORD(w);
             const auto control = reinterpret_cast<HWND>(l);
             if ((id >= Back && id <= Follow) || id == Browse || id == Pattern)
+            {
                 return OnCommand(code, id, control, handled);
+            }
             break;
         }
         }

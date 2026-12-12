@@ -13,7 +13,8 @@
 struct EditorDocument;
 // The Scintilla window is a bounded rendering/editing viewport. Source text,
 // global positions, undo and the lazy line index belong to the piece tree.
-class FastFileView {
+class FastFileView
+{
     EditorDocument& document;
     files::ReadOptions options;
     std::optional<files::Encoding> forced;
@@ -22,7 +23,8 @@ class FastFileView {
     large::Position begin = 0, end = 0;
     files::Encoding encoding = files::Encoding::Utf8;
     std::string viewText;
-    struct ViewPosition {
+    struct ViewPosition
+    {
         uint32_t native, utf8;
     };
     bool directPositions = false, indexedPositions = false;
@@ -40,7 +42,8 @@ class FastFileView {
     DpiGuiFont guiFont;
     void UpdateGuiFont(UINT dpi);
     unsigned editDepth = 0;
-    struct TaskResult {
+    struct TaskResult
+    {
         large::Document::Snapshot snapshot;
         std::optional<large::Document::Match> match;
         std::string error;
@@ -49,7 +52,8 @@ class FastFileView {
     work::SearchTask<TaskResult> worker;
     std::shared_ptr<CompletionWakeup> completionWakeup;
     using Action = std::function<TaskResult(const large::Document::Snapshot&, const std::atomic<bool>&)>;
-    struct Request {
+    struct Request
+    {
         large::Document::Snapshot snapshot;
         Action action;
         std::shared_ptr<work::SearchPermit> permit;
@@ -68,14 +72,16 @@ class FastFileView {
     std::optional<large::SearchHit> lastHit;
     large::SearchOptions lastOptions;
     bool repeatZero = false;
-    struct Scope {
+    struct Scope
+    {
         large::Document::Snapshot snapshot;
         large::Position first, last;
         large::SearchOptions options;
     };
     std::optional<Scope> searchScope;
     std::string resultStatus;
-    struct MarkSet {
+    struct MarkSet
+    {
         large::Document::Snapshot snapshot;
         std::shared_ptr<large::HitArchive> hits;
         bool bookmarks;
@@ -130,27 +136,87 @@ class FastFileView {
     void SetMarks(large::Document::Snapshot snapshot, const std::vector<large::SearchHit>& matches, bool bookmarks);
     void SetMarks(large::Document::Snapshot snapshot, std::shared_ptr<large::HitArchive> matches, bool bookmarks,
                   bool purge = true);
-    large::Selection GlobalSelection() const { return Selection(); }
-    files::Encoding Encoding() const { return encoding; }
-    std::string ReadUtf8(large::Position offset, size_t length) const { return Decode(model->Read(offset, length)); }
-    void StopWork() { CancelTask(); }
-    const std::string& Status() const { return resultStatus; }
+    large::Selection GlobalSelection() const
+    {
+        return Selection();
+    }
+    files::Encoding Encoding() const
+    {
+        return encoding;
+    }
+    std::string ReadUtf8(large::Position offset, size_t length) const
+    {
+        return Decode(model->Read(offset, length));
+    }
+    void StopWork()
+    {
+        CancelTask();
+    }
+    const std::string& Status() const
+    {
+        return resultStatus;
+    }
     void StartGoToLine(large::Position line);
     void StartExternalMatch(large::Document::Snapshot utf8, large::Position line, large::Position lineStart,
                             large::Position start, large::Position end);
-    bool Active() const { return model != nullptr; }
-    bool Modified() const { return model && model->Modified(); }
-    bool CanUndo() const { return model && model->CanUndo(); }
-    bool CanRedo() const { return model && model->CanRedo(); }
-    bool ReadOnly() const { return readOnly; }
-    bool Loading() const { return loading; }
-    bool Busy() const { return worker.Valid() || pendingAction.has_value(); }
-    unsigned long long WorkVersion() const { return workVersion; }
-    HWND Window() const { return window; }
-    large::Position Size() const { return model ? model->Size() : 0; }
-    large::Position Begin() const { return begin; }
-    large::Position End() const { return end; }
-    large::Position BytesRead() const { return model ? model->Statistics().sourceBytesRead : 0; }
-    large::Position Caret() const { return Selection().caret; }
-    large::Document& Model() { return *model; }
+    bool Active() const
+    {
+        return model != nullptr;
+    }
+    bool Modified() const
+    {
+        return model && model->Modified();
+    }
+    bool CanUndo() const
+    {
+        return model && model->CanUndo();
+    }
+    bool CanRedo() const
+    {
+        return model && model->CanRedo();
+    }
+    bool ReadOnly() const
+    {
+        return readOnly;
+    }
+    bool Loading() const
+    {
+        return loading;
+    }
+    bool Busy() const
+    {
+        return worker.Valid() || pendingAction.has_value();
+    }
+    unsigned long long WorkVersion() const
+    {
+        return workVersion;
+    }
+    HWND Window() const
+    {
+        return window;
+    }
+    large::Position Size() const
+    {
+        return model ? model->Size() : 0;
+    }
+    large::Position Begin() const
+    {
+        return begin;
+    }
+    large::Position End() const
+    {
+        return end;
+    }
+    large::Position BytesRead() const
+    {
+        return model ? model->Statistics().sourceBytesRead : 0;
+    }
+    large::Position Caret() const
+    {
+        return Selection().caret;
+    }
+    large::Document& Model()
+    {
+        return *model;
+    }
 };

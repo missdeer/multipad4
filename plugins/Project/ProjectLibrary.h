@@ -4,20 +4,24 @@
 #include <string>
 #include <vector>
 
-namespace project {
-struct Member {
+namespace project
+{
+struct Member
+{
     std::filesystem::path path;
     bool folder = false;
 };
 
-struct Project {
+struct Project
+{
     std::wstring name;
     std::vector<Member> members;
     std::filesystem::path base;
     bool autoLoad = false;
 };
 
-struct Library {
+struct Library
+{
     std::vector<Project> projects{{L"Default", {}, {}, false}};
     size_t active = 0;
     std::wstring description;

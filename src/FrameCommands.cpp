@@ -17,30 +17,38 @@
 #include "AutoSave.h"
 #include <cmath>
 #include <cwctype>
-namespace {
-UINT_PTR CALLBACK TabTitleFontHook(HWND dialog, UINT message, WPARAM, LPARAM) {
-    if (message == WM_INITDIALOG) {
+namespace
+{
+UINT_PTR CALLBACK TabTitleFontHook(HWND dialog, UINT message, WPARAM, LPARAM)
+{
+    if (message == WM_INITDIALOG)
+    {
         ::SetWindowTextW(dialog, PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE ? UiText(IDS_UI_TAB_TITLE_FONT)
                                                                                       : L"Tab Title Font");
         ::EnableWindow(::GetDlgItem(dialog, cmb2), FALSE);
     }
     return 0;
 }
-struct TabSettingsDialog {
+struct TabSettingsDialog
+{
     LOGFONTW font{};
     int points = 0;
     int width = DocumentTabStrip::defaultTabWidth;
     bool fixed = false;
     UniqueFont preview;
 };
-void UpdateTabFontPreview(HWND dialog, TabSettingsDialog& context) {
+void UpdateTabFontPreview(HWND dialog, TabSettingsDialog& context)
+{
     LOGFONTW font{};
-    if (context.points) {
+    if (context.points)
+    {
         wcscpy_s(font.lfFaceName, context.font.lfFaceName);
         font.lfHeight = -MulDiv(context.points, GetDpiForWindow(dialog), 72);
         font.lfWeight = FW_NORMAL;
         font.lfCharSet = DEFAULT_CHARSET;
-    } else {
+    }
+    else
+    {
         SystemParametersInfoW(SPI_GETICONTITLELOGFONT, sizeof(font), &font, 0);
     }
     UniqueFont preview(CreateFontIndirectW(&font));
@@ -50,7 +58,8 @@ void UpdateTabFontPreview(HWND dialog, TabSettingsDialog& context) {
     context.preview = std::move(preview);
     EnableWindow(GetDlgItem(dialog, IDC_TAB_FONT_RESET), context.points != 0);
 }
-void ChooseTabTitleFont(HWND dialog, TabSettingsDialog& context) {
+void ChooseTabTitleFont(HWND dialog, TabSettingsDialog& context)
+{
     LOGFONTW font{};
     const auto preview = SendDlgItemMessageW(dialog, IDC_TAB_FONT_PREVIEW, WM_GETFONT, 0, 0);
     GetObjectW(reinterpret_cast<HFONT>(preview), sizeof(font), &font);
@@ -62,11 +71,14 @@ void ChooseTabTitleFont(HWND dialog, TabSettingsDialog& context) {
                    CF_NOSCRIPTSEL | CF_ENABLEHOOK;
     choose.nSizeMin = DocumentTabStrip::titleMinPoints;
     choose.nSizeMax = DocumentTabStrip::titleMaxPoints;
-    if (ChooseFontW(&choose)) {
+    if (ChooseFontW(&choose))
+    {
         context.font = font;
         context.points = choose.iPointSize / 10;
         UpdateTabFontPreview(dialog, context);
-    } else if (CommDlgExtendedError()) {
+    }
+    else if (CommDlgExtendedError())
+    {
         MessageBoxW(dialog,
                     PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE
                         ? UiText(IDS_UI_CANNOT_OPEN_THE_TAB_TITLE_FONT_DIALOG)
@@ -74,15 +86,19 @@ void ChooseTabTitleFont(HWND dialog, TabSettingsDialog& context) {
                     L"MultiPad4", MB_OK | MB_ICONERROR);
     }
 }
-void EnableTabWidth(HWND dialog, bool fixed) {
+void EnableTabWidth(HWND dialog, bool fixed)
+{
     EnableWindow(GetDlgItem(dialog, IDC_TAB_WIDTH_PIXELS), fixed);
     EnableWindow(GetDlgItem(dialog, IDC_TAB_WIDTH_SPIN), fixed);
 }
-INT_PTR CALLBACK TabSettingsDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam) {
-    if (message == WM_INITDIALOG) {
+INT_PTR CALLBACK TabSettingsDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if (message == WM_INITDIALOG)
+    {
         SetWindowLongPtrW(dialog, DWLP_USER, lParam);
         auto& context = *reinterpret_cast<TabSettingsDialog*>(lParam);
-        if (PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE) {
+        if (PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE)
+        {
             SetWindowTextW(dialog, UiText(IDS_UI_DOCUMENT_TAB_SETTINGS));
             SetDlgItemTextW(dialog, IDC_TAB_FONT_LABEL, UiText(IDS_UI_TAB_TITLE_FONT_9));
             SetDlgItemTextW(dialog, IDC_TAB_FONT_RESET, UiText(IDS_UI_USE_SYSTEM_FONT));
@@ -101,11 +117,21 @@ INT_PTR CALLBACK TabSettingsDialogProc(HWND dialog, UINT message, WPARAM wParam,
         return TRUE;
     }
     auto* context = reinterpret_cast<TabSettingsDialog*>(GetWindowLongPtrW(dialog, DWLP_USER));
-    if (!context) return FALSE;
-    if (message == WM_DPICHANGED) UpdateTabFontPreview(dialog, *context);
-    if (message != WM_COMMAND) return FALSE;
+    if (!context)
+    {
+        return FALSE;
+    }
+    if (message == WM_DPICHANGED)
+    {
+        UpdateTabFontPreview(dialog, *context);
+    }
+    if (message != WM_COMMAND)
+    {
+        return FALSE;
+    }
     const bool fixed = IsDlgButtonChecked(dialog, IDC_TAB_FIXED_WIDTH) == BST_CHECKED;
-    switch (LOWORD(wParam)) {
+    switch (LOWORD(wParam))
+    {
     case IDC_TAB_FONT_PREVIEW:
         ChooseTabTitleFont(dialog, *context);
         return TRUE;
@@ -117,7 +143,8 @@ INT_PTR CALLBACK TabSettingsDialogProc(HWND dialog, UINT message, WPARAM wParam,
     case IDC_TAB_FIXED_WIDTH:
         EnableTabWidth(dialog, fixed);
         return TRUE;
-    case IDOK: {
+    case IDOK:
+    {
         const auto input = GetDlgItem(dialog, IDC_TAB_WIDTH_PIXELS);
         wchar_t text[5]{};
         GetWindowTextW(input, text, _countof(text));
@@ -125,7 +152,8 @@ INT_PTR CALLBACK TabSettingsDialogProc(HWND dialog, UINT message, WPARAM wParam,
         const bool valid = GetWindowTextLengthW(input) < static_cast<int>(_countof(text)) &&
                            std::wstring_view(text).find_first_not_of(L"0123456789") == std::wstring_view::npos &&
                            width >= DocumentTabStrip::minTabWidth && width <= DocumentTabStrip::maxTabWidth;
-        if (fixed && !valid) {
+        if (fixed && !valid)
+        {
             const auto range =
                 std::to_wstring(DocumentTabStrip::minTabWidth) + L"–" + std::to_wstring(DocumentTabStrip::maxTabWidth);
             const auto hint = PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE
@@ -136,7 +164,10 @@ INT_PTR CALLBACK TabSettingsDialogProc(HWND dialog, UINT message, WPARAM wParam,
             SendMessageW(input, EM_SETSEL, 0, -1);
             return TRUE;
         }
-        if (valid) context->width = static_cast<int>(width);
+        if (valid)
+        {
+            context->width = static_cast<int>(width);
+        }
         context->fixed = fixed;
         EndDialog(dialog, IDOK);
         return TRUE;
@@ -147,7 +178,8 @@ INT_PTR CALLBACK TabSettingsDialogProc(HWND dialog, UINT message, WPARAM wParam,
     }
     return FALSE;
 }
-struct Option {
+struct Option
+{
     UINT id;
     int initial;
 };
@@ -177,7 +209,8 @@ constexpr Option toggles[] = {{IDM_VIEW_REUSEWINDOW, 0},
                               {IDM_SET_PASTEBUFFERASFINDTEXT, 0},
                               {IDM_SET_UNDO_REDO_SELECTION, 0},
                               {IDM_VIEW_UNICODE_CONTROL_CHAR, 0}};
-struct Radio {
+struct Radio
+{
     UINT first, last;
     int initial;
 };
@@ -189,7 +222,8 @@ constexpr Radio radios[] = {{IDM_SET_RENDER_TECH_GDI, IDM_SET_RENDER_TECH_D3D, 0
                             {IDM_VIEW_SHOWFILENAMEONLY, IDM_VIEW_SHOWFULLPATH, 0},
                             {IDM_VIEW_NOESCFUNC, IDM_VIEW_ESCEXIT, 0},
                             {IDM_VIEW_SCROLLPASTLASTLINE_ONE, IDM_VIEW_SCROLLPASTLASTLINE_QUARTER, 1}};
-void ApplyGlobalEditorOptions(MainFrame& frame, EditorDocument& d) {
+void ApplyGlobalEditorOptions(MainFrame& frame, EditorDocument& d)
+{
     auto& settings = frame.settings;
     d.Send(SCI_SETTECHNOLOGY, settings.Get(IDM_SET_RENDER_TECH_GDI));
     d.Send(SCI_SETBIDIRECTIONAL, settings.Get(IDM_SET_BIDIRECTIONAL_NONE));
@@ -201,19 +235,32 @@ void ApplyGlobalEditorOptions(MainFrame& frame, EditorDocument& d) {
                                             : 0);
     int caret = settings.Get(IDM_VIEW_CARET_STYLE_BLOCK, 1);
     int style = caret == 0 ? CARETSTYLE_BLOCK : CARETSTYLE_LINE;
-    if (settings.Get(IDM_VIEW_CARET_STYLE_BLOCK_OVR, 1)) style |= CARETSTYLE_OVERSTRIKE_BLOCK;
-    if (settings.Get(IDM_VIEW_CARET_STYLE_SELECTION)) style |= CARETSTYLE_BLOCK_AFTER;
+    if (settings.Get(IDM_VIEW_CARET_STYLE_BLOCK_OVR, 1))
+    {
+        style |= CARETSTYLE_OVERSTRIKE_BLOCK;
+    }
+    if (settings.Get(IDM_VIEW_CARET_STYLE_SELECTION))
+    {
+        style |= CARETSTYLE_BLOCK_AFTER;
+    }
     d.Send(SCI_SETCARETSTYLE, style);
     d.Send(SCI_SETCARETWIDTH, max(1, caret));
     d.Send(SCI_SETCARETPERIOD, settings.Get(IDM_VIEW_CARET_STYLE_NOBLINK) ? 0 : GetCaretBlinkTime());
     d.runtime.lineSelectionMode = settings.Get(IDM_LINE_SELECTION_MODE_NONE, 1);
-    if (!d.runtime.lineSelectionMode) d.Send(SCI_SETSELECTIONMODE, SC_SEL_STREAM);
+    if (!d.runtime.lineSelectionMode)
+    {
+        d.Send(SCI_SETSELECTIONMODE, SC_SEL_STREAM);
+    }
     LONG_PTR exStyle = GetWindowLongPtrW(d.hwnd, GWL_EXSTYLE);
-    if (settings.Get(IDM_SET_RTL_LAYOUT_EDIT)) {
+    if (settings.Get(IDM_SET_RTL_LAYOUT_EDIT))
+    {
         exStyle |= WS_EX_LAYOUTRTL;
         d.Send(SCI_SETTECHNOLOGY, SC_TECHNOLOGY_DEFAULT);
-    } else
+    }
+    else
+    {
         exStyle &= ~WS_EX_LAYOUTRTL;
+    }
     SetWindowLongPtrW(d.hwnd, GWL_EXSTYLE, exStyle);
     // Original Edit.cpp's Unicode representation table; built-in entries stay intact.
     constexpr unsigned codepoints[] = {0x200E, 0x200F, 0x200D, 0x200C, 0x202A, 0x202B, 0x202D, 0x202E,
@@ -222,24 +269,32 @@ void ApplyGlobalEditorOptions(MainFrame& frame, EditorDocument& d) {
     constexpr const char* labels[] = {"LRM", "RLM",  "ZWJ",  "ZWNJ", "LRE", "RLE",  "LRO",  "RLO",
                                       "PDF", "NADS", "NODS", "ASS",  "ISS", "AAFS", "IAFS", "ZWSP",
                                       "WJ",  "LRI",  "RLI",  "FSI",  "PDI", "ALM",  "SHY"};
-    for (size_t i = 0; i < std::size(codepoints); ++i) {
+    for (size_t i = 0; i < std::size(codepoints); ++i)
+    {
         auto character = files::ToUtf8(std::wstring(1, static_cast<wchar_t>(codepoints[i])));
         d.Send(settings.Get(IDM_VIEW_UNICODE_CONTROL_CHAR) ? SCI_SETREPRESENTATION : SCI_CLEARREPRESENTATION,
                reinterpret_cast<WPARAM>(character.c_str()), reinterpret_cast<LPARAM>(labels[i]));
     }
 }
-void ToggleFullscreen(MainFrame& frame) {
-    if (!frame.runtime.fullScreen) {
+void ToggleFullscreen(MainFrame& frame)
+{
+    if (!frame.runtime.fullScreen)
+    {
         frame.runtime.placement.length = sizeof(WINDOWPLACEMENT);
         frame.GetWindowPlacement(&frame.runtime.placement);
         frame.runtime.windowStyle = frame.GetStyle();
         MONITORINFO monitor{sizeof(monitor)};
         GetMonitorInfoW(MonitorFromWindow(frame, MONITOR_DEFAULTTONEAREST), &monitor);
         LONG_PTR style = frame.runtime.windowStyle & ~WS_THICKFRAME;
-        if (frame.settings.Get(IDM_VIEW_FULLSCREEN_HIDE_TITLE, 1)) style &= ~WS_CAPTION;
+        if (frame.settings.Get(IDM_VIEW_FULLSCREEN_HIDE_TITLE, 1))
+        {
+            style &= ~WS_CAPTION;
+        }
         SetWindowLongPtrW(frame, GWL_STYLE, style);
         frame.SetWindowPos(nullptr, &monitor.rcMonitor, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
-    } else {
+    }
+    else
+    {
         SetWindowLongPtrW(frame, GWL_STYLE, frame.runtime.windowStyle);
         frame.SetWindowPlacement(&frame.runtime.placement);
         frame.SetWindowPos(nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
@@ -247,16 +302,20 @@ void ToggleFullscreen(MainFrame& frame) {
     frame.runtime.fullScreen = !frame.runtime.fullScreen;
     frame.UpdateLayout();
 }
-INT_PTR CALLBACK AutoSaveDialogProc(HWND window, UINT message, WPARAM w, LPARAM l) {
+INT_PTR CALLBACK AutoSaveDialogProc(HWND window, UINT message, WPARAM w, LPARAM l)
+{
     auto* frame = reinterpret_cast<MainFrame*>(GetWindowLongPtrW(window, DWLP_USER));
-    if (message == WM_INITDIALOG) {
+    if (message == WM_INITDIALOG)
+    {
         frame = reinterpret_cast<MainFrame*>(l);
         SetWindowLongPtrW(window, DWLP_USER, l);
         auto& settings = frame->settings;
         int options = settings.Get(IDM_SET_FILE_AUTOSAVE, 6);
         for (int i = 0; i < 5; ++i)
+        {
             CheckDlgButton(window, IDC_AUTOSAVE_ENABLE + (i ? i + 1 : 0),
                            (options & (1 << i)) ? BST_CHECKED : BST_UNCHECKED);
+        }
         const DWORD period = AutoSavePeriodMilliseconds(*frame);
         wchar_t text[32]{};
         swprintf_s(text, L"%lu.%03lu", period / 1000, period % 1000);
@@ -264,29 +323,43 @@ INT_PTR CALLBACK AutoSaveDialogProc(HWND window, UINT message, WPARAM w, LPARAM 
         CenterWindow(window, *frame);
         return TRUE;
     }
-    if (!frame) return FALSE;
-    if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(w) == IDCANCEL)) {
+    if (!frame)
+    {
+        return FALSE;
+    }
+    if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(w) == IDCANCEL))
+    {
         EndDialog(window, IDCANCEL);
         return TRUE;
     }
-    if (message != WM_COMMAND) return FALSE;
-    if (LOWORD(w) == IDC_AUTOSAVE_OPENFOLDER) {
+    if (message != WM_COMMAND)
+    {
+        return FALSE;
+    }
+    if (LOWORD(w) == IDC_AUTOSAVE_OPENFOLDER)
+    {
         auto folder = AutoSaveDirectory(*frame);
         std::error_code ec;
         std::filesystem::create_directories(folder, ec);
         ShellExecuteW(window, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         return TRUE;
     }
-    if (LOWORD(w) != IDOK) return FALSE;
+    if (LOWORD(w) != IDOK)
+    {
+        return FALSE;
+    }
     wchar_t text[128]{};
     GetDlgItemTextW(window, IDC_AUTOSAVE_PERIOD, text, _countof(text));
     wchar_t* end = nullptr;
     const double milliseconds = wcstod(text, &end) * 1000;
     const bool converted = end != text;
     while (end && iswspace(*end))
+    {
         ++end;
+    }
     if (GetWindowTextLengthW(GetDlgItem(window, IDC_AUTOSAVE_PERIOD)) >= static_cast<int>(_countof(text)) ||
-        !converted || (end && *end) || !std::isfinite(milliseconds) || milliseconds < 0 || milliseconds > MAXDWORD) {
+        !converted || (end && *end) || !std::isfinite(milliseconds) || milliseconds < 0 || milliseconds > MAXDWORD)
+    {
         SetFocus(GetDlgItem(window, IDC_AUTOSAVE_PERIOD));
         MessageBeep(MB_ICONWARNING);
         return TRUE;
@@ -294,23 +367,44 @@ INT_PTR CALLBACK AutoSaveDialogProc(HWND window, UINT message, WPARAM w, LPARAM 
     const auto period = static_cast<DWORD>(std::round(milliseconds));
     int options = 0;
     for (int i = 0; i < 5; ++i)
-        if (IsDlgButtonChecked(window, IDC_AUTOSAVE_ENABLE + (i ? i + 1 : 0))) options |= 1 << i;
+    {
+        if (IsDlgButtonChecked(window, IDC_AUTOSAVE_ENABLE + (i ? i + 1 : 0)))
+        {
+            options |= 1 << i;
+        }
+    }
     frame->settings.Set(IDM_SET_FILE_AUTOSAVE, options);
     frame->settings.WriteString(L"AutoSave", L"PeriodMilliseconds", std::to_wstring(period));
     EndDialog(window, IDOK);
     return TRUE;
 }
 } // namespace
-CommandState FrameCommandState(MainFrame& frame, UINT id) {
-    if (id == ID_RESTORE_EXIT_SESSION) return {true, frame.settings.persistent, frame.settings.Get(id) != 0};
+CommandState FrameCommandState(MainFrame& frame, UINT id)
+{
+    if (id == ID_RESTORE_EXIT_SESSION)
+    {
+        return {true, frame.settings.persistent, frame.settings.Get(id) != 0};
+    }
     if (id >= IDM_LANG_USER_DEFAULT && id <= IDM_LANG_LAST_LANGUAGE)
+    {
         return {true, true, static_cast<UINT>(frame.settings.Get(IDM_LANG_USER_DEFAULT, IDM_LANG_USER_DEFAULT)) == id};
+    }
     for (const auto& option : toggles)
-        if (id == option.id) return {true, true, frame.settings.Get(id, option.initial) != 0};
+    {
+        if (id == option.id)
+        {
+            return {true, true, frame.settings.Get(id, option.initial) != 0};
+        }
+    }
     for (const auto& radio : radios)
+    {
         if (id >= radio.first && id <= radio.last)
+        {
             return {true, true, frame.settings.Get(radio.first, radio.initial) == static_cast<int>(id - radio.first)};
-    switch (id) {
+        }
+    }
+    switch (id)
+    {
     case IDM_SET_FILE_AUTOSAVE:
         return {true, true,
                 (frame.settings.Get(IDM_SET_FILE_AUTOSAVE, 6) & 1) != 0 && AutoSavePeriodMilliseconds(frame) != 0};
@@ -351,53 +445,86 @@ CommandState FrameCommandState(MainFrame& frame, UINT id) {
         return {};
     }
 }
-bool ExecuteFrameCommand(MainFrame& frame, UINT id) {
-    if (!FrameCommandState(frame, id).supported) return false;
-    if (id == ID_RESTORE_EXIT_SESSION) {
+bool ExecuteFrameCommand(MainFrame& frame, UINT id)
+{
+    if (!FrameCommandState(frame, id).supported)
+    {
+        return false;
+    }
+    if (id == ID_RESTORE_EXIT_SESSION)
+    {
         const int previous = frame.settings.Get(id);
         frame.settings.Set(id, !previous);
-        if (!frame.settings.SaveOption(id)) {
+        if (!frame.settings.SaveOption(id))
+        {
             frame.settings.Set(id, previous);
             throw std::runtime_error("Cannot save the session restore setting.");
         }
         return true;
     }
-    if (id >= IDM_LANG_USER_DEFAULT && id <= IDM_LANG_LAST_LANGUAGE) {
-        if (static_cast<UINT>(frame.settings.Get(IDM_LANG_USER_DEFAULT, IDM_LANG_USER_DEFAULT)) == id) return true;
+    if (id >= IDM_LANG_USER_DEFAULT && id <= IDM_LANG_LAST_LANGUAGE)
+    {
+        if (static_cast<UINT>(frame.settings.Get(IDM_LANG_USER_DEFAULT, IDM_LANG_USER_DEFAULT)) == id)
+        {
+            return true;
+        }
         wchar_t message[1024]{};
         LoadStringW(GetModuleHandleW(nullptr), IDS_CHANGE_LANG_RESTART, message, _countof(message));
         const int result = frame.MessageBox(message, L"MultiPad4", MB_YESNOCANCEL | MB_ICONINFORMATION);
-        if (result != IDYES && result != IDNO) return true;
+        if (result != IDYES && result != IDNO)
+        {
+            return true;
+        }
         frame.settings.Set(IDM_LANG_USER_DEFAULT, id);
         frame.settings.Save();
-        if (result == IDYES) frame.PostMessage(WM_COMMAND, IDM_FILE_RESTART);
+        if (result == IDYES)
+        {
+            frame.PostMessage(WM_COMMAND, IDM_FILE_RESTART);
+        }
         return true;
     }
     for (const auto& option : toggles)
-        if (id == option.id) {
-            if (id == IDM_VIEW_STICKY_WINDOW_POSITION && !frame.settings.Get(id, option.initial)) {
+    {
+        if (id == option.id)
+        {
+            if (id == IDM_VIEW_STICKY_WINDOW_POSITION && !frame.settings.Get(id, option.initial))
+            {
                 SaveFramePreferences(frame);
                 frame.settings.Save();
             }
             frame.settings.Set(id, !frame.settings.Get(id, option.initial));
             if (id == IDM_VIEW_REUSEWINDOW || id == IDM_VIEW_SINGLEFILEINSTANCE ||
                 id == IDM_VIEW_STICKY_WINDOW_POSITION)
+            {
                 if (!frame.settings.SaveOption(id))
+                {
                     frame.MessageBox(L"Cannot save the window option.", L"MultiPad4", MB_ICONERROR);
-            if (id == IDM_VIEW_TRANSPARENT || id == IDM_VIEW_TRANSPARENT_INACTIVE) {
+                }
+            }
+            if (id == IDM_VIEW_TRANSPARENT || id == IDM_VIEW_TRANSPARENT_INACTIVE)
+            {
                 if (frame.settings.Get(id))
+                {
                     frame.settings.Set(
                         id == IDM_VIEW_TRANSPARENT ? IDM_VIEW_TRANSPARENT_INACTIVE : IDM_VIEW_TRANSPARENT, 0);
+                }
             }
-            if (id == IDM_VIEW_FULLSCREEN_HIDE_TITLE && frame.runtime.fullScreen) {
+            if (id == IDM_VIEW_FULLSCREEN_HIDE_TITLE && frame.runtime.fullScreen)
+            {
                 ToggleFullscreen(frame);
                 ToggleFullscreen(frame);
             }
             for (auto& d : frame.documents)
+            {
                 ApplyGlobalEditorOptions(frame, *d);
+            }
             SetFrameTransparency(frame, GetForegroundWindow() == frame.m_hWnd);
-            if (id == IDM_VIEW_AUTO_SCALE_TOOLBAR || id == IDM_VIEW_USE_LARGE_TOOLBAR) UpdateToolbarImages(frame);
-            if (id == IDM_SET_RTL_LAYOUT_OTHER) {
+            if (id == IDM_VIEW_AUTO_SCALE_TOOLBAR || id == IDM_VIEW_USE_LARGE_TOOLBAR)
+            {
+                UpdateToolbarImages(frame);
+            }
+            if (id == IDM_SET_RTL_LAYOUT_OTHER)
+            {
                 auto style = frame.GetExStyle();
                 SetWindowLongPtrW(frame, GWL_EXSTYLE,
                                   frame.settings.Get(id) ? style | WS_EX_LAYOUTRTL : style & ~WS_EX_LAYOUTRTL);
@@ -405,28 +532,47 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id) {
             }
             return true;
         }
+    }
     for (const auto& radio : radios)
-        if (id >= radio.first && id <= radio.last) {
+    {
+        if (id >= radio.first && id <= radio.last)
+        {
             frame.settings.Set(radio.first, id - radio.first);
             for (auto& d : frame.documents)
+            {
                 ApplyGlobalEditorOptions(frame, *d);
-            if (auto* active = frame.Active()) {
+            }
+            if (auto* active = frame.Active())
+            {
                 if (radio.first == IDM_SET_RENDER_TECH_GDI)
+                {
                     frame.settings.Set(radio.first, static_cast<int>(active->Send(SCI_GETTECHNOLOGY)));
+                }
                 if (radio.first == IDM_SET_BIDIRECTIONAL_NONE)
+                {
                     frame.settings.Set(radio.first, static_cast<int>(active->Send(SCI_GETBIDIRECTIONAL)));
+                }
             }
             return true;
         }
-    switch (id) {
+    }
+    switch (id)
+    {
     case CMD_INCLINELIMIT:
-    case CMD_DECLINELIMIT: {
+    case CMD_DECLINELIMIT:
+    {
         auto* d = frame.Active();
-        if (!d) break;
-        if (d->Send(SCI_GETEDGEMODE) == EDGE_NONE) {
+        if (!d)
+        {
+            break;
+        }
+        if (d->Send(SCI_GETEDGEMODE) == EDGE_NONE)
+        {
             ExecuteStyleCommand(frame, *d, IDM_VIEW_LONGLINEMARKER);
             RememberDocumentPreferences(frame, *d, IDM_VIEW_LONGLINEMARKER);
-        } else {
+        }
+        else
+        {
             const int column =
                 std::clamp(frame.defaultStyle.longLineColumn + (id == CMD_INCLINELIMIT ? 1 : -1), 0, 4096);
             d->Send(SCI_SETEDGECOLUMN, column);
@@ -436,7 +582,8 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id) {
         break;
     }
     case IDM_EDIT_CLEARCLIPBOARD:
-        if (::OpenClipboard(frame)) {
+        if (::OpenClipboard(frame))
+        {
             EmptyClipboard();
             ::CloseClipboard();
         }
@@ -445,18 +592,28 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id) {
     case BME_EDIT_BOOKMARKNEXT:
     case BME_EDIT_BOOKMARKCLEAR:
     case BME_EDIT_BOOKMARKPREV:
-    case BME_EDIT_BOOKMARKSELECT: {
+    case BME_EDIT_BOOKMARKSELECT:
+    {
         auto* d = frame.Active();
-        if (!d) break;
+        if (!d)
+        {
+            break;
+        }
         auto line = d->Send(SCI_LINEFROMPOSITION, d->Send(SCI_GETCURRENTPOS));
         if (id == BME_EDIT_BOOKMARKTOGGLE)
+        {
             d->Send(d->Send(SCI_MARKERGET, line) & 1 ? SCI_MARKERDELETE : SCI_MARKERADD, line, 0);
+        }
         else if (id == BME_EDIT_BOOKMARKCLEAR)
+        {
             d->Send(SCI_MARKERDELETEALL, 0);
-        else if (id == BME_EDIT_BOOKMARKSELECT) {
+        }
+        else if (id == BME_EDIT_BOOKMARKSELECT)
+        {
             auto next = d->Send(SCI_MARKERNEXT, 0, 1);
             bool first = true;
-            while (next >= 0) {
+            while (next >= 0)
+            {
                 auto start = d->Send(SCI_POSITIONFROMLINE, next);
                 auto end = next + 1 < d->Send(SCI_GETLINECOUNT) ? d->Send(SCI_POSITIONFROMLINE, next + 1)
                                                                 : d->Send(SCI_GETLENGTH);
@@ -465,13 +622,18 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id) {
                 first = false;
                 next = d->Send(SCI_MARKERNEXT, next + 1, 1);
             }
-        } else {
+        }
+        else
+        {
             bool previous = id == BME_EDIT_BOOKMARKPREV;
             auto next = d->Send(previous ? SCI_MARKERPREVIOUS : SCI_MARKERNEXT, line + (previous ? -1 : 1), 1);
             if (next < 0)
+            {
                 next = d->Send(previous ? SCI_MARKERPREVIOUS : SCI_MARKERNEXT,
                                previous ? d->Send(SCI_GETLINECOUNT) - 1 : 0, 1);
-            if (next >= 0) {
+            }
+            if (next >= 0)
+            {
                 d->Send(SCI_GOTOLINE, next);
                 d->Send(SCI_SCROLLCARET);
             }
@@ -481,7 +643,8 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id) {
     case ID_FILE_ASSOCIATIONS:
         ShowFileAssociations(frame);
         break;
-    case ID_TAB_SETTINGS: {
+    case ID_TAB_SETTINGS:
+    {
         auto& tabs = frame.GetMDITabCtrl();
         TabSettingsDialog context{};
         context.points = tabs.TitleFontPoints();
@@ -490,8 +653,12 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id) {
         GetObjectW(tabs.GetFont(), sizeof(context.font), &context.font);
         const auto result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_TAB_SETTINGS), frame,
                                             TabSettingsDialogProc, reinterpret_cast<LPARAM>(&context));
-        if (result == -1) throw std::runtime_error("Cannot open the document tab settings dialog.");
-        if (result == IDOK) {
+        if (result == -1)
+        {
+            throw std::runtime_error("Cannot open the document tab settings dialog.");
+        }
+        if (result == IDOK)
+        {
             frame.settings.WriteString(L"Tab Bar", L"Font", context.points ? context.font.lfFaceName : L"");
             frame.settings.WriteString(L"Tab Bar", L"FontSize", context.points ? std::to_wstring(context.points) : L"");
             frame.settings.WriteString(L"Tab Bar", L"Width", std::to_wstring(context.width));
@@ -526,7 +693,10 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id) {
         break;
     case IDM_VIEW_SAVESETTINGSNOW:
         SaveFramePreferences(frame);
-        if (!frame.settings.Save()) frame.MessageBox(L"Cannot save settings.", L"MultiPad4", MB_ICONERROR);
+        if (!frame.settings.Save())
+        {
+            frame.MessageBox(L"Cannot save settings.", L"MultiPad4", MB_ICONERROR);
+        }
         break;
     case IDM_VIEW_CLEARWINPOS:
         frame.settings.WriteString(L"Window", L"Placement", L"");
@@ -534,12 +704,16 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id) {
     case CMD_DEFAULTWINPOS:
         frame.SetWindowPos(nullptr, 80, 60, 1200, 800, SWP_NOZORDER);
         break;
-    case CMD_COPYWINPOS: {
+    case CMD_COPYWINPOS:
+    {
         RECT rect{};
         frame.GetWindowRect(&rect);
         auto text = std::to_string(rect.left) + "," + std::to_string(rect.top) + "," +
                     std::to_string(rect.right - rect.left) + "," + std::to_string(rect.bottom - rect.top);
-        if (auto* d = frame.Active()) d->Send(SCI_COPYTEXT, text.size(), reinterpret_cast<LPARAM>(text.c_str()));
+        if (auto* d = frame.Active())
+        {
+            d->Send(SCI_COPYTEXT, text.size(), reinterpret_cast<LPARAM>(text.c_str()));
+        }
         break;
     }
     case CMD_OPENINIFILE:
@@ -548,18 +722,28 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id) {
         frame.Open(frame.settings.path);
         break;
     case CMD_ESCAPE:
-        if (auto* d = frame.Active(); d && (d->style.completionPending || d->Send(SCI_AUTOCACTIVE))) {
+        if (auto* d = frame.Active(); d && (d->style.completionPending || d->Send(SCI_AUTOCACTIVE)))
+        {
             d->style.completionPending = false;
             ++d->completionEpoch;
             d->Send(SCI_AUTOCCANCEL);
-        } else if (d && d->Send(SCI_CALLTIPACTIVE))
+        }
+        else if (d && d->Send(SCI_CALLTIPACTIVE))
+        {
             d->Send(SCI_CALLTIPCANCEL);
+        }
         else if (frame.runtime.fullScreen)
+        {
             ToggleFullscreen(frame);
+        }
         else if (frame.settings.Get(IDM_VIEW_NOESCFUNC) == 1)
+        {
             frame.ShowWindow(SW_MINIMIZE);
+        }
         else if (frame.settings.Get(IDM_VIEW_NOESCFUNC) == 2)
+        {
             frame.PostMessage(WM_CLOSE);
+        }
         break;
     case CMD_SHIFTESC:
         frame.PostMessage(WM_CLOSE);
@@ -570,9 +754,11 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id) {
                          L"encoding.\n/g:<line>,<column>: jump after opening.\n/r: open read-only.",
                          L"Command Line", MB_OK);
         break;
-    default: {
+    default:
+    {
         const wchar_t* url = nullptr;
-        switch (id) {
+        switch (id)
+        {
         case IDM_HELP_PROJECT_HOME:
             url = L"https://github.com/missdeer/multipad4";
             break;
@@ -592,20 +778,28 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id) {
             url = L"https://github.com/missdeer/multipad4/tree/HEAD/docs";
             break;
         }
-        if (url) ShellExecuteW(frame, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
+        if (url)
+        {
+            ShellExecuteW(frame, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
+        }
         break;
     }
     }
     return true;
 }
-void SetFrameTransparency(MainFrame& frame, bool active) {
+void SetFrameTransparency(MainFrame& frame, bool active)
+{
     bool transparent =
         frame.settings.Get(IDM_VIEW_TRANSPARENT) || (!active && frame.settings.Get(IDM_VIEW_TRANSPARENT_INACTIVE));
     auto style = frame.GetExStyle();
     SetWindowLongPtrW(frame, GWL_EXSTYLE, transparent ? style | WS_EX_LAYERED : style & ~WS_EX_LAYERED);
-    if (transparent) SetLayeredWindowAttributes(frame, 0, static_cast<BYTE>(frame.settings.Get(60002, 220)), LWA_ALPHA);
+    if (transparent)
+    {
+        SetLayeredWindowAttributes(frame, 0, static_cast<BYTE>(frame.settings.Get(60002, 220)), LWA_ALPHA);
+    }
 }
-void SetTrayVisible(MainFrame& frame, bool visible) {
+void SetTrayVisible(MainFrame& frame, bool visible)
+{
     NOTIFYICONDATAW data{sizeof(data)};
     data.hWnd = frame;
     data.uID = 1;
@@ -615,15 +809,22 @@ void SetTrayVisible(MainFrame& frame, bool visible) {
         LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDR_MAINFRAME), IMAGE_ICON, 16, 16, LR_SHARED));
     wcscpy_s(data.szTip, L"MultiPad4");
     if (visible && !frame.runtime.trayPresent)
+    {
         frame.runtime.trayPresent = Shell_NotifyIconW(NIM_ADD, &data) != FALSE;
-    else if (!visible && frame.runtime.trayPresent) {
+    }
+    else if (!visible && frame.runtime.trayPresent)
+    {
         Shell_NotifyIconW(NIM_DELETE, &data);
         frame.runtime.trayPresent = false;
     }
 }
-void UpdateToolbarImages(MainFrame& frame) {
+void UpdateToolbarImages(MainFrame& frame)
+{
     int dpi = frame.settings.Get(IDM_VIEW_AUTO_SCALE_TOOLBAR, 1) ? GetDpiForWindow(frame) : 96;
-    if (frame.settings.Get(IDM_VIEW_USE_LARGE_TOOLBAR)) dpi = MulDiv(dpi, 3, 2);
+    if (frame.settings.Get(IDM_VIEW_USE_LARGE_TOOLBAR))
+    {
+        dpi = MulDiv(dpi, 3, 2);
+    }
     int size = dpi >= 288 ? 48 : dpi >= 240 ? 40 : dpi >= 192 ? 32 : dpi >= 144 ? 24 : 16;
     UINT resource = size == 48   ? IDB_TOOLBAR48
                     : size == 40 ? IDB_TOOLBAR40
@@ -632,17 +833,25 @@ void UpdateToolbarImages(MainFrame& frame) {
                                  : IDB_TOOLBAR16;
     auto images = ImageList_LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(resource), size, 0, CLR_DEFAULT,
                                        IMAGE_BITMAP, LR_CREATEDIBSECTION);
-    if (!images) return;
+    if (!images)
+    {
+        return;
+    }
     ::SendMessageW(frame.m_hWndToolBar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images));
     ::SendMessageW(frame.m_hWndToolBar, TB_SETBITMAPSIZE, 0, MAKELPARAM(size, size));
-    if (frame.toolbarImages) ImageList_Destroy(frame.toolbarImages);
+    if (frame.toolbarImages)
+    {
+        ImageList_Destroy(frame.toolbarImages);
+    }
     frame.toolbarImages = images;
     ::SendMessageW(frame.m_hWndToolBar, TB_AUTOSIZE, 0, 0);
     frame.UpdateLayout();
 }
-void InitializeFramePreferences(MainFrame& frame) {
+void InitializeFramePreferences(MainFrame& frame)
+{
     frame.runtime.mainMenu = frame.GetMenu();
-    auto readStyleInt = [&](const wchar_t* key, int fallback) {
+    auto readStyleInt = [&](const wchar_t* key, int fallback)
+    {
         return _wtoi(frame.settings.ReadString(L"Editor Defaults", key, std::to_wstring(fallback).c_str()).c_str());
     };
     auto& style = frame.defaultStyle;
@@ -684,23 +893,33 @@ void InitializeFramePreferences(MainFrame& frame) {
     style.longLineEnabled = readStyleInt(L"EdgeVisible", 0) != 0;
     auto searchPosition = frame.settings.ReadString(L"Search", L"Position");
     int searchX = 0, searchY = 0;
-    if (swscanf_s(searchPosition.c_str(), L"%d,%d", &searchX, &searchY) == 2) {
+    if (swscanf_s(searchPosition.c_str(), L"%d,%d", &searchX, &searchY) == 2)
+    {
         RECT rect{searchX, searchY, searchX + 100, searchY + 100};
-        if (MonitorFromRect(&rect, MONITOR_DEFAULTTONULL)) {
+        if (MonitorFromRect(&rect, MONITOR_DEFAULTTONULL))
+        {
             frame.searchDialog.hasSavedPosition = true;
             frame.searchDialog.savedPosition = rect;
         }
     }
     style.completionFillups = frame.settings.ReadString(L"Editor Defaults", L"CompletionFillups", L";,()[]{}\\/");
-    for (int id = 100; id <= 403; ++id) {
+    for (int id = 100; id <= 403; ++id)
+    {
         auto key = L"Completion" + std::to_wstring(id);
         auto value = frame.settings.ReadString(L"Editor Defaults", key.c_str());
-        if (!value.empty()) style.completionOptions[id] = _wtoi(value.c_str());
+        if (!value.empty())
+        {
+            style.completionOptions[id] = _wtoi(value.c_str());
+        }
     }
-    for (int id : {IDM_VIEW_MARKOCCURRENCES_CASE, IDM_VIEW_MARKOCCURRENCES_WORD, IDM_VIEW_MARKOCCURRENCES_BOOKMARK}) {
+    for (int id : {IDM_VIEW_MARKOCCURRENCES_CASE, IDM_VIEW_MARKOCCURRENCES_WORD, IDM_VIEW_MARKOCCURRENCES_BOOKMARK})
+    {
         auto key = L"Completion" + std::to_wstring(id);
         auto value = frame.settings.ReadString(L"Editor Defaults", key.c_str());
-        if (!value.empty()) style.completionOptions[id] = _wtoi(value.c_str());
+        if (!value.empty())
+        {
+            style.completionOptions[id] = _wtoi(value.c_str());
+        }
     }
     frame.toolbarVisible = frame.settings.Get(IDM_VIEW_TOOLBAR, 1) != 0;
     frame.statusVisible = frame.settings.Get(IDM_VIEW_STATUSBAR, 1) != 0;
@@ -709,32 +928,53 @@ void InitializeFramePreferences(MainFrame& frame) {
     auto placement = frame.settings.ReadString(L"Window", L"Placement");
     int x = 0, y = 0, width = 0, height = 0, show = 0;
     if (swscanf_s(placement.c_str(), L"%d,%d,%d,%d,%d", &x, &y, &width, &height, &show) == 5 && width >= 200 &&
-        height >= 100) {
+        height >= 100)
+    {
         RECT rect{x, y, x + width, y + height};
         if (MonitorFromRect(&rect, MONITOR_DEFAULTTONULL))
+        {
             frame.SetWindowPos(nullptr, &rect, SWP_NOZORDER | SWP_NOACTIVATE);
-        if (show == SW_SHOWMAXIMIZED) frame.runtime.restoredShowCmd = SW_SHOWMAXIMIZED;
+        }
+        if (show == SW_SHOWMAXIMIZED)
+        {
+            frame.runtime.restoredShowCmd = SW_SHOWMAXIMIZED;
+        }
     }
     RestoreUpstreamToolbar(frame.m_hWndToolBar, frame.settings.ReadString(L"Toolbar", L"Buttons"));
     UpdateToolbarImages(frame);
-    if (!frame.settings.Get(IDM_VIEW_MENU, 1)) ExecuteFrameCommand(frame, IDM_VIEW_MENU);
-    if (frame.settings.Get(IDM_VIEW_FULLSCREEN_ON_START)) ToggleFullscreen(frame);
-    if (frame.settings.Get(IDM_VIEW_ALWAYSONTOP)) frame.SetWindowPos(HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    if (!frame.settings.Get(IDM_VIEW_MENU, 1))
+    {
+        ExecuteFrameCommand(frame, IDM_VIEW_MENU);
+    }
+    if (frame.settings.Get(IDM_VIEW_FULLSCREEN_ON_START))
+    {
+        ToggleFullscreen(frame);
+    }
+    if (frame.settings.Get(IDM_VIEW_ALWAYSONTOP))
+    {
+        frame.SetWindowPos(HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    }
     SetFrameTransparency(frame, true);
     frame.UpdateLayout();
-    if (frame.settings.Get(IDM_SET_RTL_LAYOUT_OTHER)) {
+    if (frame.settings.Get(IDM_SET_RTL_LAYOUT_OTHER))
+    {
         SetWindowLongPtrW(frame, GWL_EXSTYLE, frame.GetExStyle() | WS_EX_LAYOUTRTL);
         frame.SetWindowPos(nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
     }
 }
-void ApplyDocumentPreferences(MainFrame& frame, EditorDocument& d, bool configure) {
+void ApplyDocumentPreferences(MainFrame& frame, EditorDocument& d, bool configure)
+{
     d.style = frame.defaultStyle;
     d.style.useSchemeTabs = true;
     d.style.tabsOverride = false;
     d.style.appliedTabScheme = -1;
-    if (configure) ConfigureDocumentStyle(d);
+    if (configure)
+    {
+        ConfigureDocumentStyle(d);
+    }
     ApplyGlobalEditorOptions(frame, d);
-    struct Preference {
+    struct Preference
+    {
         UINT id, get, set;
         int fallback;
     };
@@ -745,7 +985,9 @@ void ApplyDocumentPreferences(MainFrame& frame, EditorDocument& d, bool configur
         {IDM_SET_MULTIPLE_SELECTION, SCI_GETMULTIPLESELECTION, SCI_SETMULTIPLESELECTION, 0},
     };
     for (const auto& preference : preferences)
+    {
         d.Send(preference.set, frame.settings.Get(preference.id, preference.fallback));
+    }
     d.Send(SCI_SETWRAPMODE, frame.settings.Get(IDM_VIEW_WORDWRAP, SC_WRAP_AUTO) ? d.style.wrapMode : SC_WRAP_NONE);
     ApplyDocumentWrapSettings(d);
     d.Send(SCI_SETEOLMODE, frame.settings.Get(IDM_LINEENDINGS_SETDEFAULT, SC_EOL_CRLF));
@@ -753,13 +995,15 @@ void ApplyDocumentPreferences(MainFrame& frame, EditorDocument& d, bool configur
         frame.settings.ReadString(L"Settings2", L"TimeStamp", d.runtime.timestampTemplate.c_str());
     d.runtime.dateTimeShort = frame.settings.ReadString(L"Settings2", L"DateTimeShort");
     d.runtime.dateTimeLong = frame.settings.ReadString(L"Settings2", L"DateTimeLong");
-    auto readDefault = [&](const wchar_t* key, int fallback) {
+    auto readDefault = [&](const wchar_t* key, int fallback)
+    {
         return _wtoi(frame.settings.ReadString(L"Editor Defaults", key, std::to_wstring(fallback).c_str()).c_str());
     };
     d.Send(SCI_SETMARGINWIDTHN, 0, readDefault(L"LineNumbers", 1) ? 54 : 0);
     d.Send(SCI_SETMARGINWIDTHN, 1, readDefault(L"BookmarkMargin", 0) ? MulDiv(16, GetDpiForWindow(d.hwnd), 96) : 0);
     d.Send(SCI_SETZOOM, std::clamp(readDefault(L"Zoom", 100), 10, 500));
-    if (frame.settings.Get(IDM_VIEW_NOSAVEFINDREPL, 1)) {
+    if (frame.settings.Get(IDM_VIEW_NOSAVEFINDREPL, 1))
+    {
         auto& search = d.search;
         search.findText = frame.settings.ReadString(L"Search", L"Find");
         search.replaceText = frame.settings.ReadString(L"Search", L"Replace");
@@ -777,20 +1021,29 @@ void ApplyDocumentPreferences(MainFrame& frame, EditorDocument& d, bool configur
         search.transparent = (options & 512) != 0;
         search.closeAfterFind = (options & 1024) != 0;
         search.closeAfterReplace = (options & 2048) != 0;
-        for (int i = 0; i < 32; ++i) {
+        for (int i = 0; i < 32; ++i)
+        {
             auto key = std::to_wstring(i);
             auto find = frame.settings.ReadString(L"Find History", key.c_str());
             auto replace = frame.settings.ReadString(L"Replace History", key.c_str());
-            if (!find.empty()) search.findHistory.push_back(find);
-            if (!replace.empty()) search.replaceHistory.push_back(replace);
+            if (!find.empty())
+            {
+                search.findHistory.push_back(find);
+            }
+            if (!replace.empty())
+            {
+                search.replaceHistory.push_back(replace);
+            }
         }
     }
 }
-void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT command) {
+void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT command)
+{
 #ifdef MULTIPAD4_MODELINE_TEST
 #include "../tests/hooks/FrameCommands.cpp.01.inc"
 #endif
-    if (command == IDM_VIEW_TABSASSPACES) {
+    if (command == IDM_VIEW_TABSASSPACES)
+    {
         d.style.tabsAsSpaces = !d.Send(SCI_GETUSETABS);
         d.style.tabsOverride = true;
     }
@@ -800,12 +1053,15 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
     frame.defaultStyle.longLineColumn = previousTabs.longLineColumn;
     frame.defaultStyle.longLineMode = previousTabs.longLineMode;
     frame.defaultStyle.longLineEnabled = previousTabs.longLineEnabled;
-    if (command == IDM_VIEW_LONGLINESETTINGS) {
+    if (command == IDM_VIEW_LONGLINESETTINGS)
+    {
         frame.defaultStyle.longLineColumn = static_cast<int>(d.Send(SCI_GETEDGECOLUMN));
         frame.defaultStyle.longLineMode = d.edgeMode;
     }
     if (command == IDM_VIEW_LONGLINEMARKER || command == IDM_VIEW_LONGLINESETTINGS)
+    {
         frame.defaultStyle.longLineEnabled = d.Send(SCI_GETEDGEMODE) != EDGE_NONE;
+    }
     // Widths and spaces are resolved from the shared global/scheme settings
     // when a document is created. Never promote a file's effective values.
     frame.defaultStyle.tabWidth = 4;
@@ -813,7 +1069,8 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
     frame.defaultStyle.tabsAsSpaces = false;
     frame.defaultStyle.useSchemeTabs = true;
     frame.defaultStyle.tabsOverride = false;
-    if (command != IDM_VIEW_TABSETTINGS) {
+    if (command != IDM_VIEW_TABSETTINGS)
+    {
         frame.defaultStyle.tabIndents = previousTabs.tabIndents;
         frame.defaultStyle.backspaceMask = previousTabs.backspaceMask;
         frame.defaultStyle.detectIndentation = previousTabs.detectIndentation;
@@ -835,7 +1092,8 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
     frame.defaultStyle.occurrences = 0;
     frame.defaultStyle.occurrenceFlags = 0;
     frame.defaultStyle.occurrencePending = false;
-    auto writeStyle = [&](const wchar_t* key, int value) {
+    auto writeStyle = [&](const wchar_t* key, int value)
+    {
         frame.settings.WriteString(L"Editor Defaults", key, std::to_wstring(value));
     };
     const auto& style = frame.defaultStyle;
@@ -861,16 +1119,24 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
     writeStyle(L"BackspaceMask", style.backspaceMask);
     writeStyle(L"TabIndents", style.tabIndents);
     writeStyle(L"DetectIndentation", style.detectIndentation);
-    if (command == IDM_VIEW_TABSETTINGS) {
-        for (auto& other : frame.documents) {
+    if (command == IDM_VIEW_TABSETTINGS)
+    {
+        for (auto& other : frame.documents)
+        {
             // Upstream has a per-file TabIndents value (including modelines),
             // while BackspaceMask and DetectIndentation are always global.
             int value = 0;
             const bool fileTabIndents = other.get() != &d && other->fileVariables.active &&
                                         filevars::Integer(filevars::Region(*other), "*tab-always-indent", value) &&
                                         other->style.tabIndents == other->fileVariables.applied.tabIndents;
-            if (!fileTabIndents) other->style.tabIndents = style.tabIndents;
-            if (other->fileVariables.active) other->fileVariables.baseline.tabIndents = style.tabIndents;
+            if (!fileTabIndents)
+            {
+                other->style.tabIndents = style.tabIndents;
+            }
+            if (other->fileVariables.active)
+            {
+                other->fileVariables.baseline.tabIndents = style.tabIndents;
+            }
             other->style.backspaceMask = style.backspaceMask;
             other->style.backspaceUnindents = style.backspaceUnindents;
             other->style.detectIndentation = style.detectIndentation;
@@ -886,30 +1152,50 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
     writeStyle(L"CsvConfigured", style.csvConfigured);
     frame.settings.WriteString(L"Editor Defaults", L"CompletionFillups", style.completionFillups);
     for (const auto& [id, value] : style.completionOptions)
+    {
         writeStyle((L"Completion" + std::to_wstring(id)).c_str(), value);
-    if (command == IDM_VIEW_LINENUMBERS) writeStyle(L"LineNumbers", d.Send(SCI_GETMARGINWIDTHN, 0) != 0);
-    if (command == IDM_VIEW_MARGIN) writeStyle(L"BookmarkMargin", d.Send(SCI_GETMARGINWIDTHN, 1) != 0);
-    if (command == IDM_VIEW_LONGLINEMARKER || command == IDM_VIEW_LONGLINESETTINGS) {
+    }
+    if (command == IDM_VIEW_LINENUMBERS)
+    {
+        writeStyle(L"LineNumbers", d.Send(SCI_GETMARGINWIDTHN, 0) != 0);
+    }
+    if (command == IDM_VIEW_MARGIN)
+    {
+        writeStyle(L"BookmarkMargin", d.Send(SCI_GETMARGINWIDTHN, 1) != 0);
+    }
+    if (command == IDM_VIEW_LONGLINEMARKER || command == IDM_VIEW_LONGLINESETTINGS)
+    {
         writeStyle(L"EdgeVisible", style.longLineEnabled);
         writeStyle(L"EdgeColumn", style.longLineColumn);
         writeStyle(L"EdgeMode", style.longLineMode);
-        for (auto& other : frame.documents) {
-            if (command == IDM_VIEW_LONGLINESETTINGS && other.get() != &d) {
+        for (auto& other : frame.documents)
+        {
+            if (command == IDM_VIEW_LONGLINESETTINGS && other.get() != &d)
+            {
                 int value = 0;
                 const auto column = other->Send(SCI_GETEDGECOLUMN);
                 const bool fileColumn = other->fileVariables.active && column == other->fileVariables.appliedEdge &&
                                         filevars::Integer(filevars::Region(*other), "fill-column", value);
                 // Preserve an explicit file value; ordinary peers follow the global limit.
                 if (!fileColumn && column == previousTabs.longLineColumn)
+                {
                     other->Send(SCI_SETEDGECOLUMN, style.longLineColumn);
+                }
                 if (other->style.longLineColumn == previousTabs.longLineColumn)
+                {
                     other->style.longLineColumn = style.longLineColumn;
+                }
             }
-            if (other->fileVariables.active) {
+            if (other->fileVariables.active)
+            {
                 if (other->fileVariables.baselineEdge == previousTabs.longLineColumn)
+                {
                     other->fileVariables.baselineEdge = style.longLineColumn;
+                }
                 if (other->fileVariables.baseline.longLineColumn == previousTabs.longLineColumn)
+                {
                     other->fileVariables.baseline.longLineColumn = style.longLineColumn;
+                }
             }
             other->edgeMode = style.longLineMode;
             other->style.longLineMode = style.longLineMode;
@@ -919,23 +1205,35 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
     }
     if (command == IDM_VIEW_ZOOMIN || command == IDM_VIEW_ZOOMOUT || command == IDM_VIEW_ZOOM_LEVEL ||
         command == IDM_VIEW_RESETZOOM)
+    {
         writeStyle(L"Zoom", static_cast<int>(d.Send(SCI_GETZOOM)));
+    }
     if (command == IDM_VIEW_WORDWRAPSETTINGS)
+    {
         frame.settings.Set(IDM_VIEW_WORDWRAP, static_cast<int>(d.Send(SCI_GETWRAPMODE)));
-    if (command == IDM_VIEW_STYLE_THEME_DEFAULT || command == IDM_VIEW_STYLE_THEME_DARK) {
+    }
+    if (command == IDM_VIEW_STYLE_THEME_DEFAULT || command == IDM_VIEW_STYLE_THEME_DARK)
+    {
         auto* active = frame.Active();
-        for (auto& other : frame.documents) {
+        for (auto& other : frame.documents)
+        {
             other->style.dark = style.dark;
             if (other.get() == active || other.get() == &d)
+            {
                 ConfigureDocumentStyle(*other);
+            }
             else
+            {
                 MarkDocumentStylePending(*other);
+            }
         }
     }
     if (command == IDM_VIEW_AUTOCOMPLETION_SETTINGS || command == IDM_VIEW_AUTOCOMPLETION_IGNORECASE ||
-        command == IDM_SET_LATEX_INPUT_METHOD) {
+        command == IDM_SET_LATEX_INPUT_METHOD)
+    {
         auto* active = frame.Active();
-        for (auto& other : frame.documents) {
+        for (auto& other : frame.documents)
+        {
             other->style.completion = style.completion;
             other->style.completionIgnoreCase = style.completionIgnoreCase;
             other->style.autoIndent = style.autoIndent;
@@ -943,14 +1241,20 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
             other->style.completionFillups = style.completionFillups;
             other->style.completionOptions = style.completionOptions;
             if (other.get() == active || other.get() == &d)
+            {
                 ConfigureDocumentStyle(*other);
+            }
             else
+            {
                 MarkDocumentStylePending(*other);
+            }
         }
     }
-    if (command == IDM_VIEW_DEFAULT_CODE_FONT || command == IDM_VIEW_DEFAULT_TEXT_FONT) {
+    if (command == IDM_VIEW_DEFAULT_CODE_FONT || command == IDM_VIEW_DEFAULT_TEXT_FONT)
+    {
         auto* active = frame.Active();
-        for (auto& other : frame.documents) {
+        for (auto& other : frame.documents)
+        {
             other->style.font = style.font;
             other->style.fontSize = style.fontSize;
             other->style.codeFont = style.codeFont;
@@ -958,13 +1262,18 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
             other->style.codeFontSize = style.codeFontSize;
             other->style.textFontSize = style.textFontSize;
             if (other.get() == active || other.get() == &d)
+            {
                 ConfigureDocumentStyle(*other);
+            }
             else
+            {
                 MarkDocumentStylePending(*other);
+            }
         }
     }
     UINT getter = 0;
-    switch (command) {
+    switch (command)
+    {
     case IDM_VIEW_WORDWRAP:
         getter = SCI_GETWRAPMODE;
         break;
@@ -984,14 +1293,22 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
         getter = SCI_GETMULTIPLESELECTION;
         break;
     }
-    if (getter) frame.settings.Set(command, static_cast<int>(d.Send(getter)));
+    if (getter)
+    {
+        frame.settings.Set(command, static_cast<int>(d.Send(getter)));
+    }
 }
-void SaveFramePreferences(MainFrame& frame) {
-    if (frame.settings.persistent) {
-        try {
+void SaveFramePreferences(MainFrame& frame)
+{
+    if (frame.settings.persistent)
+    {
+        try
+        {
             SaveStylePreferences(frame.settings);
             SaveEditPreferences(frame.settings);
-        } catch (const std::exception& error) {
+        }
+        catch (const std::exception& error)
+        {
             frame.Error(error);
         }
     }
@@ -999,12 +1316,17 @@ void SaveFramePreferences(MainFrame& frame) {
     frame.settings.Set(IDM_VIEW_STATUSBAR, frame.statusVisible);
     frame.settings.Set(IDM_VIEW_MENU, frame.runtime.menuVisible);
     frame.settings.Set(IDM_VIEW_ALWAYSONTOP, (frame.GetExStyle() & WS_EX_TOPMOST) != 0);
-    if (!frame.settings.Get(IDM_VIEW_STICKY_WINDOW_POSITION)) {
+    if (!frame.settings.Get(IDM_VIEW_STICKY_WINDOW_POSITION))
+    {
         WINDOWPLACEMENT placement{sizeof(placement)};
         if (frame.runtime.fullScreen)
+        {
             placement = frame.runtime.placement;
+        }
         else
+        {
             frame.GetWindowPlacement(&placement);
+        }
         const RECT& r = placement.rcNormalPosition;
         auto text = std::to_wstring(r.left) + L"," + std::to_wstring(r.top) + L"," + std::to_wstring(r.right - r.left) +
                     L"," + std::to_wstring(r.bottom - r.top) + L"," + std::to_wstring(placement.showCmd);
@@ -1012,10 +1334,15 @@ void SaveFramePreferences(MainFrame& frame) {
     }
     std::wstring buttons;
     const int count = static_cast<int>(::SendMessageW(frame.m_hWndToolBar, TB_BUTTONCOUNT, 0, 0));
-    for (int i = 0; i < count; ++i) {
+    for (int i = 0; i < count; ++i)
+    {
         TBBUTTON button{};
-        if (::SendMessageW(frame.m_hWndToolBar, TB_GETBUTTON, i, reinterpret_cast<LPARAM>(&button))) {
-            if (!buttons.empty()) buttons += L',';
+        if (::SendMessageW(frame.m_hWndToolBar, TB_GETBUTTON, i, reinterpret_cast<LPARAM>(&button)))
+        {
+            if (!buttons.empty())
+            {
+                buttons += L',';
+            }
             buttons += std::to_wstring(button.idCommand);
         }
     }

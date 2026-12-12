@@ -2,15 +2,19 @@
 #include "LazyDocument.h"
 #include <vector>
 #include <string>
-namespace large {
-struct SearchOptions {
+namespace large
+{
+struct SearchOptions
+{
     std::wstring pattern;
     bool regex = false, matchCase = false, wholeWord = false, wordStart = false, dotAll = false;
     unsigned workers = 0; // 0: automatic (up to eight); 1: serial.
 };
-struct SearchHit {
+struct SearchHit
+{
     Position start = 0, end = 0;
-    struct Capture {
+    struct Capture
+    {
         Position start = 0, end = 0;
         bool matched = false;
     };
@@ -19,7 +23,8 @@ struct SearchHit {
 };
 // Fixed-size offsets are spooled to a temporary file; Find All/marking need
 // memory for one displayed page rather than one object per match.
-class HitArchive {
+class HitArchive
+{
     struct Impl;
     std::unique_ptr<Impl> impl;
 
@@ -35,7 +40,8 @@ class HitArchive {
     std::vector<SearchHit> Page(size_t first, size_t count) const;
     size_t FirstEndingAtOrAfter(Position position) const;
 };
-class Search {
+class Search
+{
     struct Impl;
     std::unique_ptr<Impl> impl;
 

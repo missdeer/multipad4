@@ -8,14 +8,17 @@
 #include <map>
 class MainFrame;
 struct EditorDocument;
-class PluginPane : public PaneWindow<PluginPane> {
+class PluginPane : public PaneWindow<PluginPane>
+{
   public:
     static constexpr auto WindowClass = L"MultiPad4.PluginPane";
     HWND client = nullptr, owner = nullptr;
     int dialogId = 0;
     std::wstring module;
-    LRESULT Dispatch(UINT message, WPARAM w, LPARAM l, BOOL& handled) {
-        switch (message) {
+    LRESULT Dispatch(UINT message, WPARAM w, LPARAM l, BOOL& handled)
+    {
+        switch (message)
+        {
         case WM_SIZE:
             return OnSize(message, w, l, handled);
         case WM_CLOSE:
@@ -27,10 +30,12 @@ class PluginPane : public PaneWindow<PluginPane> {
     LRESULT OnSize(UINT, WPARAM, LPARAM, BOOL& handled);
     LRESULT OnClose(UINT, WPARAM, LPARAM, BOOL&);
 };
-class PluginHost {
+class PluginHost
+{
   public:
     ~PluginHost();
-    struct Plugin {
+    struct Plugin
+    {
         HMODULE library = nullptr;
         std::wstring name, module;
         FuncItem* items = nullptr;
@@ -45,16 +50,20 @@ class PluginHost {
         HMENU submenu = nullptr;
         bool supportsFastView = false;
     };
-    struct ModuleLess {
-        bool operator()(const std::wstring& a, const std::wstring& b) const {
+    struct ModuleLess
+    {
+        bool operator()(const std::wstring& a, const std::wstring& b) const
+        {
             return _wcsicmp(a.c_str(), b.c_str()) < 0;
         }
     };
-    struct CommandReference {
+    struct CommandReference
+    {
         size_t plugin = SIZE_MAX;
         int item = 0;
     };
-    struct CommandTargets {
+    struct CommandTargets
+    {
         CommandReference normal, fastView, shortcut;
     };
     std::unordered_map<UINT, CommandTargets> commands;

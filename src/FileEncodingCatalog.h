@@ -1,7 +1,8 @@
 #pragma once
 #include "FileIO.h"
 #include "resource.h"
-struct EncodingEntry {
+struct EncodingEntry
+{
     files::Encoding encoding;
     UINT label;
 };

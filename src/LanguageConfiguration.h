@@ -10,7 +10,8 @@
 #include <vector>
 #include "ConfigurationXml.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
-struct LanguageStyle {
+struct LanguageStyle
+{
     unsigned iStyle = 0, rid = 0, iNameLen = 0;
     std::wstring id, name, value;
     std::string utf8Id;
@@ -18,16 +19,19 @@ struct LanguageStyle {
     const wchar_t* pszName = nullptr;
     const wchar_t* pszDefault = nullptr;
 };
-struct StyleCategoryBinding {
+struct StyleCategoryBinding
+{
     std::string id, group;
     unsigned nativeStyle = 0;
 };
-struct LanguageVariant {
+struct LanguageVariant
+{
     std::string id;
     int command = 0, parameter = 0;
     std::wstring extensions;
 };
-struct LanguageDefinition : std::enable_shared_from_this<LanguageDefinition> {
+struct LanguageDefinition : std::enable_shared_from_this<LanguageDefinition>
+{
     std::string id;
     int defaultDialect = 0, defaultCommand = 0;
     std::vector<LanguageVariant> variants;
@@ -70,19 +74,22 @@ struct LanguageDefinition : std::enable_shared_from_this<LanguageDefinition> {
     std::vector<StyleCategoryBinding> categories;
     void Seal();
 };
-struct StylePatch {
+struct StylePatch
+{
     std::optional<uint32_t> foreground, background;
     std::optional<std::wstring> font;
     std::optional<int> size;
     std::optional<unsigned> decorations;
     bool clearForeground = false, clearBackground = false;
 };
-struct ImportDiagnostic {
+struct ImportDiagnostic
+{
     std::wstring source, message;
     unsigned line = 0, column = 0;
     std::string status;
 };
-struct ThemeDefinition {
+struct ThemeDefinition
+{
     uint64_t version = 1;
     std::wstring name;
     std::map<std::string, StylePatch> styles;
@@ -92,11 +99,13 @@ struct ThemeDefinition {
     std::map<std::string, std::wstring> extensions;
     std::vector<ImportDiagnostic> diagnostics;
 };
-struct ConfigurationDialects {
+struct ConfigurationDialects
+{
     std::map<int, std::array<std::optional<std::string>, 4>> words;
     std::map<int, std::array<const char*, 4>> pointers;
 };
-struct ConfigurationSnapshot {
+struct ConfigurationSnapshot
+{
     uint64_t version = 1;
     uint64_t rulesVersion = 1, themeVersion = 1;
     std::array<std::shared_ptr<const LanguageDefinition>, 90> languages;
@@ -132,7 +141,8 @@ SharedThemedConfiguration(const std::shared_ptr<const ConfigurationSnapshot>& ba
                           const std::shared_ptr<const ThemeDefinition>& theme);
 void InvalidateThemeKnownStyles();
 #ifdef MULTIPAD4_TESTING
-struct ThemeKnownStyleCacheState {
+struct ThemeKnownStyleCacheState
+{
     uint64_t snapshotVersion = 0;
     uint64_t rebuildCount = 0;
     size_t styleCount = 0;

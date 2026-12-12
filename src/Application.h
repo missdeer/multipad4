@@ -5,7 +5,8 @@
 #include <string>
 #include <string_view>
 class MainFrame;
-struct ApplicationStartup {
+struct ApplicationStartup
+{
     bool isolated = false, pluginsEnabled = true;
     std::wstring onlyPlugin;
     std::span<const std::wstring_view> bundledModules;

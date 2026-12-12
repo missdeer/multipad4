@@ -6,22 +6,27 @@
 #include <string>
 #include <string_view>
 #include <vector>
-namespace files {
+namespace files
+{
 enum class Encoding : unsigned;
 struct Text;
 } // namespace files
 
-namespace blame {
-struct Commit {
+namespace blame
+{
+struct Commit
+{
     std::string hash, author, mail, summary;
     long long time = 0;
 };
-struct Data {
+struct Data
+{
     std::map<std::string, Commit> commits;
     std::vector<std::string> lines;
 };
 Data Parse(std::string_view text);
-struct Details {
+struct Details
+{
     std::string date, message, stats;
 };
 Details LoadDetails(const std::filesystem::path& directory, const std::string& hash,

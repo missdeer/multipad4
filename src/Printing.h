@@ -1,7 +1,8 @@
 #pragma once
 #include "EditorDocument.h"
 class AppSettings;
-struct PrintPreferences {
+struct PrintPreferences
+{
     int header = 1, footer = 0, color = SC_PRINT_COLOURONWHITE, zoom = 100;
 };
 PrintPreferences CurrentPrintPreferences();

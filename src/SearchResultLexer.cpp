@@ -2,9 +2,14 @@
 // Copyright 1998-2001 Neil Hodgson; Copyright 2003 Don HO.
 // GPL-2.0-or-later. See 3rdparty/notepad-plus-plus/COPYING.search-result.
 #include "SearchResultLexer.h"
-namespace SearchResultLexer {
-void Configure(HWND editor) {
-    auto send = [editor](UINT m, WPARAM w = 0, LPARAM l = 0) { return SendMessageW(editor, m, w, l); };
+namespace SearchResultLexer
+{
+void Configure(HWND editor)
+{
+    auto send = [editor](UINT m, WPARAM w = 0, LPARAM l = 0)
+    {
+        return SendMessageW(editor, m, w, l);
+    };
     send(SCI_SETLEXER, SCLEX_CONTAINER);
     send(SCI_SETCODEPAGE, SC_CP_UTF8);
     send(SCI_STYLESETFONT, STYLE_DEFAULT, reinterpret_cast<LPARAM>("Consolas"));
@@ -38,26 +43,38 @@ void Configure(HWND editor) {
     send(SCI_SETUNDOCOLLECTION, FALSE);
     send(SCI_SETREADONLY, TRUE);
 }
-void Colourise(HWND editor, const std::vector<Line>& lines, size_t first, size_t last) {
-    auto send = [editor](UINT m, WPARAM w = 0, LPARAM l = 0) { return SendMessageW(editor, m, w, l); };
+void Colourise(HWND editor, const std::vector<Line>& lines, size_t first, size_t last)
+{
+    auto send = [editor](UINT m, WPARAM w = 0, LPARAM l = 0)
+    {
+        return SendMessageW(editor, m, w, l);
+    };
     const auto previous = send(SCI_GETENDSTYLED);
     LRESULT endStyled = previous;
-    for (size_t i = first; i < (std::min)(last, lines.size()); ++i) {
+    for (size_t i = first; i < (std::min)(last, lines.size()); ++i)
+    {
         auto start = send(SCI_POSITIONFROMLINE, i), length = send(SCI_LINELENGTH, i);
         const auto& line = lines[i];
         send(SCI_STARTSTYLING, start);
         send(SCI_SETSTYLING, length, line.style);
         int level = SC_FOLDLEVELBASE + 2;
         if (line.style == SearchHeader)
+        {
             level = SC_FOLDLEVELBASE | SC_FOLDLEVELHEADERFLAG;
+        }
         else if (line.style == FileHeader)
+        {
             level = (SC_FOLDLEVELBASE + 1) | SC_FOLDLEVELHEADERFLAG;
-        else {
-            if (line.numberEnd > line.numberStart) {
+        }
+        else
+        {
+            if (line.numberEnd > line.numberStart)
+            {
                 send(SCI_STARTSTYLING, start + line.numberStart);
                 send(SCI_SETSTYLING, line.numberEnd - line.numberStart, LineNumber);
             }
-            for (auto [a, b] : line.segments) {
+            for (auto [a, b] : line.segments)
+            {
                 a = std::clamp<LRESULT>(a, 0, length);
                 b = std::clamp<LRESULT>(b, a, length);
                 send(SCI_STARTSTYLING, start + a);

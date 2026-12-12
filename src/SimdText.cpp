@@ -31,20 +31,27 @@
 #include <cstring>
 #include <cstdlib>
 #include "SimdISA.h"
-namespace simd {
-bool HasAvx2Utf8() noexcept {
+namespace simd
+{
+bool HasAvx2Utf8() noexcept
+{
     int info[4]{};
     __cpuid(info, 0);
-    if (info[0] < 7) return false;
+    if (info[0] < 7)
+    {
+        return false;
+    }
     __cpuid(info, 1);
     const auto leaf1 = static_cast<unsigned>(info[2]);
     __cpuidex(info, 7, 0);
     return SupportsAvx2Utf8(leaf1, static_cast<unsigned>(info[1]), GetEnabledXStateFeatures());
 }
-namespace {
+namespace
+{
 constexpr int SC_EOL_CRLF = 0, SC_EOL_CR = 1, SC_EOL_LF = 2;
 constexpr int CPI_DEFAULT = 0, CPI_UNICODE = 1;
-void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexcept {
+void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexcept
+{
     /* '\r' and '\n' is not reused (e.g. as trailing byte in DBCS) by any known encoding,
     it's safe to check whole data byte by byte.*/
 
@@ -64,13 +71,15 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
     uint8_t lastCR = 0;
     const __m512i vectCR = _mm512_set1_epi32('\r' * 0x01010101);
     const __m512i vectLF = _mm512_set1_epi32('\n' * 0x01010101);
-    while (static_cast<size_t>(end - ptr) >= sizeof(__m512i)) {
+    while (static_cast<size_t>(end - ptr) >= sizeof(__m512i))
+    {
         const __m512i chunk = _mm512_loadu_si512(ptr);
         ptr += sizeof(__m512i);
         uint64_t maskLF = _mm512_cmpeq_epi8_mask(chunk, vectLF);
         uint64_t maskCR = _mm512_cmpeq_epi8_mask(chunk, vectCR);
 
-        if (maskCR | lastCR) {
+        if (maskCR | lastCR)
+        {
             lastCR = _addcarry_u64(lastCR, maskCR, maskCR, &maskCR);
 
             // maskCR and maskLF never have some bit set, after shifting maskCR by 1 bit,
@@ -80,16 +89,19 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
             lineCountCRLF += np2_popcount64(maskCRLF);
             maskLF = andn_u64(maskCR, maskLF); // LF alone
             maskCR = maskCRLF ^ maskCR;        // CR alone (with one position offset)
-            if (maskCR) {
+            if (maskCR)
+            {
                 lineCountCR += np2_popcount64(maskCR);
             }
         }
-        if (maskLF) {
+        if (maskLF)
+        {
             lineCountLF += np2_popcount64(maskLF);
         }
     }
 
-    if (ptr < end) {
+    if (ptr < end)
+    {
         uint8_t buffer[sizeof(__m512i)];
         const __m512i zero = _mm512_setzero_si512();
         _mm512_storeu_si512(buffer, zero);
@@ -99,7 +111,8 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
         uint64_t maskLF = _mm512_cmpeq_epi8_mask(chunk, vectLF);
         uint64_t maskCR = _mm512_cmpeq_epi8_mask(chunk, vectCR);
 
-        if (maskCR | lastCR) {
+        if (maskCR | lastCR)
+        {
             lastCR = _addcarry_u64(lastCR, maskCR, maskCR, &maskCR);
             _addcarry_u64(lastCR, lineCountCR, 0, &lineCountCR);
             lastCR = 0;
@@ -108,11 +121,13 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
             lineCountCRLF += np2_popcount64(maskCRLF);
             maskLF = andn_u64(maskCR, maskLF); // LF alone
             maskCR = maskCRLF ^ maskCR;        // CR alone (with one position offset)
-            if (maskCR) {
+            if (maskCR)
+            {
                 lineCountCR += np2_popcount64(maskCR);
             }
         }
-        if (maskLF) {
+        if (maskLF)
+        {
             lineCountLF += np2_popcount64(maskLF);
         }
     }
@@ -122,7 +137,8 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
     uint8_t lastCR = 0;
     const __m256i vectCR = _mm256_set1_epi8('\r');
     const __m256i vectLF = _mm256_set1_epi8('\n');
-    while (static_cast<size_t>(end - ptr) >= 2 * sizeof(__m256i)) {
+    while (static_cast<size_t>(end - ptr) >= 2 * sizeof(__m256i))
+    {
         const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr));
         const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + sizeof(__m256i)));
         ptr += 2 * sizeof(__m256i);
@@ -131,7 +147,8 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
         maskLF |= static_cast<uint64_t>(mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk2, vectLF))) << sizeof(__m256i);
         maskCR |= static_cast<uint64_t>(mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk2, vectCR))) << sizeof(__m256i);
 
-        if (maskCR | lastCR) {
+        if (maskCR | lastCR)
+        {
             lastCR = _addcarry_u64(lastCR, maskCR, maskCR, &maskCR);
 
             // maskCR and maskLF never have some bit set, after shifting maskCR by 1 bit,
@@ -141,16 +158,19 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
             lineCountCRLF += np2_popcount64(maskCRLF);
             maskLF = andn_u64(maskCR, maskLF); // LF alone
             maskCR = maskCRLF ^ maskCR;        // CR alone (with one position offset)
-            if (maskCR) {
+            if (maskCR)
+            {
                 lineCountCR += np2_popcount64(maskCR);
             }
         }
-        if (maskLF) {
+        if (maskLF)
+        {
             lineCountLF += np2_popcount64(maskLF);
         }
     }
 
-    if (ptr < end) {
+    if (ptr < end)
+    {
         uint8_t buffer[2 * sizeof(__m256i)];
         const __m256i zero = _mm256_setzero_si256();
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(buffer), zero);
@@ -164,7 +184,8 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
         maskLF |= static_cast<uint64_t>(mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk2, vectLF))) << sizeof(__m256i);
         maskCR |= static_cast<uint64_t>(mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk2, vectCR))) << sizeof(__m256i);
 
-        if (maskCR | lastCR) {
+        if (maskCR | lastCR)
+        {
             lastCR = _addcarry_u64(lastCR, maskCR, maskCR, &maskCR);
             _addcarry_u64(lastCR, lineCountCR, 0, &lineCountCR);
             lastCR = 0;
@@ -173,11 +194,13 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
             lineCountCRLF += np2_popcount64(maskCRLF);
             maskLF = andn_u64(maskCR, maskLF); // LF alone
             maskCR = maskCRLF ^ maskCR;        // CR alone (with one position offset)
-            if (maskCR) {
+            if (maskCR)
+            {
                 lineCountCR += np2_popcount64(maskCR);
             }
         }
-        if (maskLF) {
+        if (maskLF)
+        {
             lineCountLF += np2_popcount64(maskLF);
         }
     }
@@ -188,7 +211,8 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
     const __m128i vectCR = _mm_set1_epi8('\r');
     const __m128i vectLF = _mm_set1_epi8('\n');
     uint8_t lastCR = 0;
-    while (static_cast<size_t>(end - ptr) >= 4 * sizeof(__m128i)) {
+    while (static_cast<size_t>(end - ptr) >= 4 * sizeof(__m128i))
+    {
         const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr));
         const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + sizeof(__m128i)));
         const __m128i chunk3 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + 2 * sizeof(__m128i)));
@@ -203,7 +227,8 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
         maskLF |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk4, vectLF))) << 3 * sizeof(__m128i);
         maskCR |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk4, vectCR))) << 3 * sizeof(__m128i);
 
-        if (maskCR | lastCR) {
+        if (maskCR | lastCR)
+        {
             lastCR = _addcarry_u64(lastCR, maskCR, maskCR, &maskCR);
 
             // maskCR and maskLF never have some bit set, after shifting maskCR by 1 bit,
@@ -213,19 +238,23 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
             const uint64_t maskCR_LF = maskCR ^ maskLF; // CR alone or LF alone
             maskLF = maskCR_LF & maskLF;                // LF alone
             maskCR = maskCR_LF ^ maskLF;                // CR alone (with one position offset)
-            if (maskCRLF) {
+            if (maskCRLF)
+            {
                 lineCountCRLF += np2_popcount64(maskCRLF);
             }
-            if (maskCR) {
+            if (maskCR)
+            {
                 lineCountCR += np2_popcount64(maskCR);
             }
         }
-        if (maskLF) {
+        if (maskLF)
+        {
             lineCountLF += np2_popcount64(maskLF);
         }
     }
 
-    if (ptr < end) {
+    if (ptr < end)
+    {
         alignas(16) uint8_t buffer[4 * sizeof(__m128i)];
         const __m128 zero = _mm_setzero_ps();
         _mm_store_ps(reinterpret_cast<float*>(buffer), zero);
@@ -247,7 +276,8 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
         maskLF |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk4, vectLF))) << 3 * sizeof(__m128i);
         maskCR |= static_cast<uint64_t>(mm_movemask_epi8(_mm_cmpeq_epi8(chunk4, vectCR))) << 3 * sizeof(__m128i);
 
-        if (maskCR | lastCR) {
+        if (maskCR | lastCR)
+        {
             lastCR = _addcarry_u64(lastCR, maskCR, maskCR, &maskCR);
             _addcarry_u64(lastCR, lineCountCR, 0, &lineCountCR);
             lastCR = 0;
@@ -256,14 +286,17 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
             const uint64_t maskCR_LF = maskCR ^ maskLF; // CR alone or LF alone
             maskLF = maskCR_LF & maskLF;                // LF alone
             maskCR = maskCR_LF ^ maskLF;                // CR alone (with one position offset)
-            if (maskCRLF) {
+            if (maskCRLF)
+            {
                 lineCountCRLF += np2_popcount64(maskCRLF);
             }
-            if (maskCR) {
+            if (maskCR)
+            {
                 lineCountCR += np2_popcount64(maskCR);
             }
         }
-        if (maskLF) {
+        if (maskLF)
+        {
             lineCountLF += np2_popcount64(maskLF);
         }
     }
@@ -273,7 +306,8 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
     const __m128i vectCR = _mm_set1_epi8('\r');
     const __m128i vectLF = _mm_set1_epi8('\n');
     // not accumulate lastCR due to less register on x86
-    while (ptr + 2 * sizeof(__m128i) < end) {
+    while (ptr + 2 * sizeof(__m128i) < end)
+    {
         const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr));
         const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + sizeof(__m128i)));
         ptr += 2 * sizeof(__m128i);
@@ -282,13 +316,18 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
         maskLF |= mm_movemask_epi8(_mm_cmpeq_epi8(chunk2, vectLF)) << sizeof(__m128i);
         maskCR |= mm_movemask_epi8(_mm_cmpeq_epi8(chunk2, vectCR)) << sizeof(__m128i);
 
-        if (maskCR) {
-            if (_addcarry_u32(0, maskCR, maskCR, &maskCR)) {
-                if (*ptr == '\n') {
+        if (maskCR)
+        {
+            if (_addcarry_u32(0, maskCR, maskCR, &maskCR))
+            {
+                if (*ptr == '\n')
+                {
                     // CR+LF across boundary
                     ++ptr;
                     ++lineCountCRLF;
-                } else {
+                }
+                else
+                {
                     ++lineCountCR;
                 }
             }
@@ -300,19 +339,23 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
             const uint32_t maskCR_LF = maskCR ^ maskLF; // CR alone or LF alone
             maskLF = maskCR_LF & maskLF;                // LF alone
             maskCR = maskCR_LF ^ maskLF;                // CR alone (with one position offset)
-            if (maskCRLF) {
+            if (maskCRLF)
+            {
                 lineCountCRLF += np2_popcount(maskCRLF);
             }
-            if (maskCR) {
+            if (maskCR)
+            {
                 lineCountCR += np2_popcount(maskCR);
             }
         }
-        if (maskLF) {
+        if (maskLF)
+        {
             lineCountLF += np2_popcount(maskLF);
         }
     }
 
-    if (ptr < end) {
+    if (ptr < end)
+    {
         uint8_t buffer[2 * sizeof(__m128i)];
         const __m128 zero = _mm_setzero_ps();
         _mm_storeu_ps(reinterpret_cast<float*>(buffer), zero);
@@ -326,7 +369,8 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
         maskLF |= mm_movemask_epi8(_mm_cmpeq_epi8(chunk2, vectLF)) << sizeof(__m128i);
         maskCR |= mm_movemask_epi8(_mm_cmpeq_epi8(chunk2, vectCR)) << sizeof(__m128i);
 
-        if (maskCR) {
+        if (maskCR)
+        {
             const uint8_t lastCR = _addcarry_u32(0, maskCR, maskCR, &maskCR);
             _addcarry_u32(lastCR, lineCountCR, 0, &lineCountCR);
 
@@ -334,14 +378,17 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
             const uint32_t maskCR_LF = maskCR ^ maskLF; // CR alone or LF alone
             maskLF = maskCR_LF & maskLF;                // LF alone
             maskCR = maskCR_LF ^ maskLF;                // CR alone (with one position offset)
-            if (maskCRLF) {
+            if (maskCRLF)
+            {
                 lineCountCRLF += np2_popcount(maskCRLF);
             }
-            if (maskCR) {
+            if (maskCR)
+            {
                 lineCountCR += np2_popcount(maskCR);
             }
         }
-        if (maskLF) {
+        if (maskLF)
+        {
             lineCountLF += np2_popcount(maskLF);
         }
     }
@@ -350,54 +397,71 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
 #else
 
 #if defined(__clang__) || defined(__GNUC__) || defined(__ICL) || !defined(_MSC_VER)
-    while (ptr < end) {
+    while (ptr < end)
+    {
         const uint8_t ch = *ptr++;
         const uint32_t mask = ((1 << '\r') - 1) ^ (1 << '\n');
-        if (ch > '\r' || ((mask >> ch) & 1) != 0) {
+        if (ch > '\r' || ((mask >> ch) & 1) != 0)
+        {
             continue;
         }
-        if (ch == '\n') {
+        if (ch == '\n')
+        {
             ++lineCountLF;
-        } else {
-            if (*ptr == '\n') {
+        }
+        else
+        {
+            if (*ptr == '\n')
+            {
                 ++ptr;
                 ++lineCountCRLF;
-            } else {
+            }
+            else
+            {
                 ++lineCountCR;
             }
         }
     }
 #else
-    do {
+    do
+    {
         // skip to line end
         uint8_t ch = 0;
 #if 1
         const uint32_t mask = ((1 << '\r') - 1) ^ (1 << '\n');
-        while (ptr < end && ((ch = *ptr++) > '\r' || ((mask >> ch) & 1) != 0)) {
+        while (ptr < end && ((ch = *ptr++) > '\r' || ((mask >> ch) & 1) != 0))
+        {
             // nop
         }
 #else
-        while (ptr < end && ((ch = *ptr++) > '\r' || ch < '\n')) {
+        while (ptr < end && ((ch = *ptr++) > '\r' || ch < '\n'))
+        {
             // nop
         }
 #endif
-        switch (ch) {
+        switch (ch)
+        {
         case '\n':
             ++lineCountLF;
             break;
         case '\r':
-            if (*ptr == '\n') {
+            if (*ptr == '\n')
+            {
                 ++ptr;
                 ++lineCountCRLF;
-            } else {
+            }
+            else
+            {
                 ++lineCountCR;
             }
             break;
         }
     } while (ptr < end);
 #endif
-    if (ptr == end) {
-        switch (*ptr) {
+    if (ptr == end)
+    {
+        switch (*ptr)
+        {
         case '\n':
             ++lineCountLF;
             break;
@@ -413,12 +477,18 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
     status.linesCount[SC_EOL_CR] = lineCountCR;
     status.linesCount[SC_EOL_LF] = lineCountLF;
     int iEOLMode = status.iEOLMode;
-    if (linesMax != status.linesCount[iEOLMode]) {
-        if (linesMax == lineCountCRLF) {
+    if (linesMax != status.linesCount[iEOLMode])
+    {
+        if (linesMax == lineCountCRLF)
+        {
             iEOLMode = SC_EOL_CRLF;
-        } else if (linesMax == lineCountLF) {
+        }
+        else if (linesMax == lineCountLF)
+        {
             iEOLMode = SC_EOL_LF;
-        } else {
+        }
+        else
+        {
             iEOLMode = SC_EOL_CR;
         }
     }
@@ -427,7 +497,8 @@ void EditDetectEOLMode(LPCSTR lpData, size_t cbData, LineEndings& status) noexce
     status.bInconsistent = ((!!lineCountCRLF) + (!!lineCountCR) + (!!lineCountLF)) > 1;
     status.totalLineCount = lineCountCRLF + lineCountCR + lineCountLF + 1;
 }
-static int DetectUTF16LatinExt(const char* pTest, DWORD nLength) noexcept {
+static int DetectUTF16LatinExt(const char* pTest, DWORD nLength) noexcept
+{
     const char* pt = pTest;
     const char* const end = pt + nLength;
 
@@ -435,20 +506,26 @@ static int DetectUTF16LatinExt(const char* pTest, DWORD nLength) noexcept {
     const uint64_t high = UINT64_MAX << (nLength & (sizeof(__m512i) - 1));
     __m512i test = _mm512_set1_epi16(-0x0800); // 0xF800
     uint64_t expected = 0xAAAAAAAA'AAAAAAAAULL;
-    do {
+    do
+    {
         const __m512i chunk = _mm512_loadu_si512(pt);
         pt += sizeof(__m512i);
         uint64_t mask = _mm512_testn_epi8_mask(chunk, test);
-        if (andn_u64(mask, expected) != 0) {
-            if (pt > end) {
+        if (andn_u64(mask, expected) != 0)
+        {
+            if (pt > end)
+            {
                 mask |= high;
-                if (andn_u64(mask, expected) == 0) {
+                if (andn_u64(mask, expected) == 0)
+                {
                     break;
                 }
             }
-            if ((expected & 1) == 0) {
+            if ((expected & 1) == 0)
+            {
                 expected >>= 1;
-                if (andn_u64(mask, expected) == 0) {
+                if (andn_u64(mask, expected) == 0)
+                {
                     pt = pTest;
                     test = _mm512_bsrli_epi128(test, 1);
                     continue;
@@ -466,7 +543,8 @@ static int DetectUTF16LatinExt(const char* pTest, DWORD nLength) noexcept {
 #endif
     __m256i test = _mm256_set1_epi16(-0x0800); // 0xF800
     uint32_t expected = 0xAAAAAAAA;
-    do {
+    do
+    {
         const __m256i chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(pt));
         pt += sizeof(__m256i);
         if (_mm256_testz_si256(chunk, test) == 0)
@@ -477,15 +555,19 @@ static int DetectUTF16LatinExt(const char* pTest, DWORD nLength) noexcept {
 #else
             uint32_t mask = _mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_and_si256(chunk, test), zero));
 #endif
-            if (pt > end) {
+            if (pt > end)
+            {
                 mask |= nLength;
-                if (andn_u32(mask, expected) == 0) {
+                if (andn_u32(mask, expected) == 0)
+                {
                     break;
                 }
             }
-            if ((expected & 1) == 0) {
+            if ((expected & 1) == 0)
+            {
                 expected >>= 1;
-                if (andn_u32(mask, expected) == 0) {
+                if (andn_u32(mask, expected) == 0)
+                {
                     pt = pTest;
                     test = _mm256_srli_si256(test, 1);
                     continue;
@@ -504,28 +586,35 @@ static int DetectUTF16LatinExt(const char* pTest, DWORD nLength) noexcept {
     __m128i test = _mm_set1_epi16(-0x0800); // 0xF800
     const __m128i zero = _mm_setzero_si128();
     uint32_t expected = 0xAAAA;
-    do {
+    do
+    {
         const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt));
         const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt + sizeof(__m128i)));
         pt += 2 * sizeof(__m128i);
         uint32_t mask = ~_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(_mm_or_si128(chunk1, chunk2), test), zero));
-        if ((mask & expected) != 0) {
-            if (pt > end) {
+        if ((mask & expected) != 0)
+        {
+            if (pt > end)
+            {
                 mask = _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(chunk1, test), zero));
                 uint32_t last = padding;
-                if (nLength > sizeof(__m128i)) {
+                if (nLength > sizeof(__m128i))
+                {
                     last = _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(chunk2, test), zero));
                     last &= lower;
                 }
                 mask |= last;
                 mask = ~mask;
-                if ((mask & expected) == 0) {
+                if ((mask & expected) == 0)
+                {
                     break;
                 }
             }
-            if ((expected & 1) == 0) {
+            if ((expected & 1) == 0)
+            {
                 expected >>= 1;
-                if ((mask & expected) == 0) {
+                if ((mask & expected) == 0)
+                {
                     pt = pTest;
                     test = _mm_srli_si128(test, 1);
                     continue;
@@ -539,19 +628,25 @@ static int DetectUTF16LatinExt(const char* pTest, DWORD nLength) noexcept {
     nLength &= sizeof(uint64_t) - 1;
     nLength = (sizeof(uint64_t) - nLength) * 8;
     uint64_t expected = UINT64_C(0xF800F800F800F800);
-    do {
+    do
+    {
         uint64_t value = *(reinterpret_cast<const uint64_t*>(pt));
         pt += sizeof(uint64_t);
-        if ((value & expected) != 0) {
-            if (pt > end) {
+        if ((value & expected) != 0)
+        {
+            if (pt > end)
+            {
                 value <<= nLength;
-                if ((value & expected) == 0) {
+                if ((value & expected) == 0)
+                {
                     break;
                 }
             }
-            if ((expected & 8) == 0) {
+            if ((expected & 8) == 0)
+            {
                 expected >>= 8;
-                if ((value & expected) == 0) {
+                if ((value & expected) == 0)
+                {
                     pt = pTest;
                     continue;
                 }
@@ -565,19 +660,25 @@ static int DetectUTF16LatinExt(const char* pTest, DWORD nLength) noexcept {
     nLength &= sizeof(uint32_t) - 1;
     nLength = (sizeof(uint32_t) - nLength) * 8;
     uint32_t expected = 0xF800F800U;
-    do {
+    do
+    {
         uint32_t value = *(reinterpret_cast<const uint32_t*>(pt));
         pt += sizeof(uint32_t);
-        if ((value & expected) != 0) {
-            if (pt > end) {
+        if ((value & expected) != 0)
+        {
+            if (pt > end)
+            {
                 value <<= nLength;
-                if ((value & expected) == 0) {
+                if ((value & expected) == 0)
+                {
                     break;
                 }
             }
-            if ((expected & 8) == 0) {
+            if ((expected & 8) == 0)
+            {
                 expected >>= 8;
-                if ((value & expected) == 0) {
+                if ((value & expected) == 0)
+                {
                     pt = pTest;
                     continue;
                 }
@@ -604,7 +705,8 @@ __attribute__((__target__("ssse3"), __always_inline__)) static inline
 #else
 static __forceinline
 #endif
-    bool z_validate_vec_sse4(__m128i bytes, __m128i shifted_bytes, uint32_t* last_cont) noexcept {
+    bool z_validate_vec_sse4(__m128i bytes, __m128i shifted_bytes, uint32_t* last_cont) noexcept
+{
     // Error lookup tables for the first, second, and third nibbles
     const __m128i error_1 =
         _mm_setr_epi8(0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x38);
@@ -617,7 +719,8 @@ static __forceinline
     // set, we don't need to do any more work. We return either valid or
     // invalid based on whether we expected any continuation bytes here.
     const uint32_t high = _mm_movemask_epi8(bytes);
-    if (!high) {
+    if (!high)
+    {
         return *last_cont == 0;
     }
 
@@ -656,7 +759,8 @@ static __forceinline
     // Check that continuation bytes match. We must cast req from uint32_t
     // (which holds the carry mask in the upper half) to uint16_t, which
     // zeroes out the upper bits
-    if (cont != static_cast<uint16_t>(req)) {
+    if (cont != static_cast<uint16_t>(req))
+    {
         return false;
     }
 
@@ -668,13 +772,15 @@ static __forceinline
 
     // Check if any bits are set in all three error masks
 #if MULTIPAD4_USE_SSE4_1
-    if (!_mm_testz_si128(_mm_and_si128(e_1, e_2), e_3)) {
+    if (!_mm_testz_si128(_mm_and_si128(e_1, e_2), e_3))
+    {
         return false;
     }
 #else
     e_3 = _mm_and_si128(_mm_and_si128(e_1, e_2), e_3);
     const int mask = _mm_movemask_epi8(_mm_cmpeq_epi8(e_3, _mm_setzero_si128()));
-    if (mask != 0xFFFF) {
+    if (mask != 0xFFFF)
+    {
         return false;
     }
 #endif
@@ -687,14 +793,16 @@ static __forceinline
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((__target__("ssse3")))
 #endif
-static inline bool z_validate_utf8_sse4(const char* data, DWORD length) noexcept {
+static inline bool z_validate_utf8_sse4(const char* data, DWORD length) noexcept
+{
     // Keep continuation bits from the previous iteration that carry over to
     // each input chunk vector
     uint32_t last_cont = 0;
 
     uint32_t offset = 0;
     // Deal with the input up until the last section of bytes
-    if (length >= sizeof(__m128i)) {
+    if (length >= sizeof(__m128i))
+    {
         // We need a vector of the input byte stream shifted forward one byte.
         // Since we don't want to read the memory before the data pointer
         // (which might not even be mapped), for the first chunk of input just
@@ -705,13 +813,16 @@ static inline bool z_validate_utf8_sse4(const char* data, DWORD length) noexcept
 
         // Loop over input in sizeof(__m128i)-byte chunks, as long as we can safely read
         // that far into memory
-        for (; offset + sizeof(__m128i) < length; offset += sizeof(__m128i)) {
+        for (; offset + sizeof(__m128i) < length; offset += sizeof(__m128i))
+        {
             const __m128i bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + offset));
-            if (!z_validate_vec_sse4(bytes, shifted_bytes, &last_cont)) {
+            if (!z_validate_vec_sse4(bytes, shifted_bytes, &last_cont))
+            {
                 return false;
             }
             // Only load the shifted vector when another full iteration follows.
-            if (offset + 2 * sizeof(__m128i) < length) {
+            if (offset + 2 * sizeof(__m128i) < length)
+            {
                 shifted_bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + offset + sizeof(__m128i) - 1));
             }
         }
@@ -719,19 +830,22 @@ static inline bool z_validate_utf8_sse4(const char* data, DWORD length) noexcept
 
     // Deal with any bytes remaining. Rather than making a separate scalar path,
     // just fill in a buffer, reading bytes only up to length, and load from that.
-    if (offset < length) {
+    if (offset < length)
+    {
         uint8_t buffer[sizeof(__m128i) + 1];
         _mm_storeu_ps(reinterpret_cast<float*>(buffer), _mm_setzero_ps());
         buffer[sizeof(__m128i)] = 0;
 
-        if (offset != 0) {
+        if (offset != 0)
+        {
             buffer[0] = data[offset - 1];
         }
         __movsb(buffer + 1, reinterpret_cast<const uint8_t*>(data + offset), length - offset);
 
         const __m128i shifted_bytes = _mm_loadu_si128(reinterpret_cast<__m128i*>(buffer));
         const __m128i bytes = _mm_loadu_si128(reinterpret_cast<__m128i*>(buffer + 1));
-        if (!z_validate_vec_sse4(bytes, shifted_bytes, &last_cont)) {
+        if (!z_validate_vec_sse4(bytes, shifted_bytes, &last_cont))
+        {
             return false;
         }
     }
@@ -741,7 +855,8 @@ static inline bool z_validate_utf8_sse4(const char* data, DWORD length) noexcept
 }
 
 #if !MULTIPAD4_USE_SSSE3
-static inline int did_cpu_supports_ssse3() noexcept {
+static inline int did_cpu_supports_ssse3() noexcept
+{
     int info[4]{};
     __cpuid(info, 0x00000001);
     return info[2] & 0x0000200;
@@ -753,12 +868,14 @@ static inline int did_cpu_supports_ssse3() noexcept {
 // Copyright (c) 2008-2010 Bjoern Hoehrmann <bjoern@hoehrmann.de>
 // See https://bjoern.hoehrmann.de/utf-8/decoder/dfa/ for details.
 
-bool IsUTF8(const char* data, DWORD length) noexcept {
+bool IsUTF8(const char* data, DWORD length) noexcept
+{
 #if NP2_USE_SSE2
 #if MULTIPAD4_USE_SSSE3
     return z_validate_utf8_sse4(data, length);
 #else
-    if (did_cpu_supports_ssse3()) {
+    if (did_cpu_supports_ssse3())
+    {
         return z_validate_utf8_sse4(data, length);
     }
 #endif
@@ -766,7 +883,8 @@ bool IsUTF8(const char* data, DWORD length) noexcept {
 
 #if !(NP2_USE_SSE2 && MULTIPAD4_USE_SSSE3)
 
-    enum {
+    enum
+    {
         UTF8_ACCEPT = 0,
         UTF8_REJECT = 12,
     };
@@ -1172,11 +1290,13 @@ bool IsUTF8(const char* data, DWORD length) noexcept {
     }
     // end NP2_USE_AVX2
 #elif NP2_USE_SSE2
-    while (pt + 2 * sizeof(__m128i) <= end) {
+    while (pt + 2 * sizeof(__m128i) <= end)
+    {
         const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt));
         const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt + sizeof(__m128i)));
         const uint32_t mask = mm_movemask_epi8(chunk1) | (mm_movemask_epi8(chunk2) << sizeof(__m128i));
-        if (mask) {
+        if (mask)
+        {
             // skip leading and trailing ASCII
             const DWORD trailing = (state != UTF8_ACCEPT) ? 0 : np2_ctz(mask);
             DWORD leading;
@@ -1184,22 +1304,28 @@ bool IsUTF8(const char* data, DWORD length) noexcept {
 
             const uint8_t* temp = pt + trailing;
             const uint8_t* const endPtr = pt + leading + 1;
-            do {
+            do
+            {
                 state = utf8_dfa[256 + state + utf8_dfa[*temp++]];
             } while (temp < endPtr);
-            if (state == UTF8_REJECT || (leading != 31 && state != UTF8_ACCEPT)) {
+            if (state == UTF8_REJECT || (leading != 31 && state != UTF8_ACCEPT))
+            {
                 return false;
             }
-        } else if (state != UTF8_ACCEPT) {
+        }
+        else if (state != UTF8_ACCEPT)
+        {
             return false;
         }
         pt += 2 * sizeof(__m128i);
     }
     // end NP2_USE_SSE2
 #elif defined(_WIN64)
-    while (pt + sizeof(uint64_t) <= end) {
+    while (pt + sizeof(uint64_t) <= end)
+    {
         const uint64_t val = *(reinterpret_cast<const uint64_t*>(pt));
-        if (val & UINT64_C(0x8080808080808080)) {
+        if (val & UINT64_C(0x8080808080808080))
+        {
 #if 0
             state = utf8_dfa[256 + state + utf8_dfa[pt[0]]];
             state = utf8_dfa[256 + state + utf8_dfa[pt[1]]];
@@ -1220,19 +1346,24 @@ bool IsUTF8(const char* data, DWORD length) noexcept {
             state = utf8_dfa[256 + state + utf8_dfa[(val >> 48) & 255]];
             state = utf8_dfa[256 + state + utf8_dfa[val >> 56]];
 #endif
-            if (state == UTF8_REJECT) {
+            if (state == UTF8_REJECT)
+            {
                 return false;
             }
-        } else if (state != UTF8_ACCEPT) {
+        }
+        else if (state != UTF8_ACCEPT)
+        {
             return false;
         }
         pt += sizeof(uint64_t);
     }
     // end _WIN64
 #else
-    while (pt + sizeof(uint32_t) <= end) {
+    while (pt + sizeof(uint32_t) <= end)
+    {
         const uint32_t val = *(reinterpret_cast<const uint32_t*>(pt));
-        if (val & 0x80808080U) {
+        if (val & 0x80808080U)
+        {
 #if 0
             state = utf8_dfa[256 + state + utf8_dfa[pt[0]]];
             state = utf8_dfa[256 + state + utf8_dfa[pt[1]]];
@@ -1245,10 +1376,13 @@ bool IsUTF8(const char* data, DWORD length) noexcept {
             state = utf8_dfa[256 + state + utf8_dfa[(val >> 16) & 255]];
             state = utf8_dfa[256 + state + utf8_dfa[val >> 24]];
 #endif
-            if (state == UTF8_REJECT) {
+            if (state == UTF8_REJECT)
+            {
                 return false;
             }
-        } else if (state != UTF8_ACCEPT) {
+        }
+        else if (state != UTF8_ACCEPT)
+        {
             return false;
         }
         pt += sizeof(uint32_t);
@@ -1256,7 +1390,8 @@ bool IsUTF8(const char* data, DWORD length) noexcept {
     // end _WIN32
 #endif
 
-    while (pt < end) {
+    while (pt < end)
+    {
         state = utf8_dfa[256 + state + utf8_dfa[*pt++]];
     }
 
@@ -1264,14 +1399,18 @@ bool IsUTF8(const char* data, DWORD length) noexcept {
 #endif // !(NP2_USE_SSE2 && MULTIPAD4_USE_SSSE3)
 }
 
-static const char* CheckUTF7(const char* pTest, DWORD nLength) noexcept {
+static const char* CheckUTF7(const char* pTest, DWORD nLength) noexcept
+{
     const char* pt = pTest;
 #if NP2_USE_AVX512
-    if (nLength >= sizeof(__m512i)) {
+    if (nLength >= sizeof(__m512i))
+    {
         const char* const end = pt + nLength - sizeof(__m512i);
-        do {
+        do
+        {
             const __m512i chunk = _mm512_loadu_si512(pt);
-            if (_mm512_movepi8_mask(chunk)) {
+            if (_mm512_movepi8_mask(chunk))
+            {
                 return pt;
             }
             pt += sizeof(__m512i);
@@ -1279,7 +1418,8 @@ static const char* CheckUTF7(const char* pTest, DWORD nLength) noexcept {
     }
 
     nLength &= sizeof(__m512i) - 1;
-    if (nLength != 0) {
+    if (nLength != 0)
+    {
         const __m512i chunk = _mm512_loadu_si512(pt);
         uint64_t mask = _mm512_movepi8_mask(chunk);
         mask = bit_zero_high_u64(mask, nLength);
@@ -1287,13 +1427,16 @@ static const char* CheckUTF7(const char* pTest, DWORD nLength) noexcept {
     }
     return nullptr;
 #elif NP2_USE_AVX2
-    if (nLength >= 2 * sizeof(__m256i)) {
+    if (nLength >= 2 * sizeof(__m256i))
+    {
         const char* const end = pt + nLength - 2 * sizeof(__m256i);
-        do {
+        do
+        {
             const __m256i chunk1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(pt));
             const __m256i chunk2 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(pt + sizeof(__m256i)));
             const uint32_t mask = _mm256_movemask_epi8(_mm256_or_si256(chunk1, chunk2));
-            if (mask) {
+            if (mask)
+            {
                 return pt;
             }
             pt += 2 * sizeof(__m256i);
@@ -1301,11 +1444,13 @@ static const char* CheckUTF7(const char* pTest, DWORD nLength) noexcept {
     }
 
     nLength &= 2 * sizeof(__m256i) - 1;
-    if (nLength != 0) {
+    if (nLength != 0)
+    {
         uint32_t mask = 0;
         __m256i chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(pt));
         uint32_t last = _mm256_movemask_epi8(chunk);
-        if (nLength > sizeof(__m256i)) {
+        if (nLength > sizeof(__m256i))
+        {
             nLength &= sizeof(__m256i) - 1;
             mask = last;
             chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(pt + sizeof(__m256i)));
@@ -1317,16 +1462,19 @@ static const char* CheckUTF7(const char* pTest, DWORD nLength) noexcept {
     return nullptr;
     // end NP2_USE_AVX2
 #elif NP2_USE_SSE2
-    if (nLength >= 4 * sizeof(__m128i)) {
+    if (nLength >= 4 * sizeof(__m128i))
+    {
         const char* const end = pt + nLength - 4 * sizeof(__m128i);
-        do {
+        do
+        {
             const __m128i chunk1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt));
             const __m128i chunk2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt + sizeof(__m128i)));
             const __m128i chunk3 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt + 2 * sizeof(__m128i)));
             const __m128i chunk4 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt + 3 * sizeof(__m128i)));
             const uint32_t mask =
                 _mm_movemask_epi8(_mm_or_si128(_mm_or_si128(_mm_or_si128(chunk1, chunk2), chunk3), chunk4));
-            if (mask) {
+            if (mask)
+            {
                 return pt;
             }
             pt += 4 * sizeof(__m128i);
@@ -1334,20 +1482,23 @@ static const char* CheckUTF7(const char* pTest, DWORD nLength) noexcept {
     }
 
     nLength &= 4 * sizeof(__m128i) - 1;
-    if (nLength != 0) {
+    if (nLength != 0)
+    {
         const char* const end = pt;
         __m128i chunk = _mm_setzero_si128();
 #if defined(__clang__)
 #pragma clang loop unroll(disable)
 #endif
-        for (UINT i = 0; i < nLength / sizeof(__m128i); i++) {
+        for (UINT i = 0; i < nLength / sizeof(__m128i); i++)
+        {
             chunk = _mm_or_si128(chunk, _mm_loadu_si128(reinterpret_cast<const __m128i*>(pt)));
             pt += sizeof(__m128i);
         }
 
         uint32_t mask = _mm_movemask_epi8(chunk);
         nLength &= sizeof(__m128i) - 1;
-        if (nLength != 0) {
+        if (nLength != 0)
+        {
             const uint32_t last = _mm_movemask_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(pt)));
             mask |= bit_zero_high_u32(last, nLength);
         }
@@ -1359,14 +1510,18 @@ static const char* CheckUTF7(const char* pTest, DWORD nLength) noexcept {
     const char* const end = pt + nLength;
     nLength &= sizeof(uint64_t) - 1;
     nLength = (sizeof(uint64_t) - nLength) * 8;
-    do {
+    do
+    {
         uint64_t value = *(reinterpret_cast<const uint64_t*>(pt));
         pt += sizeof(uint64_t);
         value &= UINT64_C(0x8080808080808080);
-        if (value != 0) {
-            if (pt > end) {
+        if (value != 0)
+        {
+            if (pt > end)
+            {
                 value <<= nLength;
-                if (value == 0) {
+                if (value == 0)
+                {
                     return nullptr;
                 }
             }
@@ -1379,14 +1534,18 @@ static const char* CheckUTF7(const char* pTest, DWORD nLength) noexcept {
     const char* const end = pt + nLength;
     nLength &= sizeof(uint32_t) - 1;
     nLength = (sizeof(uint32_t) - nLength) * 8;
-    do {
+    do
+    {
         uint32_t value = *(reinterpret_cast<const uint32_t*>(pt));
         pt += sizeof(uint32_t);
         value &= 0x80808080U;
-        if (value != 0) {
-            if (pt > end) {
+        if (value != 0)
+        {
+            if (pt > end)
+            {
                 value <<= nLength;
-                if (value == 0) {
+                if (value == 0)
+                {
                     return nullptr;
                 }
             }
@@ -1399,22 +1558,36 @@ static const char* CheckUTF7(const char* pTest, DWORD nLength) noexcept {
 }
 
 } // namespace
-LineEndings AnalyzeLineEndings(std::string_view text, int preferred) noexcept {
+LineEndings AnalyzeLineEndings(std::string_view text, int preferred) noexcept
+{
     LineEndings result;
     result.iEOLMode = preferred >= 0 && preferred <= 2 ? preferred : 0;
-    if (!text.empty()) EditDetectEOLMode(text.data(), text.size(), result);
+    if (!text.empty())
+    {
+        EditDetectEOLMode(text.data(), text.size(), result);
+    }
     return result;
 }
-LineEndings AnalyzeLineEndings(std::string_view first, std::string_view second, int preferred) noexcept {
-    if (first.empty()) return AnalyzeLineEndings(second, preferred);
-    if (second.empty()) return AnalyzeLineEndings(first, preferred);
+LineEndings AnalyzeLineEndings(std::string_view first, std::string_view second, int preferred) noexcept
+{
+    if (first.empty())
+    {
+        return AnalyzeLineEndings(second, preferred);
+    }
+    if (second.empty())
+    {
+        return AnalyzeLineEndings(first, preferred);
+    }
     const int fallbackMode = preferred >= 0 && preferred <= 2 ? preferred : 0;
     const LineEndings a = AnalyzeLineEndings(first, fallbackMode);
     const LineEndings b = AnalyzeLineEndings(second, fallbackMode);
     LineEndings result;
     for (int i = 0; i < 3; ++i)
+    {
         result.linesCount[i] = a.linesCount[i] + b.linesCount[i];
-    if (first.back() == '\r' && second.front() == '\n') {
+    }
+    if (first.back() == '\r' && second.front() == '\n')
+    {
         --result.linesCount[SC_EOL_CR];
         --result.linesCount[SC_EOL_LF];
         ++result.linesCount[SC_EOL_CRLF];
@@ -1422,13 +1595,20 @@ LineEndings AnalyzeLineEndings(std::string_view first, std::string_view second, 
     const size_t linesMax = (std::max)((std::max)(result.linesCount[SC_EOL_CRLF], result.linesCount[SC_EOL_CR]),
                                        result.linesCount[SC_EOL_LF]);
     int mode = fallbackMode;
-    if (linesMax != result.linesCount[mode]) {
+    if (linesMax != result.linesCount[mode])
+    {
         if (linesMax == result.linesCount[SC_EOL_CRLF])
+        {
             mode = SC_EOL_CRLF;
+        }
         else if (linesMax == result.linesCount[SC_EOL_LF])
+        {
             mode = SC_EOL_LF;
+        }
         else
+        {
             mode = SC_EOL_CR;
+        }
     }
     result.iEOLMode = mode;
     result.bInconsistent =
@@ -1437,48 +1617,71 @@ LineEndings AnalyzeLineEndings(std::string_view first, std::string_view second, 
         result.linesCount[SC_EOL_CRLF] + result.linesCount[SC_EOL_CR] + result.linesCount[SC_EOL_LF] + 1;
     return result;
 }
-static bool ValidateUtf8(std::string_view text, bool useAvx2) noexcept {
+static bool ValidateUtf8(std::string_view text, bool useAvx2) noexcept
+{
     constexpr size_t chunkSize = 16 * 1024 * 1024;
-    while (!text.empty()) {
+    while (!text.empty())
+    {
         size_t count = (std::min)(text.size(), chunkSize);
-        if (count < text.size()) {
+        if (count < text.size())
+        {
             while (count && (static_cast<unsigned char>(text[count]) & 0xC0) == 0x80)
+            {
                 --count;
-            if (!count) return false;
+            }
+            if (!count)
+            {
+                return false;
+            }
         }
         // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): IsUTF8 takes an explicit byte count.
         if (!(useAvx2 && count >= 128 ? IsValidUtf8Avx2(text.data(), static_cast<DWORD>(count))
                                       : IsUTF8(text.data(), static_cast<DWORD>(count))))
+        {
             return false;
+        }
         text.remove_prefix(count);
     }
     return true;
 }
-bool IsValidUtf8(std::string_view text) noexcept {
+bool IsValidUtf8(std::string_view text) noexcept
+{
     static const bool useAvx2 = HasAvx2Utf8();
     return ValidateUtf8(text, useAvx2);
 }
 #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
-bool IsValidUtf8BaselineForTest(std::string_view text) noexcept {
+bool IsValidUtf8BaselineForTest(std::string_view text) noexcept
+{
     return ValidateUtf8(text, false);
 }
 #endif
-bool IsAscii(std::string_view text) noexcept {
+bool IsAscii(std::string_view text) noexcept
+{
     // CheckUTF7 expects up to 64 bytes of readable padding on the last load.
-    while (text.size() >= 64) {
+    while (text.size() >= 64)
+    {
         const size_t count = (std::min)(text.size() & ~size_t(63), size_t(16 * 1024 * 1024));
         // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): CheckUTF7 takes an explicit byte count.
-        if (CheckUTF7(text.data(), static_cast<DWORD>(count))) return false;
+        if (CheckUTF7(text.data(), static_cast<DWORD>(count)))
+        {
+            return false;
+        }
         text.remove_prefix(count);
     }
     char tail[64]{};
-    if (!text.empty()) std::memcpy(tail, text.data(), text.size());
+    if (!text.empty())
+    {
+        std::memcpy(tail, text.data(), text.size());
+    }
     return !CheckUTF7(tail, static_cast<DWORD>(text.size() % sizeof(tail)));
 }
-const std::array<bool, 128>& AsciiWordTable() noexcept {
-    static const std::array<bool, 128> table = [] {
+const std::array<bool, 128>& AsciiWordTable() noexcept
+{
+    static const std::array<bool, 128> table = []
+    {
         std::array<bool, 128> result{};
-        for (wchar_t c = 0; c < 128; ++c) {
+        for (wchar_t c = 0; c < 128; ++c)
+        {
             WORD type = 0;
             result[static_cast<size_t>(c)] =
                 c == L'_' || (GetStringTypeW(CT_CTYPE1, &c, 1, &type) != FALSE && (type & (C1_ALPHA | C1_DIGIT)) != 0);
@@ -1487,25 +1690,33 @@ const std::array<bool, 128>& AsciiWordTable() noexcept {
     }();
     return table;
 }
-bool IsWordCodeUnit(wchar_t c) noexcept {
-    if (c < 128) return AsciiWordTable()[static_cast<size_t>(c)];
+bool IsWordCodeUnit(wchar_t c) noexcept
+{
+    if (c < 128)
+    {
+        return AsciiWordTable()[static_cast<size_t>(c)];
+    }
     WORD type = 0;
     return GetStringTypeW(CT_CTYPE1, &c, 1, &type) != FALSE && (type & (C1_ALPHA | C1_DIGIT)) != 0;
 }
-Utf8Metrics MeasureUtf8(std::string_view text, size_t column, size_t tabWidth) noexcept {
+Utf8Metrics MeasureUtf8(std::string_view text, size_t column, size_t tabWidth) noexcept
+{
     Utf8Metrics result{0, column};
     const auto highBits = _mm_set1_epi8(-64), continuation = _mm_set1_epi8(-128);
     const auto tab = _mm_set1_epi8('\t'), cr = _mm_set1_epi8('\r'), lf = _mm_set1_epi8('\n');
-    while (text.size() >= sizeof(__m128i)) {
+    while (text.size() >= sizeof(__m128i))
+    {
         const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(text.data()));
         const auto remaining = _mm_cmpeq_epi8(_mm_and_si128(bytes, highBits), continuation);
         const unsigned leading = static_cast<unsigned>(_mm_movemask_epi8(remaining)) ^ 0xffffu;
         result.characters += np2_popcount(leading);
-        if (tabWidth) {
+        if (tabWidth)
+        {
             unsigned tabs = static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpeq_epi8(bytes, tab)));
             const auto breaks = _mm_or_si128(_mm_cmpeq_epi8(bytes, cr), _mm_cmpeq_epi8(bytes, lf));
             unsigned columns = leading & ~(tabs | static_cast<unsigned>(_mm_movemask_epi8(breaks)));
-            while (tabs) {
+            while (tabs)
+            {
                 const unsigned beforeTab = (1u << std::countr_zero(tabs)) - 1;
                 result.column += np2_popcount(columns & beforeTab);
                 result.column += tabWidth - result.column % tabWidth;
@@ -1516,61 +1727,98 @@ Utf8Metrics MeasureUtf8(std::string_view text, size_t column, size_t tabWidth) n
         }
         text.remove_prefix(sizeof(__m128i));
     }
-    for (unsigned char byte : text) {
-        if ((byte & 0xC0) == 0x80) continue;
+    for (unsigned char byte : text)
+    {
+        if ((byte & 0xC0) == 0x80)
+        {
+            continue;
+        }
         ++result.characters;
-        if (tabWidth) {
+        if (tabWidth)
+        {
             if (byte == '\t')
+            {
                 result.column += tabWidth - result.column % tabWidth;
+            }
             else if (byte != '\r' && byte != '\n')
+            {
                 ++result.column;
+            }
         }
     }
     return result;
 }
-int DetectUtf16(std::string_view text) noexcept {
-    if (text.size() < 2 || text.size() % 2) return 0;
+int DetectUtf16(std::string_view text) noexcept
+{
+    if (text.size() < 2 || text.size() % 2)
+    {
+        return 0;
+    }
     char sample[4096 + 64]{};
     size_t count = (std::min)(text.size(), size_t(4096));
     std::memcpy(sample, text.data(), count);
     size_t even = 0, odd = 0;
     const auto* ptr = reinterpret_cast<const __m128i*>(sample);
-    for (size_t at = 0; at < count; at += 16) {
+    for (size_t at = 0; at < count; at += 16)
+    {
         unsigned mask = _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128(ptr++), _mm_setzero_si128()));
         const size_t remaining = count - at;
-        if (remaining < 16) mask &= (1u << remaining) - 1;
+        if (remaining < 16)
+        {
+            mask &= (1u << remaining) - 1;
+        }
         even += np2_popcount(mask & 0x5555);
         odd += np2_popcount(mask & 0xaaaa);
     }
-    if (odd > 2 && odd > even * 4) return 1;
-    if (even > 2 && even > odd * 4) return 2;
+    if (odd > 2 && odd > even * 4)
+    {
+        return 1;
+    }
+    if (even > 2 && even > odd * 4)
+    {
+        return 2;
+    }
     return DetectUTF16LatinExt(sample, static_cast<DWORD>(count));
 }
-namespace {
+namespace
+{
 #define MAX_DETECTED_TAB_WIDTH 8
-struct IndentationScanner {
+struct IndentationScanner
+{
     // line count for ambiguous lines, line indented by 1 to 8 spaces, line starts with tab.
     uint32_t indentLineCount[1 + MAX_DETECTED_TAB_WIDTH + 1 + (6 * NP2_USE_AVX2)]{};
     int prevIndentCount = 0;
     int prevTabWidth = 0;
 
-    void RecordSpaces(int indentCount) noexcept {
-        if (indentCount == 0) return;
-        if (indentCount != prevIndentCount) {
+    void RecordSpaces(int indentCount) noexcept
+    {
+        if (indentCount == 0)
+        {
+            return;
+        }
+        if (indentCount != prevIndentCount)
+        {
             const int delta = abs(indentCount - prevIndentCount);
             prevIndentCount = indentCount;
             // TODO: fix other (e.g. function argument) alignment spaces.
-            if (delta <= MAX_DETECTED_TAB_WIDTH) {
+            if (delta <= MAX_DETECTED_TAB_WIDTH)
+            {
                 prevTabWidth = (std::min)(delta, indentCount);
-            } else {
+            }
+            else
+            {
                 prevTabWidth = 0;
             }
         }
         ++indentLineCount[prevTabWidth];
     }
 
-    void Scan(std::string_view text) noexcept {
-        if (text.empty()) return;
+    void Scan(std::string_view text) noexcept
+    {
+        if (text.empty())
+        {
+            return;
+        }
         const uint8_t* ptr = reinterpret_cast<const uint8_t*>(text.data());
         const uint8_t* const end = ptr + text.size();
 
@@ -1583,27 +1831,34 @@ struct IndentationScanner {
         const __m128i vectLF = _mm_set1_epi8('\n');
     labelStart:
 #endif
-        while (ptr < end) {
-            switch (*ptr++) {
+        while (ptr < end)
+        {
+            switch (*ptr++)
+            {
             case '\t':
                 ++indentLineCount[MAX_DETECTED_TAB_WIDTH + 1];
                 break;
 
-            case ' ': {
+            case ' ':
+            {
                 int indentCount = 1;
-                while (ptr < end && *ptr == ' ') {
+                while (ptr < end && *ptr == ' ')
+                {
                     ++ptr;
                     ++indentCount;
                 }
-                if ((indentCount & 1) != 0 && ptr < end && *ptr == '*') {
+                if ((indentCount & 1) != 0 && ptr < end && *ptr == '*')
+                {
                     // fix alignment space before star in Javadoc style comment: ` * comment content`
                     --indentCount;
-                    if (indentCount == 0) {
+                    if (indentCount == 0)
+                    {
                         break;
                     }
                 }
                 RecordSpaces(indentCount);
-            } break;
+            }
+            break;
 
             case '\r':
             case '\n':
@@ -1616,11 +1871,13 @@ struct IndentationScanner {
 
             // skip to line end
 #if NP2_USE_AVX2
-            while (static_cast<size_t>(end - ptr) >= sizeof(__m256i)) {
+            while (static_cast<size_t>(end - ptr) >= sizeof(__m256i))
+            {
                 const __m256i chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr));
                 const uint32_t mask = mm256_movemask_epi8(
                     _mm256_or_si256(_mm256_cmpeq_epi8(chunk, vectCR), _mm256_cmpeq_epi8(chunk, vectLF)));
-                if (mask != 0) {
+                if (mask != 0)
+                {
                     const uint32_t trailing = np2_ctz(mask);
                     ptr += trailing + 1;
                     goto labelStart;
@@ -1628,11 +1885,13 @@ struct IndentationScanner {
                 ptr += sizeof(__m256i);
             }
 #elif NP2_USE_SSE2
-            while (static_cast<size_t>(end - ptr) >= sizeof(__m128i)) {
+            while (static_cast<size_t>(end - ptr) >= sizeof(__m128i))
+            {
                 const __m128i chunk = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr));
                 const uint32_t mask =
                     mm_movemask_epi8(_mm_or_si128(_mm_cmpeq_epi8(chunk, vectCR), _mm_cmpeq_epi8(chunk, vectLF)));
-                if (mask != 0) {
+                if (mask != 0)
+                {
                     const uint32_t trailing = np2_ctz(mask);
                     ptr += trailing + 1;
                     goto labelStart;
@@ -1642,13 +1901,15 @@ struct IndentationScanner {
 #endif
             constexpr uint32_t mask = ((1 << '\r') - 1) ^ (1 << '\n');
             uint8_t ch;
-            while (ptr < end && ((ch = *ptr++) > '\r' || ((mask >> ch) & 1) != 0)) {
+            while (ptr < end && ((ch = *ptr++) > '\r' || ((mask >> ch) & 1) != 0))
+            {
                 // nop
             }
         }
     }
 
-    int Result() noexcept {
+    int Result() noexcept
+    {
         int prevWidth = 0;
 #if NP2_USE_AVX512
         const __m512i chunk = _mm512_loadu_si512(indentLineCount);
@@ -1667,8 +1928,10 @@ struct IndentationScanner {
         mask |= static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpeq_epi32(chunk, chunk2)))) << 8;
         prevWidth = np2_ctz(mask);
 #else
-        for (int i = 1; i < MAX_DETECTED_TAB_WIDTH + 2; i++) {
-            if (indentLineCount[i] > indentLineCount[prevWidth]) {
+        for (int i = 1; i < MAX_DETECTED_TAB_WIDTH + 2; i++)
+        {
+            if (indentLineCount[i] > indentLineCount[prevWidth])
+            {
                 prevWidth = i;
             }
         }
@@ -1679,8 +1942,12 @@ struct IndentationScanner {
 #undef MAX_DETECTED_TAB_WIDTH
 } // namespace
 
-int DetectIndentation(std::string_view text) noexcept {
-    if (text.empty()) return 0;
+int DetectIndentation(std::string_view text) noexcept
+{
+    if (text.empty())
+    {
+        return 0;
+    }
     // code based on SciTEBase::DiscoverIndentSetting().
     text = text.substr(0, (std::min<size_t>)(text.size(), 1 * 1024 * 1024));
     IndentationScanner scanner;
@@ -1688,15 +1955,23 @@ int DetectIndentation(std::string_view text) noexcept {
     return scanner.Result();
 }
 
-int DetectIndentation(std::string_view first, std::string_view second) noexcept {
+int DetectIndentation(std::string_view first, std::string_view second) noexcept
+{
     constexpr size_t MaxScan = 1 * 1024 * 1024;
     first = first.substr(0, (std::min)(first.size(), MaxScan));
     second = second.substr(0, (std::min)(second.size(), MaxScan - first.size()));
-    if (second.empty()) return DetectIndentation(first);
-    if (first.empty()) return DetectIndentation(second);
+    if (second.empty())
+    {
+        return DetectIndentation(first);
+    }
+    if (first.empty())
+    {
+        return DetectIndentation(second);
+    }
 
     IndentationScanner scanner;
-    if (first.back() == '\r' || first.back() == '\n') {
+    if (first.back() == '\r' || first.back() == '\n')
+    {
         scanner.Scan(first);
         scanner.Scan(second);
         return scanner.Result();
@@ -1708,20 +1983,27 @@ int DetectIndentation(std::string_view first, std::string_view second) noexcept 
 
     const std::string_view firstTail = first.substr(tailStart);
     const size_t nextEol = second.find_first_of("\r\n");
-    if (firstTail.find_first_not_of(' ') == std::string_view::npos) {
+    if (firstTail.find_first_not_of(' ') == std::string_view::npos)
+    {
         size_t secondSpaces = 0;
         while (secondSpaces < second.size() && second[secondSpaces] == ' ')
+        {
             ++secondSpaces;
+        }
         int indentCount = static_cast<int>(firstTail.size() + secondSpaces);
-        if ((indentCount & 1) != 0 && secondSpaces < second.size() && second[secondSpaces] == '*') {
+        if ((indentCount & 1) != 0 && secondSpaces < second.size() && second[secondSpaces] == '*')
+        {
             --indentCount;
         }
         scanner.RecordSpaces(indentCount);
-    } else {
+    }
+    else
+    {
         scanner.Scan(firstTail);
     }
 
-    if (nextEol != std::string_view::npos) {
+    if (nextEol != std::string_view::npos)
+    {
         scanner.Scan(second.substr(nextEol + 1));
     }
     return scanner.Result();

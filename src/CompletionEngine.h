@@ -5,7 +5,8 @@
 #else
 #include "LanguageConfiguration.h"
 #endif
-struct CompletionCache {
+struct CompletionCache
+{
     uint32_t CurrentWordCharSet[8]{}, CharacterPrefixMask[8]{}, RawStringStyleMask[8]{}, GenericTypeStyleMask[8]{},
         IgnoreWordStyleMask[8]{}, CommentStyleMask[8]{}, AllStringStyleMask[8]{}, PlainTextStyleMask[8]{};
     const char* const* extraKeywords = nullptr;
@@ -13,10 +14,14 @@ struct CompletionCache {
     std::shared_ptr<const LanguageDefinition> owner;
 #endif
     void Initialize(const LanguageDefinition*) noexcept;
-    bool Test(const uint32_t (&mask)[8], unsigned value) const {
+    bool Test(const uint32_t (&mask)[8], unsigned value) const
+    {
         return value < 256 && (mask[value >> 5] & (1u << (value & 31)));
     }
-    bool Word(unsigned ch) const { return Test(CurrentWordCharSet, ch); }
+    bool Word(unsigned ch) const
+    {
+        return Test(CurrentWordCharSet, ch);
+    }
 };
 const CompletionCache& GetCompletionCache(const LanguageDefinition&);
 

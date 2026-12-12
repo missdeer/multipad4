@@ -3,8 +3,10 @@
 #include "resource.h"
 #include "AppSettings.h"
 #include "InfoDialog.h"
-namespace {
-struct Context {
+namespace
+{
+struct Context
+{
     AppSettings& settings;
     const std::wstring& message;
     const wchar_t* title;
@@ -12,9 +14,11 @@ struct Context {
     const wchar_t* key;
     int mode;
 };
-INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l)
+{
     auto* context = reinterpret_cast<Context*>(GetWindowLongPtrW(window, DWLP_USER));
-    if (message == WM_INITDIALOG) {
+    if (message == WM_INITDIALOG)
+    {
         context = reinterpret_cast<Context*>(l);
         SetWindowLongPtrW(window, DWLP_USER, l);
         SetWindowTextW(window, context->title);
@@ -25,7 +29,8 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
         ShowWindow(GetDlgItem(window, IDNO), yesNo ? SW_SHOW : SW_HIDE);
         ShowWindow(GetDlgItem(window, IDOK), yesNo ? SW_HIDE : SW_SHOW);
         ShowWindow(GetDlgItem(window, IDCANCEL), type == MB_OKCANCEL ? SW_SHOW : SW_HIDE);
-        if (type == MB_OK) {
+        if (type == MB_OK)
+        {
             RECT right{};
             GetWindowRect(GetDlgItem(window, IDCANCEL), &right);
             MapWindowPoints(nullptr, window, reinterpret_cast<POINT*>(&right), 2);
@@ -50,15 +55,20 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
         auto old = font ? SelectObject(dc, font) : nullptr;
         RECT measured = textRect;
         DrawTextW(dc, context->message.c_str(), -1, &measured, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
-        if (old) SelectObject(dc, old);
+        if (old)
+        {
+            SelectObject(dc, old);
+        }
         ReleaseDC(label, dc);
         int extra = max(0L, measured.bottom - textRect.bottom);
-        if (extra) {
+        if (extra)
+        {
             RECT client{};
             GetWindowRect(window, &client);
             SetWindowPos(window, nullptr, 0, 0, client.right - client.left, client.bottom - client.top + extra,
                          SWP_NOMOVE | SWP_NOZORDER);
-            for (int id : {IDC_INFOBOXCHECK, IDYES, IDNO, IDOK, IDCANCEL}) {
+            for (int id : {IDC_INFOBOXCHECK, IDYES, IDNO, IDOK, IDCANCEL})
+            {
                 HWND control = GetDlgItem(window, id);
                 RECT r{};
                 GetWindowRect(control, &r);
@@ -72,16 +82,23 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
         CenterWindow(window, GetParent(window));
         return TRUE;
     }
-    if (!context) return FALSE;
+    if (!context)
+    {
+        return FALSE;
+    }
     if (message == WM_COMMAND &&
-        (LOWORD(w) == IDOK || LOWORD(w) == IDCANCEL || LOWORD(w) == IDYES || LOWORD(w) == IDNO)) {
+        (LOWORD(w) == IDOK || LOWORD(w) == IDCANCEL || LOWORD(w) == IDYES || LOWORD(w) == IDNO))
+    {
         if (context->key[0] && context->mode != 2 && IsDlgButtonChecked(window, IDC_INFOBOXCHECK))
+        {
             context->settings.WriteString(L"Suppressed Messages", context->key,
                                           LOWORD(w) == IDOK || LOWORD(w) == IDYES ? L"1" : L"3");
+        }
         EndDialog(window, LOWORD(w));
         return TRUE;
     }
-    if (message == WM_CLOSE) {
+    if (message == WM_CLOSE)
+    {
         EndDialog(window, (context->type & MB_TYPEMASK) == MB_YESNO ? IDNO : IDCANCEL);
         return TRUE;
     }
@@ -89,10 +106,17 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
 }
 } // namespace
 INT_PTR ShowInfoDialog(HWND owner, AppSettings& settings, const std::wstring& message, const wchar_t* title, UINT type,
-                       const wchar_t* suppressionKey) {
+                       const wchar_t* suppressionKey)
+{
     int mode = suppressionKey[0] ? _wtoi(settings.ReadString(L"Suppressed Messages", suppressionKey, L"0").c_str()) : 2;
-    if (mode == 1) return (type & MB_TYPEMASK) == MB_YESNO ? IDYES : IDOK;
-    if (mode == 3) return (type & MB_TYPEMASK) == MB_YESNO ? IDNO : IDCANCEL;
+    if (mode == 1)
+    {
+        return (type & MB_TYPEMASK) == MB_YESNO ? IDYES : IDOK;
+    }
+    if (mode == 3)
+    {
+        return (type & MB_TYPEMASK) == MB_YESNO ? IDNO : IDCANCEL;
+    }
     Context context{settings, message, title, type, suppressionKey, mode};
     return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_INFOBOX), owner, Procedure,
                            reinterpret_cast<LPARAM>(&context));

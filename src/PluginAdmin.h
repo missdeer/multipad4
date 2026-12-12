@@ -7,9 +7,11 @@ constexpr UINT IDM_SETTING_PLUGINADM = 48015;
 constexpr UINT IDM_SETTING_OPENPLUGINSDIR = 48014;
 constexpr UINT IDR_PLUGIN_CATALOG = 5515;
 class MainFrame;
-class PluginAdmin {
+class PluginAdmin
+{
   public:
-    struct Entry {
+    struct Entry
+    {
         std::wstring folder, name, version, installed, description, author, homepage, url, hash;
         std::wstring copyright, license;
         bool present = false, loaded = false, disabled = false, compatible = true;

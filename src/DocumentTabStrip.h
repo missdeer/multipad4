@@ -8,13 +8,20 @@
 #include "../tests/hooks/DocumentTabStrip.h.01.inc"
 #endif
 
-class DocumentTabStrip {
+class DocumentTabStrip
+{
   public:
     static constexpr int titleMinPoints = 6, titleMaxPoints = 32;
     static constexpr int defaultTabWidth = 100, minTabWidth = 40, maxTabWidth = 1000;
     bool Create(HWND frame, HWND mdi);
-    HWND LayoutWindow() const { return layoutWindow; }
-    operator HWND() const { return control; }
+    HWND LayoutWindow() const
+    {
+        return layoutWindow;
+    }
+    operator HWND() const
+    {
+        return control;
+    }
     unsigned long long structureRevision = 0;
     int GetItemCount() const;
     int GetCurSel() const;
@@ -30,15 +37,31 @@ class DocumentTabStrip {
     bool MoveItem(int from, int to);
     BOOL GetItemRect(int index, RECT* rect) const;
     void EnsureVisible(int index, bool, bool);
-    LRESULT SendMessage(UINT message, WPARAM w = 0, LPARAM l = 0) const {
+    LRESULT SendMessage(UINT message, WPARAM w = 0, LPARAM l = 0) const
+    {
         return ::SendMessageW(control, message, w, l);
     }
-    bool HasTitleFont() const { return titlePoints != 0; }
-    HFONT GetFont() const { return titleFont; }
-    int TitleFontPoints() const { return titlePoints; }
-    UINT TitleDpi() const { return GetDpiForWindow(frame); }
+    bool HasTitleFont() const
+    {
+        return titlePoints != 0;
+    }
+    HFONT GetFont() const
+    {
+        return titleFont;
+    }
+    int TitleFontPoints() const
+    {
+        return titlePoints;
+    }
+    UINT TitleDpi() const
+    {
+        return GetDpiForWindow(frame);
+    }
     int TitleFontHeight() const;
-    bool HasFixedTabWidth() const { return fixedTabWidth != 0; }
+    bool HasFixedTabWidth() const
+    {
+        return fixedTabWidth != 0;
+    }
     void SetTitleFont(const std::wstring& face, long points);
     void SetFixedTabWidth(int width);
     void ApplyLayout();

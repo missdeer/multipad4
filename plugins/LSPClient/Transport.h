@@ -9,9 +9,12 @@
 #include <memory>
 #include <thread>
 
-namespace lsp {
-class Transport {
-    struct OutgoingMessage {
+namespace lsp
+{
+class Transport
+{
+    struct OutgoingMessage
+    {
         Json value;
         size_t estimatedBytes = 0;
     };
@@ -42,6 +45,9 @@ class Transport {
     void Send(Json value);
     std::deque<Json> Poll();
     std::string Error();
-    HANDLE EventHandle() const noexcept { return wakeEvent; }
+    HANDLE EventHandle() const noexcept
+    {
+        return wakeEvent;
+    }
 };
 } // namespace lsp

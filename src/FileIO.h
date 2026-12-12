@@ -10,11 +10,13 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-namespace files {
+namespace files
+{
 #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
 #include "../tests/hooks/FileIO.h.01.inc"
 #endif
-enum class Encoding : unsigned {
+enum class Encoding : unsigned
+{
     Utf8,
     Utf8Bom,
     Utf16LE,
@@ -29,15 +31,22 @@ enum class Encoding : unsigned {
 #include "../tests/hooks/FileIO.h.02.inc"
 #endif
 inline constexpr auto Latin1 = static_cast<Encoding>(static_cast<unsigned>(Encoding::CodePageBase) + 28591);
-struct InvalidByteSequence : std::runtime_error {
+struct InvalidByteSequence : std::runtime_error
+{
     using std::runtime_error::runtime_error;
 };
-struct Text {
+struct Text
+{
     std::string utf8;
     Encoding encoding = Encoding::Utf8;
 };
-enum class ReadBackend { Mapped, Buffered };
-struct ReadOptions {
+enum class ReadBackend
+{
+    Mapped,
+    Buffered
+};
+struct ReadOptions
+{
     bool unicodeDetection = true, fileVariables = true;
     Encoding fallback = Encoding::Ansi;
     ReadBackend backend = ReadBackend::Buffered;
@@ -47,13 +56,15 @@ struct ReadOptions {
 inline constexpr unsigned long long LargeFileThreshold = 300ULL * 1024 * 1024;
 using ChunkConsumer = std::function<void(std::string_view)>;
 struct ReadStats;
-class MappedFile {
+class MappedFile
+{
     struct Impl;
     std::unique_ptr<Impl> impl;
     explicit MappedFile(const MappedFile& source, int);
 
   public:
-    struct FileInfo {
+    struct FileInfo
+    {
         unsigned long long volume = 0, high = 0, low = 0;
         unsigned long long size = 0, writeTime = 0;
         unsigned long attributes = 0;
@@ -80,7 +91,8 @@ Text DecodeMapped(std::string_view bytes, const ReadOptions& options);
 Text DetectSample(const std::string& bytes, bool complete, const ReadOptions& options);
 // Wall-clock milliseconds. Mapping first-touch faults are charged to the
 // operation that accesses the page. pageFaults includes soft faults and callbacks.
-struct ReadStats {
+struct ReadStats
+{
     double mappingMs = 0, copyOrReadMs = 0, probeMs = 0, validationMs = 0, decodeMs = 0, callbackMs = 0, totalMs = 0;
     unsigned long long sourceBytes = 0, validationBytes = 0, decodedBytes = 0, deliveredBytes = 0;
     size_t mappings = 0;
@@ -104,11 +116,13 @@ Text ReadForReload(const std::filesystem::path& path, Encoding current, const Re
 Encoding FromCodePage(unsigned codePage);
 unsigned CodePage(Encoding encoding);
 inline constexpr unsigned CodePageGb18030 = 54936;
-inline constexpr bool IsStatefulCodePage(unsigned page) noexcept {
+inline constexpr bool IsStatefulCodePage(unsigned page) noexcept
+{
     return page == 65000 || page == 50220 || page == 50221 || page == 50222 || page == 50225 || page == 50227 ||
            page == 50229 || page == 52936;
 }
-struct DbcsLeadTable {
+struct DbcsLeadTable
+{
     static constexpr unsigned InvalidCodePage = (std::numeric_limits<unsigned>::max)();
     unsigned codePage = InvalidCodePage;
     unsigned maxCharSize = 1;
@@ -119,10 +133,15 @@ struct DbcsLeadTable {
 
     void Invalidate() noexcept;
     void Bind(unsigned page);
-    bool BoundTo(unsigned page) const noexcept { return codePage == page; }
-    size_t CharWidth(std::string_view bytes, size_t pos) const noexcept {
+    bool BoundTo(unsigned page) const noexcept
+    {
+        return codePage == page;
+    }
+    size_t CharWidth(std::string_view bytes, size_t pos) const noexcept
+    {
         const auto c = static_cast<unsigned char>(bytes[pos]);
-        if (isGb18030 && c >= 0x81 && c <= 0xFE && pos + 1 < bytes.size()) {
+        if (isGb18030 && c >= 0x81 && c <= 0xFE && pos + 1 < bytes.size())
+        {
             const auto next = static_cast<unsigned char>(bytes[pos + 1]);
             return next >= 0x30 && next <= 0x39 ? 4 : 2;
         }
@@ -139,7 +158,8 @@ void EncodeChunks(const Text& text, const ChunkConsumer& consume);
 void EncodeChunks(std::string_view utf8, Encoding encoding, const ChunkConsumer& consume);
 std::string EncodeLossy(const Text& text);
 Text Decode(std::string_view bytes, Encoding encoding, bool stripBom = true);
-struct FileTimes {
+struct FileTimes
+{
     unsigned long long creation = 0, access = 0, write = 0;
 };
 FileTimes GetTimes(const std::filesystem::path& path);

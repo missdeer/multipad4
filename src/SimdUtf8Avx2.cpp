@@ -26,13 +26,15 @@
 #include <cstdint>
 #include "SimdISA.h"
 
-namespace simd {
+namespace simd
+{
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((__always_inline__)) static inline
 #else
 static __forceinline
 #endif
-    bool z_validate_vec_avx2(__m256i bytes, __m256i shifted_bytes, uint32_t* last_cont) noexcept {
+    bool z_validate_vec_avx2(__m256i bytes, __m256i shifted_bytes, uint32_t* last_cont) noexcept
+{
     // Error lookup tables for the first, second, and third nibbles
     // Simple macro to make a vector lookup table for use with vpshufb. Since
     // AVX2 is two 16-byte halves, we duplicate the input values.
@@ -49,7 +51,8 @@ static __forceinline
     // set, we don't need to do any more work. We return either valid or
     // invalid based on whether we expected any continuation bytes here.
     const uint32_t high = _mm256_movemask_epi8(bytes);
-    if (!high) {
+    if (!high)
+    {
         return *last_cont == 0;
     }
 
@@ -89,7 +92,8 @@ static __forceinline
     // Check that continuation bytes match. We must cast req from uint64_t
     // (which holds the carry mask in the upper half) to uint32_t, which
     // zeroes out the upper bits
-    if (cont != static_cast<uint32_t>(req)) {
+    if (cont != static_cast<uint32_t>(req))
+    {
         return false;
     }
 
@@ -100,7 +104,8 @@ static __forceinline
     const __m256i e_3 = _mm256_shuffle_epi8(error_3, _mm256_and_si256(_mm256_srli_epi16(bytes, 4), nibbles));
 
     // Check if any bits are set in all three error masks
-    if (!_mm256_testz_si256(_mm256_and_si256(e_1, e_2), e_3)) {
+    if (!_mm256_testz_si256(_mm256_and_si256(e_1, e_2), e_3))
+    {
         return false;
     }
 
@@ -109,14 +114,16 @@ static __forceinline
     return true;
 }
 
-bool IsValidUtf8Avx2(const char* data, DWORD length) noexcept {
+bool IsValidUtf8Avx2(const char* data, DWORD length) noexcept
+{
     // Keep continuation bits from the previous iteration that carry over to
     // each input chunk vector
     uint32_t last_cont = 0;
 
     uint32_t offset = 0;
     // Deal with the input up until the last section of bytes
-    if (length >= sizeof(__m256i)) {
+    if (length >= sizeof(__m256i))
+    {
         // We need a vector of the input byte stream shifted forward one byte.
         // Since we don't want to read the memory before the data pointer
         // (which might not even be mapped), for the first chunk of input just
@@ -128,13 +135,16 @@ bool IsValidUtf8Avx2(const char* data, DWORD length) noexcept {
 
         // Loop over input in sizeof(__m256i)-byte chunks, as long as we can safely read
         // that far into memory
-        for (; offset + sizeof(__m256i) < length; offset += sizeof(__m256i)) {
+        for (; offset + sizeof(__m256i) < length; offset += sizeof(__m256i))
+        {
             const __m256i bytes = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + offset));
-            if (!z_validate_vec_avx2(bytes, shifted_bytes, &last_cont)) {
+            if (!z_validate_vec_avx2(bytes, shifted_bytes, &last_cont))
+            {
                 return false;
             }
             // Only load the shifted vector when another full iteration follows.
-            if (offset + 2 * sizeof(__m256i) < length) {
+            if (offset + 2 * sizeof(__m256i) < length)
+            {
                 shifted_bytes =
                     _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + offset + sizeof(__m256i) - 1));
             }
@@ -143,19 +153,22 @@ bool IsValidUtf8Avx2(const char* data, DWORD length) noexcept {
 
     // Deal with any bytes remaining. Rather than making a separate scalar path,
     // just fill in a buffer, reading bytes only up to length, and load from that.
-    if (offset < length) {
+    if (offset < length)
+    {
         uint8_t buffer[sizeof(__m256i) + 1];
         _mm256_storeu_si256(reinterpret_cast<__m256i*>(buffer), _mm256_setzero_si256());
         buffer[sizeof(__m256i)] = 0;
 
-        if (offset != 0) {
+        if (offset != 0)
+        {
             buffer[0] = data[offset - 1];
         }
         __movsb(buffer + 1, reinterpret_cast<const uint8_t*>(data + offset), length - offset);
 
         const __m256i shifted_bytes = _mm256_loadu_si256(reinterpret_cast<__m256i*>(buffer));
         const __m256i bytes = _mm256_loadu_si256(reinterpret_cast<__m256i*>(buffer + 1));
-        if (!z_validate_vec_avx2(bytes, shifted_bytes, &last_cont)) {
+        if (!z_validate_vec_avx2(bytes, shifted_bytes, &last_cont))
+        {
             return false;
         }
     }

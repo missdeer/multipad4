@@ -8,13 +8,15 @@
 struct ConfigurationSnapshot;
 struct ThemeDefinition;
 struct LanguageDefinition;
-struct CompletionKeywordCache {
+struct CompletionKeywordCache
+{
     std::weak_ptr<const ConfigurationSnapshot> configuration;
     const LanguageDefinition* lexer = nullptr;
     int dialect = 0;
     std::map<std::string, std::vector<std::string>, std::less<>> words;
 };
-struct EffectiveStyleInputs {
+struct EffectiveStyleInputs
+{
     std::shared_ptr<const ConfigurationSnapshot> base;
     std::shared_ptr<const ThemeDefinition> theme;
     int scheme = 0;
@@ -24,7 +26,8 @@ struct EffectiveStyleInputs {
     std::map<std::string, std::wstring> semanticOverrides;
     bool operator==(const EffectiveStyleInputs&) const = default;
 };
-struct DocumentStyleState {
+struct DocumentStyleState
+{
     std::shared_ptr<const EffectiveStyleInputs> effectiveStyleInputs;
     std::shared_ptr<const ConfigurationSnapshot> configuration;
     std::shared_ptr<const ThemeDefinition> theme;

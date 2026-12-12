@@ -4,7 +4,8 @@
 #include <vector>
 #include <windows.h>
 class MainFrame;
-struct ParsedCommandLine {
+struct ParsedCommandLine
+{
     std::vector<std::filesystem::path> files;
     std::filesystem::path sessionFile;
     std::optional<files::Encoding> sourceEncoding, targetEncoding;

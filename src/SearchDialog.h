@@ -5,7 +5,8 @@
 #include "FileReplace.h"
 #include "ThreadPool.h"
 class MainFrame;
-class SearchDialog {
+class SearchDialog
+{
   public:
     ~SearchDialog();
     HWND hwnd = nullptr;
@@ -16,7 +17,8 @@ class SearchDialog {
     RECT savedPosition{};
     bool hasSavedPosition = false;
     int page = 0, layoutWidth = 0, layoutHeight = 0;
-    struct ControlLayout {
+    struct ControlLayout
+    {
         HWND control;
         RECT rectangle;
         bool right, stretch;
@@ -32,7 +34,10 @@ class SearchDialog {
     bool ReadFields();
     void Execute(int command);
     void Status(const std::wstring& text);
-    bool SearchBusy() const { return ordinaryTask != nullptr; }
+    bool SearchBusy() const
+    {
+        return ordinaryTask != nullptr;
+    }
     bool DeferOpen(const std::filesystem::path& path, std::optional<files::Encoding> encoding);
     bool CommittingReplacement() const;
     void ServiceReplacement();
@@ -42,7 +47,8 @@ class SearchDialog {
 #ifdef MULTIPAD4_TESTING
 #include "../tests/hooks/SearchDialog.h.01.inc"
 #endif
-    struct SearchTask {
+    struct SearchTask
+    {
         uintptr_t token = 0;
         int command;
         SearchState state;
@@ -59,7 +65,8 @@ class SearchDialog {
     void StartSearch(int command, bool selection);
     void SearchStep();
     void FinishSearch(bool interrupted, bool publish = true);
-    struct OpenFileState {
+    struct OpenFileState
+    {
         unsigned long long identity, writeTime, size;
         std::filesystem::path path;
         bool operator==(const OpenFileState&) const = default;
@@ -81,12 +88,14 @@ class SearchDialog {
     bool recursive = true, hidden = false;
     std::unique_ptr<files::FileSearch> fileTask;
     std::shared_ptr<files::SearchWalker> replaceWalker;
-    struct ReplaceCandidate {
+    struct ReplaceCandidate
+    {
         std::filesystem::path path;
         std::optional<files::FileIdentity> physicalId;
         unsigned long long fileSize = 0;
     };
-    struct ReplaceWalk {
+    struct ReplaceWalk
+    {
         std::atomic<bool> cancel{false};
         std::vector<ReplaceCandidate> paths;
         size_t errors = 0;
@@ -96,8 +105,13 @@ class SearchDialog {
     std::shared_ptr<ReplaceWalk> replaceWalk;
     std::deque<ReplaceCandidate> replacePendingPaths, replaceBlockedAliases;
     bool replaceWalkDone = false, replaceRetirementNeedsFinish = false;
-    struct ReplaceWork {
-        enum class Stage { Prepare, Commit } stage = Stage::Prepare;
+    struct ReplaceWork
+    {
+        enum class Stage
+        {
+            Prepare,
+            Commit
+        } stage = Stage::Prepare;
         std::atomic<bool> cancel{false};
         std::filesystem::path path;
         std::optional<files::FileIdentity> physicalId, resolvedPhysicalId;
@@ -112,13 +126,15 @@ class SearchDialog {
     };
     std::vector<std::shared_ptr<ReplaceWork>> replaceTasks;
     files::ReplacePattern replacePattern;
-    struct DeferredOpen {
+    struct DeferredOpen
+    {
         std::filesystem::path path;
         std::optional<files::Encoding> encoding;
     };
     std::vector<DeferredOpen> deferredOpens;
     unsigned long long fileGeneration = 0;
-    struct OpenSearch {
+    struct OpenSearch
+    {
         unsigned long long identity = 0, revision = 0;
         unsigned long long viewVersion = 0;
         std::filesystem::path path;

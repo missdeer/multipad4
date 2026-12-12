@@ -4,8 +4,10 @@
 #include "EditExtra.h"
 #include "StyleManager.h"
 #include "resource.h"
-namespace {
-struct DirectCommand {
+namespace
+{
+struct DirectCommand
+{
     UINT id, message;
     bool modifies;
 };
@@ -40,7 +42,8 @@ constexpr DirectCommand direct[] = {
     {IDM_VIEW_ZOOMIN, SCI_ZOOMIN, false},
     {IDM_VIEW_ZOOMOUT, SCI_ZOOMOUT, false},
 };
-struct ToggleCommand {
+struct ToggleCommand
+{
     UINT id, get, set;
     WPARAM off, on;
     bool inverse = false;
@@ -56,31 +59,58 @@ constexpr ToggleCommand toggles[] = {
     {IDM_SET_MULTIPLE_SELECTION, SCI_GETMULTIPLESELECTION, SCI_SETMULTIPLESELECTION, 0, 1},
 };
 } // namespace
-static CommandState EditorCommandStateCore(const EditorDocument* d, UINT id) {
+static CommandState EditorCommandStateCore(const EditorDocument* d, UINT id)
+{
     const auto extra = ExtraEditState(d, id);
-    if (extra.supported) return extra;
+    if (extra.supported)
+    {
+        return extra;
+    }
     const auto advanced = AdvancedEditState(d, id);
-    if (advanced.supported) return advanced;
+    if (advanced.supported)
+    {
+        return advanced;
+    }
     const bool writable = d && !d->Send(SCI_GETREADONLY);
     for (const auto& command : direct)
-        if (command.id == id) {
+    {
+        if (command.id == id)
+        {
             bool enabled = d && (!command.modifies || writable);
-            if (d && id == IDM_EDIT_UNDO) enabled = writable && d->Send(SCI_CANUNDO);
-            if (d && id == IDM_EDIT_REDO) enabled = writable && d->Send(SCI_CANREDO);
-            if (d && id == IDM_EDIT_PASTE) enabled = writable && d->Send(SCI_CANPASTE);
+            if (d && id == IDM_EDIT_UNDO)
+            {
+                enabled = writable && d->Send(SCI_CANUNDO);
+            }
+            if (d && id == IDM_EDIT_REDO)
+            {
+                enabled = writable && d->Send(SCI_CANREDO);
+            }
+            if (d && id == IDM_EDIT_PASTE)
+            {
+                enabled = writable && d->Send(SCI_CANPASTE);
+            }
             return {true, enabled, false};
         }
+    }
     for (const auto& command : toggles)
-        if (command.id == id) {
+    {
+        if (command.id == id)
+        {
             bool checked = d && d->Send(command.get) != 0;
-            if (command.inverse) checked = d && !checked;
+            if (command.inverse)
+            {
+                checked = d && !checked;
+            }
             return {true, d != nullptr, checked};
         }
-    switch (id) {
+    }
+    switch (id)
+    {
     case IDM_ENCODING_UTF8:
     case IDM_ENCODING_UTF8SIGN:
     case IDM_ENCODING_UNICODE:
-    case IDM_ENCODING_UNICODEREV: {
+    case IDM_ENCODING_UNICODEREV:
+    {
         const auto encoding = id == IDM_ENCODING_UTF8       ? files::Encoding::Utf8
                               : id == IDM_ENCODING_UTF8SIGN ? files::Encoding::Utf8Bom
                               : id == IDM_ENCODING_UNICODE  ? files::Encoding::Utf16LE
@@ -89,7 +119,8 @@ static CommandState EditorCommandStateCore(const EditorDocument* d, UINT id) {
     }
     case IDM_LINEENDINGS_CRLF:
     case IDM_LINEENDINGS_LF:
-    case IDM_LINEENDINGS_CR: {
+    case IDM_LINEENDINGS_CR:
+    {
         const int eol = id == IDM_LINEENDINGS_CRLF ? SC_EOL_CRLF : id == IDM_LINEENDINGS_LF ? SC_EOL_LF : SC_EOL_CR;
         return {true, writable, d && d->Send(SCI_GETEOLMODE) == eol};
     }
@@ -122,39 +153,65 @@ static CommandState EditorCommandStateCore(const EditorDocument* d, UINT id) {
         return {};
     }
 }
-CommandState EditorCommandState(const EditorDocument* document, UINT id) {
+CommandState EditorCommandState(const EditorDocument* document, UINT id)
+{
     return ConstrainUpstreamEditorState(document, id, EditorCommandStateCore(document, id));
 }
-bool ExecuteEditorCommand(EditorDocument& d, UINT id, const std::function<bool(bool)>& confirmWrap) {
+bool ExecuteEditorCommand(EditorDocument& d, UINT id, const std::function<bool(bool)>& confirmWrap)
+{
     const auto state = EditorCommandState(&d, id);
-    if (!state.supported) return false;
-    if (!state.enabled) return true;
-    if (ExecuteExtraEdit(d, id, confirmWrap)) return true;
-    if (ExecuteAdvancedEdit(d, id)) return true;
+    if (!state.supported)
+    {
+        return false;
+    }
+    if (!state.enabled)
+    {
+        return true;
+    }
+    if (ExecuteExtraEdit(d, id, confirmWrap))
+    {
+        return true;
+    }
+    if (ExecuteAdvancedEdit(d, id))
+    {
+        return true;
+    }
     if ((id == IDM_EDIT_CUT || id == IDM_EDIT_COPY) && d.Send(SCI_GETSELECTIONEMPTY) &&
-        d.runtime.lineSelectionMode != 0) {
+        d.runtime.lineSelectionMode != 0)
+    {
         const auto column = d.Send(SCI_GETCOLUMN, d.Send(SCI_GETCURRENTPOS));
         const auto visualStudio = d.runtime.lineSelectionMode & 1;
         d.Send(id == IDM_EDIT_CUT ? SCI_LINECUT : SCI_LINECOPY, visualStudio);
-        if (id == IDM_EDIT_CUT) {
+        if (id == IDM_EDIT_CUT)
+        {
             auto line = d.Send(SCI_LINEFROMPOSITION, d.Send(SCI_GETCURRENTPOS));
-            if (d.runtime.lineSelectionMode == 3 && line > 0) --line;
+            if (d.runtime.lineSelectionMode == 3 && line > 0)
+            {
+                --line;
+            }
             d.Send(SCI_GOTOPOS, d.Send(SCI_FINDCOLUMN, line, column));
         }
         return true;
     }
     for (const auto& command : direct)
-        if (command.id == id) {
+    {
+        if (command.id == id)
+        {
             d.Send(command.message,
                    (id == IDM_EDIT_CUTLINE || id == IDM_EDIT_COPYLINE) ? d.runtime.lineSelectionMode & 1 : 0);
             return true;
         }
+    }
     for (const auto& command : toggles)
-        if (command.id == id) {
+    {
+        if (command.id == id)
+        {
             d.Send(command.set, state.checked ? command.off : command.on);
             return true;
         }
-    switch (id) {
+    }
+    switch (id)
+    {
     case IDM_ENCODING_UTF8:
         d.SetEncoding(files::Encoding::Utf8);
         break;
@@ -169,7 +226,8 @@ bool ExecuteEditorCommand(EditorDocument& d, UINT id, const std::function<bool(b
         break;
     case IDM_LINEENDINGS_CRLF:
     case IDM_LINEENDINGS_LF:
-    case IDM_LINEENDINGS_CR: {
+    case IDM_LINEENDINGS_CR:
+    {
         int mode = id == IDM_LINEENDINGS_CRLF ? SC_EOL_CRLF : id == IDM_LINEENDINGS_LF ? SC_EOL_LF : SC_EOL_CR;
         d.Send(SCI_BEGINUNDOACTION);
         d.Send(SCI_CONVERTEOLS, mode);
@@ -203,29 +261,38 @@ bool ExecuteEditorCommand(EditorDocument& d, UINT id, const std::function<bool(b
     case IDM_EDIT_COPYALL:
         d.Send(SCI_COPYRANGE, 0, d.Send(SCI_GETLENGTH));
         break;
-    case IDM_EDIT_SELECTWORD: {
+    case IDM_EDIT_SELECTWORD:
+    {
         auto pos = d.Send(SCI_GETCURRENTPOS);
         d.Send(SCI_SETSEL, d.Send(SCI_WORDSTARTPOSITION, pos, TRUE), d.Send(SCI_WORDENDPOSITION, pos, TRUE));
         break;
     }
-    case IDM_EDIT_SELECTLINE: {
+    case IDM_EDIT_SELECTLINE:
+    {
         auto line = d.Send(SCI_LINEFROMPOSITION, d.Send(SCI_GETCURRENTPOS));
         auto end = line + 1 < d.Send(SCI_GETLINECOUNT) ? d.Send(SCI_POSITIONFROMLINE, line + 1) : d.Send(SCI_GETLENGTH);
         d.Send(SCI_SETSEL, d.Send(SCI_POSITIONFROMLINE, line), end);
         break;
     }
     case IDM_EDIT_FINDMATCHINGBRACE:
-    case IDM_EDIT_SELTOMATCHINGBRACE: {
+    case IDM_EDIT_SELTOMATCHINGBRACE:
+    {
         auto pos = d.Send(SCI_GETCURRENTPOS), match = d.Send(SCI_BRACEMATCH, pos, 0);
-        if (match < 0 && pos) {
+        if (match < 0 && pos)
+        {
             --pos;
             match = d.Send(SCI_BRACEMATCH, pos, 0);
         }
-        if (match >= 0) {
+        if (match >= 0)
+        {
             if (id == IDM_EDIT_SELTOMATCHINGBRACE)
+            {
                 d.Send(SCI_SETSEL, pos, match);
+            }
             else
+            {
                 d.Send(SCI_GOTOPOS, match);
+            }
             d.Send(SCI_SCROLLCARET);
         }
         break;
