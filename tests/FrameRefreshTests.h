@@ -33,6 +33,42 @@ inline void RunFrameRefreshTests(MainFrame& frame) {
     auto activated = std::find_if(frameRefreshNotifications.begin(), frameRefreshNotifications.end(), [](const auto& event) { return event.first == NPPN_BUFFERACTIVATED; });
     auto documents = std::find_if(frameRefreshNotifications.begin(), frameRefreshNotifications.end(), [](const auto& event) { return event.first == MPN_DOCUMENTSCHANGED; });
     require(activated != frameRefreshNotifications.end() && documents != frameRefreshNotifications.end() && activated < documents);
+    first->Send(SCI_SELECTALL);
+    struct Popup {
+        bool edit = false, bar = false;
+    };
+    const SUBCLASSPROC inspectMenu = [](HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR,
+                                        DWORD_PTR data) -> LRESULT {
+        if (message == WM_INITMENUPOPUP) {
+            const auto popup = reinterpret_cast<HMENU>(w);
+            auto& found = *reinterpret_cast<Popup*>(data);
+            found.edit = !(GetMenuState(popup, IDM_EDIT_COPY, MF_BYCOMMAND) & MF_GRAYED) &&
+                         GetMenuState(popup, IDM_EDIT_PASTE, MF_BYCOMMAND) != UINT(-1);
+            found.bar = GetMenuState(popup, IDM_VIEW_STATUSBAR, MF_BYCOMMAND) != UINT(-1);
+            EndMenu();
+        }
+        return DefSubclassProc(window, message, w, l);
+    };
+    const auto checkPopup = [&](HWND target, bool keyboard = false) {
+        Popup found;
+        require(SetWindowSubclass(frame, inspectMenu, 0, reinterpret_cast<DWORD_PTR>(&found)));
+        if (keyboard) {
+            ::SendMessageW(target, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(target), -1);
+        } else {
+            const LPARAM point = MAKELPARAM(first->Send(SCI_POINTXFROMPOSITION, 0, 2), 8);
+            ::SendMessageW(target, WM_RBUTTONDOWN, MK_RBUTTON, point);
+            ::SendMessageW(target, WM_RBUTTONUP, 0, point);
+        }
+        require(RemoveWindowSubclass(frame, inspectMenu, 0));
+        require(found.edit == (target == first->hwnd) && found.bar == (target == frame.m_hWndStatusBar));
+    };
+    checkPopup(first->hwnd);
+    frame.tabs.SetActivePage(0);
+    require(frame.Active() == second);
+    checkPopup(first->hwnd, true);
+    checkPopup(frame.m_hWndStatusBar);
+    require(frame.Active() == first && !first->Send(SCI_GETSELECTIONEMPTY));
+    first->Send(SCI_GOTOPOS, 4);
     HMENU menu = CreatePopupMenu(); require(menu != nullptr);
     HMENU nested = CreatePopupMenu(); require(nested != nullptr);
     const auto nativeRoot = frame.runtime.mainMenu ? frame.runtime.mainMenu : frame.GetMenu();
