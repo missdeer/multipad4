@@ -101,6 +101,11 @@ LRESULT CALLBACK EditorChild::WindowProcedure(HWND window, UINT message, WPARAM 
         case WM_CLOSE:
             PostMessageW(self->owner, WM_CLOSE_TAB, reinterpret_cast<WPARAM>(window), 0);
             return 0;
+        case WM_CONTEXTMENU:
+            // Default MDI forwarding replaces the editor HWND with the MDI client.
+            if (self->document && reinterpret_cast<HWND>(w) == self->m_hWndClient)
+                return SendMessageW(self->owner, message, reinterpret_cast<WPARAM>(self->document->hwnd), l);
+            break;
         case WM_NOTIFY:
             self->Notify(*reinterpret_cast<const NMHDR*>(l));
             break;

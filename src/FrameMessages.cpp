@@ -146,20 +146,20 @@ LRESULT MainFrame::OnTabContextMenu(UINT, WPARAM target, LPARAM coordinates, BOO
 }
 LRESULT MainFrame::OnContextMenu(UINT, WPARAM source, LPARAM coordinates, BOOL&) {
     HWND target = reinterpret_cast<HWND>(source);
-    int popup = 1;
+    unsigned long long editorIdentity = 0;
     for (int i = 0; i < tabs.GetPageCount(); ++i) {
         auto* d = static_cast<EditorDocument*>(tabs.GetPageData(i));
         if (d && (target == d->hwnd || ::IsChild(d->hwnd, target))) {
+            editorIdentity = d->searchIdentity;
             tabs.SetActivePage(i);
-            popup = 0;
             break;
         }
     }
     HMENU root = LoadMenuW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDR_POPUPMENU));
-    HMENU menu = GetSubMenu(root, popup);
+    HMENU menu = GetSubMenu(root, editorIdentity ? 0 : 1);
     UpdateCommandUI();
     UpdateMenuCommands(*this, menu);
-    if (popup == 0) plugins.PopulateEditorContextMenu(menu);
+    if (editorIdentity) plugins.PopulateEditorContextMenu(menu);
     POINT point{GET_X_LPARAM(coordinates), GET_Y_LPARAM(coordinates)};
     if (point.x == -1 && point.y == -1) {
         if (auto* d = Active()) {
@@ -172,6 +172,11 @@ LRESULT MainFrame::OnContextMenu(UINT, WPARAM source, LPARAM coordinates, BOOL&)
     }
     UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, m_hWnd, nullptr);
     DestroyMenu(root);
+    // The popup runs a nested message loop that can switch or close documents.
+    if (command && editorIdentity) {
+        const auto* active = Active();
+        if (!active || active->searchIdentity != editorIdentity) return 0;
+    }
     if (command) SendMessage(WM_COMMAND, command);
     return 0;
 }
