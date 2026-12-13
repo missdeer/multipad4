@@ -310,9 +310,7 @@ index cb33361..3518249 100644
          }
      };
      std::shared_ptr<State> state;
-@@ -362,17 +372,18 @@ template <class T> class SearchTask
-     }
-
+@@ -364,15 +374,16 @@ template <class T> class SearchTask
    public:
 -    SearchTask() = default;
 -    ~SearchTask()
