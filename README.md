@@ -12,6 +12,12 @@ Settings normally live in `%APPDATA%/MultiPad4/MultiPad4.ini`; `MULTIPAD4_SETTIN
 
 Behavioral parity with notepad4 is still being verified. See [project scope](docs/PROJECT_SCOPE.md), [migration history](docs/MIGRATION_STATUS.md), and [acceptance checks](docs/MIGRATION_ACCEPTANCE.md).
 
+## Screenshots
+
+| LSP code completion | Git Blame commit details |
+| --- | --- |
+| [![C++ member suggestions and function signatures in MultiPad4](screenshots/lsp-calltip.png)](screenshots/lsp-calltip.png) | [![Inline blame annotation with the commit message and changed files](screenshots/git.png)](screenshots/git.png) |
+
 ## Current features
 
 - **Multiple documents and docking.** Real MDI child windows, tab switching and drag reordering, independent undo stacks, Ctrl+Tab, and cascading/tiling. Tabs have individual close buttons. Right-click a tab to close it, close tabs to one side, close other tabs, or close all tabs. Tabs backed by an existing file also offer Windows Shell commands. Search results and plugin panes can dock, float, or hide. Use **Settings → Document Tab Settings** to choose the tab title font, size, and variable or fixed width. Maximized documents show the file type icon beside the menu bar.
