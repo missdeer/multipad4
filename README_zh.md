@@ -92,7 +92,7 @@ LSP 仅接入已有保存路径、使用 UTF-8 Scintilla 缓冲区且不超过 8
 
 主窗口和文档窗口使用 Windows 原生 MDI API，文档标签使用 Windows 通用控件。停靠和浮动面板使用 Win32 窗口布局，并沿用插件原有的布局设置。
 
-`cmake/Matepath.cmake` 在构建目录中生成适配宿主的 Matepath 源码。notepad4 应用与配置基线为 `3fcfb70fd0d3c8802100c85f7293ccb326aa8b64`；Scintilla 分支单独同步至 `6f0a28c12f9ff298596d8332df90d2780670dc84`（2026-11-29），保留 MultiPad4 的补全与参数提示扩展。LSP Client 和 Git Blame 参考 Kate，以原生 Win32 实现，无需 Qt/KDE 运行库。来源、版本和许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+`cmake/Matepath.cmake` 在构建目录中生成适配宿主的 Matepath 源码。notepad4 应用与配置基线为 `3fcfb70fd0d3c8802100c85f7293ccb326aa8b64`；Scintilla 分支单独同步至 `94f2fd3fabd9af0e02b881eeb1670bb19346297b`（2026-12-16），保留 MultiPad4 的补全与参数提示扩展。LSP Client 和 Git Blame 参考 Kate，以原生 Win32 实现，无需 Qt/KDE 运行库。来源、版本和许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。
 
 ## 许可证
 

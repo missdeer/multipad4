@@ -92,7 +92,7 @@ The compatibility layer implements only part of the Notepad++ API. **A plugin's 
 
 The main frame and document windows use the native MDI API. A Windows common control provides document tabs. The host lays out docked and floating panes with Win32 windows and restores the existing plugin layout settings.
 
-`cmake/Matepath.cmake` generates the host-compatible Matepath source in the build directory. The notepad4 application/configuration baseline is `3fcfb70fd0d3c8802100c85f7293ccb326aa8b64`; its Scintilla fork is separately synchronized to `6f0a28c12f9ff298596d8332df90d2780670dc84` (2026-11-29), retaining MultiPad4's completion and calltip extensions. LSP Client and Git Blame are native Win32 implementations informed by Kate, with no Qt/KDE runtime dependency. See [THIRD_PARTY.md](THIRD_PARTY.md) for provenance, pinned revisions, and licenses.
+`cmake/Matepath.cmake` generates the host-compatible Matepath source in the build directory. The notepad4 application/configuration baseline is `3fcfb70fd0d3c8802100c85f7293ccb326aa8b64`; its Scintilla fork is separately synchronized to `94f2fd3fabd9af0e02b881eeb1670bb19346297b` (2026-12-16), retaining MultiPad4's completion and calltip extensions. LSP Client and Git Blame are native Win32 implementations informed by Kate, with no Qt/KDE runtime dependency. See [THIRD_PARTY.md](THIRD_PARTY.md) for provenance, pinned revisions, and licenses.
 
 ## License
 

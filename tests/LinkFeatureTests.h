@@ -1,6 +1,7 @@
 #pragma once
 #include "MainFrame.h"
 #include "QAArtifacts.h"
+#include "SciLexer.h"
 #include <stdexcept>
 #include <source_location>
 inline void RunLinkFeatureTests(MainFrame& frame) {
@@ -23,6 +24,10 @@ inline void RunLinkFeatureTests(MainFrame& frame) {
     second->Send(SCI_SETTEXT,0,reinterpret_cast<LPARAM>("ordinary text"));
     second->Send(SCI_COLOURISE,0,-1);
     require(second->LinkTargetAt(2).empty() && target("www.baidu.com") == L"https://www.baidu.com");
+    second->Send(SCI_SETLEXER, SCLEX_CONTAINER);
+    second->Send(SCI_STYLESETHOTSPOT, STYLE_LINK, TRUE);
+    require(!second->Send(SCI_STYLEGETHOTSPOT, STYLE_LINK));
+    require(document->Send(SCI_STYLEGETHOTSPOT, STYLE_LINK));
     second->Send(SCI_SETSAVEPOINT); frame.Close(frame.tabs.GetActivePage());
     auto previous = qaArtifactDirectory;
     qaArtifactDirectory = std::filesystem::current_path() / L"tmp/link-artifacts";
