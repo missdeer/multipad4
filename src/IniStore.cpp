@@ -1428,20 +1428,18 @@ bool IniStore::EnsureLoaded() const
         return true;
     }
     document.Clear();
-    if (filePath.empty())
+    if (!filePath.empty())
     {
-        loaded = true;
-        return true;
+        const auto absolute = AbsoluteNormalized(filePath);
+        ScopedIniMutex mutex(absolute);
+        if (!mutex.IsOwned() || IniDocument::LoadFromFile(absolute, document) == IniDocument::LoadStatus::Error)
+        {
+            return false;
+        }
     }
-    const auto absolute = AbsoluteNormalized(filePath);
-    ScopedIniMutex mutex(absolute);
-    if (!mutex.IsOwned())
-    {
-        return false;
-    }
-    const auto status = IniDocument::LoadFromFile(absolute, document);
-    loaded = status != IniDocument::LoadStatus::Error;
-    return loaded;
+    pending.ApplyTo(document);
+    loaded = true;
+    return true;
 }
 
 bool IniStore::HasSection(std::wstring_view section) const
