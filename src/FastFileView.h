@@ -96,7 +96,7 @@ class FastFileView
     std::string Encode(std::string_view utf8) const;
     std::string Decode(std::string_view raw) const;
     large::Selection Selection() const;
-    void RestoreSelection(large::Selection selection);
+    void RestoreSelection(large::Selection selection, bool mounted = false);
     bool HandleMessage(UINT message, WPARAM w, LPARAM l, LRESULT& result);
 
   public:
@@ -108,7 +108,7 @@ class FastFileView
 #include "../tests/hooks/FastFileView.h.01.inc"
 #endif
     void Attach();
-    void Seek(large::Position offset, bool bottom = false);
+    void Seek(large::Position offset, bool bottom = false, const large::Selection* target = nullptr);
     void ShowSelection(large::Position start, large::Position length);
     // Explicit compatibility operation; ordinary typing never calls this.
     void LoadForEditing();
