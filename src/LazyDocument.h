@@ -69,7 +69,8 @@ class Document
     Position FileSize() const;
     void Write(const files::ChunkConsumer& consume) const;
     std::shared_ptr<Document> Branch(const Snapshot& snapshot) const;
-    void Commit(const Snapshot& expected, const Snapshot& changed, Selection before, Selection after);
+    void Commit(const Snapshot& expected, const Snapshot& changed, Selection before, Selection after,
+                const std::function<void()>& refresh = {});
     void Save(const std::filesystem::path& path, bool copy);
     Metrics Statistics() const;
     // Explicit queries materialize only the index blocks needed by the query.

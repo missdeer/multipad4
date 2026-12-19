@@ -684,6 +684,77 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
     check(files::Read(stagingBak).utf8 == "needle rollback\n");
     SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_FILTER, L"*.txt");
 
+    // Release each failing candidate and its successor only after the first disk commit.
+    const auto first = root / L"first.txt";
+    const auto last = root / L"last.txt";
+    const auto legacy = root / L"legacy.txt";
+    const auto rejected = root / L"rejected.txt";
+    files::WriteAtomic(legacy, {"needle\n"});
+    files::WriteAtomic(rejected, {"needle\n"});
+    auto* mapped = frame.NewDocument();
+    check(mapped != nullptr);
+    mapped->path = legacy;
+    mapped->OpenFastFile(legacy, {}, files::Latin1);
+    check(mapped->FastView() && mapped->encoding == files::Latin1);
+    check(frame.Active() == mapped);
+    dialog.beforeReplacePrepare = [rejected](const std::filesystem::path& path)
+    {
+        if (path == rejected)
+        {
+            throw std::runtime_error("Injected prepare failure");
+        }
+    };
+    auto verifyFailure = [&](const std::filesystem::path& failed, const char* reason, const std::string& needle,
+                             const std::string& replacement)
+    {
+        const auto before = mapped->fastView->Model().Capture();
+        files::WriteAtomic(first, {needle + " " + needle + "\n", files::Encoding::Utf8Bom});
+        files::WriteAtomic(last, {needle + "\n", files::Encoding::Utf8Bom});
+        results.Clear();
+        SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, root.c_str());
+        SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, files::FromUtf8(needle).c_str());
+        SetDlgItemTextW(dialog.hwnd, IDC_REPLACETEXT, files::FromUtf8(replacement).c_str());
+        confirmAndStart(dialog);
+        check(dialog.fileRunning);
+        dialog.replaceWalkDone = true;
+        dialog.replacePendingPaths.push_back({first});
+        dialog.replaceBlockedAliases = {{failed}, {last}};
+        {
+            // Keep committed rows unpublished across UI time slices.
+            SearchResultsPane::Batch batch(results);
+            const auto deadline = Clock::now() + std::chrono::seconds(10);
+            while (dialog.fileRunning)
+            {
+                check(Clock::now() < deadline);
+                dialog.FileStep();
+                Sleep(1);
+            }
+        }
+        check(dialog.fileHits == 3 && dialog.foundFiles == 2 && dialog.fileErrors == 1);
+        check(!dialog.HasPendingReplacement() && dialog.replaceBlockedAliases.empty() &&
+              dialog.replacePendingPaths.empty());
+        check(files::Read(first).utf8 == replacement + " " + replacement + "\n");
+        check(files::Read(last).utf8 == replacement + "\n");
+        check(files::Read(failed).utf8 == "needle\n" && mapped->Range(0, 7) == "needle\n");
+        check(mapped->fastView->Model().Capture().root == before.root);
+        check(!mapped->fastView->CanUndo() && !mapped->fastView->CanRedo());
+        std::string rows(static_cast<size_t>(SendMessageW(results.editor, SCI_GETLENGTH, 0, 0)) + 1, '\0');
+        SendMessageW(results.editor, SCI_GETTEXT, rows.size(), reinterpret_cast<LPARAM>(rows.data()));
+        const auto skipped = rows.find("Skipped " + files::ToUtf8(failed.wstring()) + ": ");
+        check(skipped != std::string::npos && rows.find("first.txt") < skipped &&
+              rows.find("last.txt", skipped) != std::string::npos);
+        check(rows.find(reason, skipped) != std::string::npos);
+    };
+    verifyFailure(rejected, "Injected prepare failure", "needle", "中");
+    dialog.beforeReplacePrepare = {};
+    verifyFailure(legacy, "cannot represent", "needle", "中");
+    verifyFailure(legacy, "cannot represent", "文", "中");
+    FastFileView::SeekTestHooks::failSeekDecode = true;
+    verifyFailure(legacy, "Injected FastFileView decode failure", "needle", "X");
+    mapped->fastView->SetReadOnly(true);
+    verifyFailure(legacy, "read-only", "needle", "中");
+    check(frame.Close(frame.tabs.GetActivePage()));
+
     // 9. Window destruction during active replacement invalidates wakeup and retires cleanly.
     ensureDialog();
     SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, boundedDir.c_str());

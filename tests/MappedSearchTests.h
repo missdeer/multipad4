@@ -28,6 +28,33 @@ inline void RunMappedSearchTests(MainFrame& frame, const std::filesystem::path& 
         require(!document->fastView->Busy());
     };
     auto content = [&] { large::Search reader(document->fastView->Model().Capture(), document->encoding, {L""}); return reader.Utf8(0, document->fastView->Size()); };
+    // A replacement can move the caret past the multibyte seek lookbehind within the same excerpt.
+    if (IsValidCodePage(932))
+    {
+        load("a" + std::string(32769, 'x'), files::FromCodePage(932));
+        document->fastView->ShowSelection(32768, 0);
+        document->search.findText = L"a";
+        document->search.replaceText = L"aa";
+        require(document->ReplaceAll() == 1 && document->fastView->GlobalSelection().caret == 32769);
+        document->Send(SCI_UNDO);
+    }
+
+    // Reject a formerly off-screen, unaligned endpoint before mounting a changed UTF-16 excerpt.
+    load("A" + std::string(70000, 'x'), files::Encoding::Utf16LEPlain);
+    document->fastView->ShowSelection(0, 131073);
+    document->search.findText = L"A";
+    document->search.replaceText.clear();
+    bool rejectedEndpoint = false;
+    try
+    {
+        document->ReplaceAll();
+    }
+    catch (const std::runtime_error&)
+    {
+        rejectedEndpoint = true;
+    }
+    require(rejectedEndpoint && !document->fastView->Modified() && document->Range(0, 1) == "A");
+
     // Consecutive Previous jobs retain only a matcher for the same immutable root/query.
     std::string repeated; for (int i = 0; i < 140; ++i) repeated += "aaa Alpha 12\r\n";
     for (bool regex : {false, true}) {
