@@ -71,6 +71,15 @@ inline void RunUIConsistencyTests(MainFrame& frame) {
     require(d->Send(SCI_SELECTIONISRECTANGLE));
     require(field(3).find(L"-- / --") != std::wstring::npos);
     CaptureQAWindow(frame, L"Status-rectangular-selection");
+    const auto peerText = original ? original->Text() : std::string{};
+    // Alt-drag after the first character, across an empty line.
+    d->Load({"abc\n\nabc"});
+    d->Send(SCI_SETRECTANGULARSELECTIONANCHOR, 1);
+    d->Send(SCI_SETRECTANGULARSELECTIONCARET, 6);
+    require(d->Send(SCI_GETSELECTIONS) == 3);
+    ::SendMessageW(d->hwnd, WM_CHAR, 'a', 0);
+    ::SendMessageW(d->hwnd, WM_CHAR, '+', 0);
+    require(d->Text() == "aa+bc\n a+\naa+bc");
     d->Send(SCI_SETSELECTIONMODE, SC_SEL_STREAM);
     d->Load({std::string(1234, 'a')}); d->Send(SCI_SELECTALL); frame.Refresh();
     wchar_t separator[4]{};
@@ -78,7 +87,6 @@ inline void RunUIConsistencyTests(MainFrame& frame) {
     const auto grouped = std::wstring(L"1") + (separator[0] ? separator[0] : L',') + L"234";
     require(field(3).find(grouped + L" / " + grouped) != std::wstring::npos);
     CaptureQAWindow(frame, L"Status-grouped-numbers");
-    const auto peerText = original ? original->Text() : std::string{};
     const bool overtype = d->Send(SCI_GETOVERTYPE) != 0;
     notify(10, NM_DBLCLK);
     require((d->Send(SCI_GETOVERTYPE) != 0) != overtype);
