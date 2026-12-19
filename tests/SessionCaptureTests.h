@@ -2,6 +2,7 @@
 #include "SessionCaptureHooks.h"
 #include "SessionFeatureTests.h"
 #include "EditTransformTests.h"
+#include "../src/StyleManager.h"
 #include <source_location>
 namespace sessioncapturetest {
 inline void Require(bool ok, std::source_location at = std::source_location::current()) {
@@ -96,6 +97,44 @@ inline void RunSessionCaptureTests(MainFrame& frame, bool benchmark) {
             }
             close(d);
         }
+        // Relaunch immediately after snapshot restore, before visiting the hidden tab.
+        Require(frame.tabs.GetPageCount() == 0);
+        Require(frame.NewDocument() && frame.NewDocument());
+        frame.tabs.SetActivePage(0);
+        const auto snapshot = folder / L"hidden.session";
+        SaveSessionSnapshot(frame, snapshot);
+        Require(frame.Close(1) && frame.Close(0));
+        AppSettings preferences;
+        preferences.Initialize(true);
+        preferences.path = folder / L"preferences.ini";
+        preferences.WriteString(L"Tabs", L"Width", L"6");
+        preferences.WriteString(L"Tabs", L"Indent", L"2");
+        LoadStylePreferences(preferences);
+        RestoreSessionSnapshot(frame, snapshot);
+        auto* active = frame.Active();
+        auto* hidden = static_cast<EditorDocument*>(frame.tabs.GetPageData(1));
+        Require(active && hidden && active != hidden && hidden->style.pendingConfigure);
+        const auto activeColumn = active->Send(SCI_GETEDGECOLUMN);
+        hidden->style.longLineEnabled = true;
+        hidden->style.longLineColumn = 117;
+        hidden->style.longLineMode = EDGE_BACKGROUND;
+        SaveRelaunchSession(frame, session, true);
+        Require(Read(session, L"Document1", L"TabWidth") == L"6");
+        Require(Read(session, L"Document1", L"IndentWidth") == L"2");
+        Require(Read(session, L"Document1", L"EdgeColumn") == L"117");
+        Require(Read(session, L"Document1", L"EdgeMode") == std::to_wstring(EDGE_BACKGROUND));
+        Require(frame.Active() == active && !hidden->style.pendingConfigure);
+        Require(active->Send(SCI_GETEDGECOLUMN) == activeColumn);
+        close(hidden);
+        close(active);
+        RestoreRelaunchSession(frame, session);
+        active = frame.Active();
+        hidden = static_cast<EditorDocument*>(frame.tabs.GetPageData(1));
+        Require(active && hidden && active == frame.tabs.GetPageData(0));
+        Require(active->Send(SCI_GETEDGECOLUMN) == activeColumn);
+        Require(hidden->Send(SCI_GETTABWIDTH) == 6 && hidden->Send(SCI_GETINDENT) == 2);
+        Require(hidden->Send(SCI_GETEDGECOLUMN) == 117 && hidden->Send(SCI_GETEDGEMODE) == EDGE_BACKGROUND);
+        Require(frame.Close(1) && frame.Close(0));
         Require(frame.tabs.GetPageCount() == initial); std::filesystem::remove_all(folder);
     } catch (...) {
         baseline = false;

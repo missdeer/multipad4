@@ -259,6 +259,7 @@ void SaveRelaunchSession(MainFrame& frame, const std::filesystem::path& path, bo
         {
             continue;
         }
+        EnsureDocumentStyleConfigured(*d);
         if (d == active)
         {
             activeIndex = count;
