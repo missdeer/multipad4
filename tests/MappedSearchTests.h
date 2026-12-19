@@ -100,6 +100,23 @@ inline void RunMappedSearchTests(MainFrame& frame, const std::filesystem::path& 
             }
         }
     }
+    // Slide the 2048-byte preview boundary across one encoded character, with more data beyond it.
+    auto checkPreview = [&](files::Encoding encoding, const std::string& character, size_t width)
+    {
+        for (size_t included = 0; included <= width; ++included)
+        {
+            const std::string prefix(2048 - included, 'x');
+            load(prefix + character + "tail", encoding);
+            const auto matches = document->MappedMatches(document->fastView->Model().Capture(), {{0, 1}});
+            require(matches.size() == 1 &&
+                    matches.front().preview == (included == width ? prefix + character : prefix));
+        }
+    };
+    const auto gb18030 = files::FromCodePage(files::CodePageGb18030);
+    checkPreview(gb18030, "中", 2);
+    checkPreview(gb18030, "😀", 4);
+    checkPreview(gb18030, "a", 1);
+    checkPreview(files::FromCodePage(936), "中", 2);
     load("first\nsecond\tvalue\r\nlast");
     document->search.findText = L"second\tvalue\r\n"; document->search.transformBackslashes = true;
     require(document->FindNext()); wait();

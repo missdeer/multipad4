@@ -430,7 +430,7 @@ void FastFileView::Seek(unsigned long long offset, bool bottom, const large::Sel
             {
                 throw std::runtime_error("Load for editing to navigate inside a very long multibyte line.");
             }
-            if ((leadTable.isGb18030 || leadTable.hasLeadBytes) &&
+            if ((leadTable.hasLeadBytes || (leadTable.isGb18030 && start + first + count < Size())) &&
                 !(leadTable.isAsciiCompatible && simd::IsAscii(std::string_view(bytes).substr(first, count))))
             {
                 const std::string_view tailView(bytes.data() + first, bytes.size() - first);
