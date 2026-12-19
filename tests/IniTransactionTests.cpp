@@ -8,6 +8,7 @@ void WINAPI RetryDelay(DWORD milliseconds);
 #undef Sleep
 #include <cstdio>
 #include <future>
+#include <memory>
 #include <source_location>
 #include <stdexcept>
 
@@ -194,6 +195,43 @@ int main() try {
     const bool compatibleSave = ini::WriteIniFileAtomic(ordinary, initial.SerializeUtf16LE());
     CloseHandle(compatibleReader);
     require(compatibleSave && retryDelays == 0);
+
+    initial.SetRaw(L"Test", L"Remove", L"old");
+    initial.SetRaw(L"Obsolete", L"Key", L"old");
+    require(ini::WriteIniFileAtomic(ordinary, initial.SerializeUtf16LE()));
+    ini::IniStore store;
+    store.SetPath(ordinary);
+    {
+        const HANDLE file = CreateFileW(ordinary.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        require(file != INVALID_HANDLE_VALUE);
+        const std::unique_ptr<void, decltype(&CloseHandle)> blocker(file, CloseHandle);
+        store.SetRaw(L"Test", L"First", L"pending");
+        store.DeleteKey(L"Test", L"Remove");
+        store.DeleteSection(L"Obsolete");
+        store.SetRawIfMissing(L"Test", L"New", L"default");
+        require(!store.IsLoaded() && store.HasPendingChanges());
+    }
+    const auto checkPending = [&](const auto& view)
+    {
+        require(view.GetRaw(L"Test", L"First") == L"pending");
+        require(!view.HasKey(L"Test", L"Remove"));
+        require(!view.HasSection(L"Obsolete"));
+        require(view.GetRaw(L"Test", L"New") == L"default");
+    };
+    checkPending(store);
+    store.InvalidateCache();
+    checkPending(store);
+    store.SetRaw(L"Test", L"First", L"pending");
+    require(store.Commit() && !store.HasPendingChanges());
+    store.SetRaw(L"Test", L"First", L"pending");
+    require(!store.HasPendingChanges());
+    require(ini::IniDocument::LoadFromFile(ordinary, result) == ini::IniDocument::LoadStatus::Loaded);
+    checkPending(result);
+
+    ini::IniStore memory;
+    memory.SetRaw(L"Test", L"First", L"pending");
+    memory.InvalidateCache();
+    require(memory.GetRaw(L"Test", L"First") == L"pending");
     std::filesystem::remove_all(directory);
     return 0;
 } catch (const std::exception& error) {
