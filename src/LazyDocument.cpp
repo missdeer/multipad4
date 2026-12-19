@@ -1068,19 +1068,28 @@ std::shared_ptr<Document> Document::Branch(const Snapshot& snapshot) const
     branch->impl->signature = impl->signature;
     return branch;
 }
-void Document::Commit(const Snapshot& expected, const Snapshot& changed, Selection before, Selection after)
+void Document::Commit(const Snapshot& expected, const Snapshot& changed, Selection before, Selection after,
+                      const std::function<void()>& refresh)
 {
     if (impl->depth || impl->root != expected.root)
     {
         throw std::runtime_error("The document changed while searching. Run the operation again.");
     }
-    if (expected.root == changed.root)
-    {
-        return;
-    }
-    impl->undo.push_back({expected.root, changed.root, before, after});
-    impl->redo.clear();
+    Begin(before);
     impl->root = changed.root;
+    try
+    {
+        if (refresh)
+        {
+            refresh();
+        }
+    }
+    catch (...)
+    {
+        Abort();
+        throw;
+    }
+    End(after);
 }
 Document::~Document() = default;
 Document::Snapshot Document::Capture() const

@@ -982,7 +982,17 @@ void SearchDialog::StartFiles(bool replace)
     }
     if (replace)
     {
-        document->ValidateSearch(true);
+        replacePattern = document->SearchReplacePattern();
+        // Validate the query and replacement in UTF-8 before checking each candidate's encoding.
+        if (document->FastView())
+        {
+            large::Search validate({}, files::Encoding::Utf8, document->MappedSearchOptions());
+            validate.Native(replacePattern.replacement);
+        }
+        else
+        {
+            document->ValidateSearch();
+        }
     }
     // Read-only queries are compiled against an empty snapshot by FileSearch.
     fileSearch = document->search;
@@ -998,7 +1008,6 @@ void SearchDialog::StartFiles(bool replace)
     files::DirectorySearchOptions options{std::filesystem::absolute(path), fileFilter, recursive, hidden};
     if (replace)
     {
-        replacePattern = document->SearchReplacePattern();
         replaceWalker = std::make_shared<files::SearchWalker>(options);
         replacePendingPaths.clear();
         replaceBlockedAliases.clear();
@@ -1643,8 +1652,22 @@ void SearchDialog::ReplaceFileStep()
             replaceBlockedAliases.pop_back();
         }
     };
+    auto recordSkipped = [&](const std::filesystem::path& path, const std::exception& error)
+    {
+        ++fileErrors;
+        if (owner->searchResults.generation == fileGeneration)
+        {
+            owner->searchResults.Skipped(path, error.what());
+        }
+    };
     auto submitPrepare = [&](const std::shared_ptr<ReplaceWork>& task)
     {
+#ifdef MULTIPAD4_TESTING
+        if (beforeReplacePrepare)
+        {
+            beforeReplacePrepare(task->path);
+        }
+#endif
         const auto pattern = replacePattern;
         const bool needPhysicalId = !task->physicalId;
         task->resolvedPhysicalId.reset();
@@ -1971,7 +1994,6 @@ void SearchDialog::ReplaceFileStep()
                 }
                 catch (const std::exception& error)
                 {
-                    ++fileErrors;
                     if (task->committed)
                     {
                         fileHits += task->result.hits.archive->Count();
@@ -1981,10 +2003,7 @@ void SearchDialog::ReplaceFileStep()
                             owner->searchResults.AddFile(std::move(task->result.hits));
                         }
                     }
-                    if (owner->searchResults.generation == fileGeneration)
-                    {
-                        owner->searchResults.Skipped(task->path, error.what());
-                    }
+                    recordSkipped(task->path, error);
                     if (!erased)
                     {
                         replaceTasks.erase(replaceTasks.begin() + static_cast<std::ptrdiff_t>(index));
@@ -2094,13 +2113,24 @@ void SearchDialog::ReplaceFileStep()
                         updatedStatus = true;
                     }
                     // Mapped documents retain their owner-thread matcher and native encoding semantics.
-                    UseSearch state(*open, fileSearch);
-                    auto matches = open->CollectMatches();
-                    if (!matches.empty())
+                    try
                     {
-                        fileHits += open->ReplaceAll();
-                        ++foundFiles;
-                        owner->searchResults.Add(*open, matches);
+                        UseSearch state(*open, fileSearch);
+                        auto matches = open->CollectMatches();
+                        if (!matches.empty())
+                        {
+                            if (open->fastView->ReadOnly())
+                            {
+                                throw std::runtime_error("Replacement buffer is read-only.");
+                            }
+                            fileHits += open->ReplaceAll();
+                            ++foundFiles;
+                            owner->searchResults.Add(*open, matches);
+                        }
+                    }
+                    catch (const std::exception& error)
+                    {
+                        recordSkipped(front.path, error);
                     }
                     replacePendingPaths.pop_front();
                     madeProgress = iterationProgress = true;
@@ -2130,35 +2160,28 @@ void SearchDialog::ReplaceFileStep()
                     task->length = static_cast<size_t>(open->Send(SCI_GETLENGTH));
                     task->input = std::make_shared<std::string>();
                     task->input->reserve(task->length + 1);
-                    replaceTasks.push_back(task);
-                    madeProgress = iterationProgress = true;
-                    try
+                }
+                replaceTasks.push_back(task);
+                madeProgress = iterationProgress = true;
+                try
+                {
+                    if (open)
                     {
                         while (task->offset < task->length && !budgetExceeded())
                         {
                             CaptureDocumentSlice(*open, *task->input, task->offset, task->length, SnapshotSliceBytes);
                         }
-                        if (task->offset >= task->length)
-                        {
-                            submitPrepare(task);
-                        }
                     }
-                    catch (const std::exception& error)
+                    if (!open || task->offset >= task->length)
                     {
-                        ++fileErrors;
-                        if (owner->searchResults.generation == fileGeneration)
-                        {
-                            owner->searchResults.Skipped(task->path, error.what());
-                        }
-                        replaceTasks.pop_back();
-                        requeueAliases();
+                        submitPrepare(task);
                     }
                 }
-                else
+                catch (const std::exception& error)
                 {
-                    replaceTasks.push_back(task);
-                    submitPrepare(task);
-                    madeProgress = iterationProgress = true;
+                    recordSkipped(task->path, error);
+                    replaceTasks.pop_back();
+                    requeueAliases();
                 }
             }
 

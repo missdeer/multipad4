@@ -5,6 +5,7 @@
 #include "StyleManager.h"
 #include "resource.h"
 #include "EditClipboard.h"
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 namespace
@@ -254,14 +255,14 @@ large::Selection FastFileView::Selection() const
     const auto nativeCaret = begin + NativePosition(caret);
     return {nativeCaret, caret == anchor ? nativeCaret : begin + NativePosition(anchor)};
 }
-void FastFileView::RestoreSelection(large::Selection selection)
+void FastFileView::RestoreSelection(large::Selection selection, bool mounted)
 {
     auto caret = (std::min)(selection.caret, Size()), anchor = (std::min)(selection.anchor, Size());
-    extendedSelection.reset();
-    if (caret < begin || caret > end || anchor < begin || anchor > end)
+    if (!mounted && (caret < begin || caret > end || anchor < begin || anchor > end))
     {
         Seek((std::min)(caret, anchor));
     }
+    extendedSelection.reset();
     auto position = [&](large::Position offset)
     {
         offset = (std::clamp)(offset, begin, end);
@@ -334,7 +335,7 @@ void FastFileView::Attach()
     Layout();
     UpdateBar();
 }
-void FastFileView::Seek(unsigned long long offset, bool bottom)
+void FastFileView::Seek(unsigned long long offset, bool bottom, const large::Selection* target)
 {
     if (!model)
     {
@@ -343,6 +344,7 @@ void FastFileView::Seek(unsigned long long offset, bool bottom)
 #ifdef MULTIPAD4_TESTING
     ++SeekTestHooks::seekCalls;
 #endif
+    const auto requested = offset;
     offset = (std::min)(offset, Size());
     if (offset == Size())
     {
@@ -445,6 +447,17 @@ void FastFileView::Seek(unsigned long long offset, bool bottom)
             }
         }
     }
+    // Redirect a distant replacement selection before mounting the intermediate excerpt.
+    if (target)
+    {
+        const auto lower = (std::min)(target->caret, target->anchor);
+        const auto upper = (std::max)(target->caret, target->anchor);
+        if (requested != lower && (lower < start + first || upper > start + first + count))
+        {
+            Seek(lower, false, target);
+            return;
+        }
+    }
 #ifdef MULTIPAD4_TESTING
     if (std::exchange(SeekTestHooks::failSeekDecode, false))
     {
@@ -453,6 +466,17 @@ void FastFileView::Seek(unsigned long long offset, bool bottom)
 #endif
     auto decoded = Decode(std::string_view(bytes).substr(first, count));
     auto decodedPositions = Positions(std::string_view(bytes).substr(first, count), decoded);
+    if (target && indexedPositions && !directPositions)
+    {
+        for (const auto endpoint : {target->anchor, target->caret})
+        {
+            if (endpoint >= start + first && endpoint <= start + first + count &&
+                !std::ranges::binary_search(decodedPositions, endpoint - (start + first), {}, &ViewPosition::native))
+            {
+                throw std::runtime_error("Viewport selection is not on a character boundary.");
+            }
+        }
+    }
 
     const bool previousLoading = loading;
     loading = true;
@@ -1537,17 +1561,23 @@ void FastFileView::ApplyReplacement(const large::Document::Snapshot& expected,
                                     const std::shared_ptr<large::Document>& branch, large::Selection before,
                                     large::Selection after, size_t count)
 {
+    auto status = std::to_string(count) + " occurrences replaced.";
+    const auto labelText = files::FromUtf8(status);
     if (count)
     {
-        model->Commit(expected, branch->Capture(), before, after);
-        Seek((std::min)(before.caret, Size()));
-        RestoreSelection(after);
+        // Mount the final excerpt once, before publishing the edit to undo history.
+        model->Commit(expected, branch->Capture(), before, after,
+                      [&]
+                      {
+                          Seek(before.caret, false, &after);
+                          RestoreSelection(after, true);
+                      });
     }
     repeatZero = false;
     lastHit.reset();
     document.search.matches = count;
-    resultStatus = std::to_string(count) + " occurrences replaced.";
-    SetWindowTextW(label, files::FromUtf8(resultStatus).c_str());
+    resultStatus = std::move(status);
+    SetWindowTextW(label, labelText.c_str());
     PostMessageW(GetAncestor(document.hwnd, GA_ROOT), WM_DOCUMENT_CHANGED, 0, 0);
 }
 size_t FastFileView::ReplaceEvery(const large::SearchOptions& options, std::string_view replacement, bool captures,
