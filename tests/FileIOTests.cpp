@@ -212,7 +212,8 @@ int wmain(int argc, wchar_t** argv) {
                 const auto gb18030 = files::FromCodePage(54936);
                 lut.Bind(54936);
                 Require(lut.isGb18030 && lut.CharWidth("\x81\x30\x81\x30", 0) == 4, "GB18030 4-byte width failed");
-                Require(lut.CharWidth("\x81\x40", 0) == 2 && lut.CharWidth("\x81", 0) == 1, "GB18030 2-byte/truncated width failed");
+                Require(lut.CharWidth("\x81\x40", 0) == 2 && lut.CharWidth("\x81", 0) == 2,
+                        "GB18030 2-byte/truncated width failed");
                 const std::string gbText = std::string(16 * 1024 * 1024 - 1, 'a') + "😀中";
                 const auto gbBytes = files::Encode({gbText, gb18030});
                 Require(files::Decode(gbBytes, gb18030).utf8 == gbText, "GB18030 4-byte character split at conversion boundary");

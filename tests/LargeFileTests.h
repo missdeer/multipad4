@@ -292,6 +292,22 @@ inline void RunLargeFileTests(MainFrame& frame) {
             GetClientRect(document->hwnd, &after);
             require(rejected && document->ViewWindow() == viewWindow && document->Range(0, 64) == text);
             require(EqualRect(&before, &after));
+            // A lead byte at the actual end of a GB18030 file must still fail strict decoding.
+            files::WriteAtomicChunks(broken,
+                                     [](const auto& write)
+                                     {
+                                         write("text\x81");
+                                     });
+            rejected = false;
+            try
+            {
+                document->OpenFastFile(broken, {}, files::FromCodePage(files::CodePageGb18030));
+            }
+            catch (const files::InvalidByteSequence&)
+            {
+                rejected = true;
+            }
+            require(rejected && document->ViewWindow() == viewWindow && document->Range(0, 64) == text);
         }
         document->fastView->LoadForEditing();
         require(!document->FastView() && !document->Send(SCI_GETREADONLY));

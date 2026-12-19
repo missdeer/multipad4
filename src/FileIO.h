@@ -140,8 +140,12 @@ struct DbcsLeadTable
     size_t CharWidth(std::string_view bytes, size_t pos) const noexcept
     {
         const auto c = static_cast<unsigned char>(bytes[pos]);
-        if (isGb18030 && c >= 0x81 && c <= 0xFE && pos + 1 < bytes.size())
+        if (isGb18030 && c >= 0x81 && c <= 0xFE)
         {
+            if (pos + 1 == bytes.size())
+            {
+                return 2;
+            }
             const auto next = static_cast<unsigned char>(bytes[pos + 1]);
             return next >= 0x30 && next <= 0x39 ? 4 : 2;
         }
