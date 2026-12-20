@@ -109,6 +109,7 @@ struct DirectoryWatch::State
 {
     inline static std::unordered_map<HWND, std::unordered_map<std::string, std::weak_ptr<State>>> registry;
     static constexpr size_t maxNegativeCacheEntries = 4096;
+    static constexpr size_t maxPendingQueries = 4096;
 
     struct EventItem
     {
@@ -129,6 +130,10 @@ struct DirectoryWatch::State
     bool armed = false;
     DWORD error = ERROR_SUCCESS;
     uint64_t cacheGeneration = 0;
+    // One callback owns the active batch. Later callbacks only read it and collect the next batch.
+    uint64_t queryGeneration = 0;
+    std::unordered_set<std::wstring> activeQueries;
+    std::unordered_set<std::wstring> pendingQueries;
     std::unordered_map<UINT_PTR, Change> subscribers;
     std::unordered_map<std::wstring, std::vector<UINT_PTR>> names;
     std::unordered_map<UINT_PTR, FileIdKey> identities;
@@ -236,12 +241,34 @@ struct DirectoryWatch::State
         CancelThreadpoolIo(io);
         return false;
     }
-    static void CALLBACK Complete(PTP_CALLBACK_INSTANCE, void* context, void*, ULONG status, ULONG_PTR bytes, PTP_IO)
+    bool BeginQueryBatch()
+    {
+        if (!activeQueries.empty() || pendingQueries.empty())
+        {
+            return false;
+        }
+        activeQueries.swap(pendingQueries);
+        queryGeneration = cacheGeneration;
+        return true;
+    }
+    void Reconcile()
+    {
+        InvalidateNegativeCache();
+        pendingQueries.clear();
+        std::vector<Change> notifications;
+        notifications.reserve(subscribers.size());
+        for (auto [subscriberToken, change] : subscribers)
+        {
+            change.error = error;
+            notifications.push_back(change);
+        }
+        QueueBatch(owner, notifications);
+    }
+    static void CALLBACK Complete(PTP_CALLBACK_INSTANCE instance, void* context, void*, ULONG status, ULONG_PTR bytes,
+                                  PTP_IO)
     {
         auto& self = *static_cast<State*>(context);
-        std::vector<std::wstring> queryNames;
         std::vector<DirectoryWatch::Change> notifications;
-        uint64_t capturedGeneration = 0;
 
         {
             std::lock_guard lock(self.mutex);
@@ -303,14 +330,7 @@ struct DirectoryWatch::State
 
             if (reconcile)
             {
-                self.InvalidateNegativeCache();
-                notifications.reserve(self.subscribers.size());
-                for (auto [token, change] : self.subscribers)
-                {
-                    change.error = self.error;
-                    notifications.push_back(change);
-                }
-                QueueBatch(self.owner, notifications);
+                self.Reconcile();
                 return;
             }
 
@@ -320,8 +340,7 @@ struct DirectoryWatch::State
             }
 
             std::unordered_set<FileIdKey, FileIdKeyHash> expanded;
-            std::unordered_set<std::wstring> queuedQueryNames;
-            for (const auto& event : events)
+            for (auto& event : events)
             {
                 const auto found = self.names.find(event.folded);
                 if (found != self.names.end())
@@ -347,6 +366,12 @@ struct DirectoryWatch::State
                 const bool lifecycleChange = event.action == FILE_ACTION_ADDED || event.action == FILE_ACTION_REMOVED;
                 if (lifecycleChange)
                 {
+                    // Reopening a replaced link can no longer identify the target of its earlier write.
+                    if (self.pendingQueries.contains(event.name) || self.activeQueries.contains(event.name))
+                    {
+                        self.Reconcile();
+                        return;
+                    }
                     self.InvalidateNegativeCacheEntry(event.folded);
                 }
                 if (event.action == FILE_ACTION_REMOVED)
@@ -357,121 +382,114 @@ struct DirectoryWatch::State
                 {
                     continue;
                 }
-                if (queuedQueryNames.insert(event.name).second)
+                if (self.queryGeneration != self.cacheGeneration || !self.activeQueries.contains(event.name))
                 {
-                    queryNames.push_back(event.name);
+                    self.pendingQueries.insert(std::move(event.name));
+                    if (self.pendingQueries.size() > maxPendingQueries)
+                    {
+                        self.Reconcile();
+                        return;
+                    }
                 }
             }
 
             QueueBatch(self.owner, notifications);
-            notifications.clear();
-            if (queryNames.empty())
+            if (!self.BeginQueryBatch())
             {
                 return;
             }
-            capturedGeneration = self.cacheGeneration;
         }
 
-        struct QueryResult
+        CallbackMayRunLong(instance);
+        for (;;)
         {
-            std::wstring name;
-            FileIdKey identity;
-        };
-        std::vector<QueryResult> results;
-        results.reserve(queryNames.size());
-        bool anyEmpty = false;
-        for (const auto& name : queryNames)
-        {
-            if (self.stopping.load(std::memory_order_acquire))
+            // Publish each match before another disk lookup can block it.
+            const auto current = self.activeQueries.cbegin();
+            const auto identity = self.QueryIdentity(*current);
+            std::unordered_set<std::wstring>::node_type finished;
+            std::lock_guard lock(self.mutex);
+            if (self.stopping.load(std::memory_order_relaxed) || self.error != ERROR_SUCCESS)
             {
                 return;
             }
-            const auto targetPath = self.path / name;
-#ifdef MULTIPAD4_DIRECTORY_WATCH_TEST
-            IdentityQueryHook hook = nullptr;
-            void* hookContext = nullptr;
-            {
-                std::lock_guard lock(identityQueryHookMutex);
-                hook = identityQueryHook;
-                hookContext = identityQueryHookContext;
-                if (hook)
-                {
-                    ++activeIdentityQueryHooks;
-                }
-            }
-            if (hook)
-            {
-                struct HookGuard
-                {
-                    ~HookGuard()
-                    {
-                        std::lock_guard lock(identityQueryHookMutex);
-                        if (--activeIdentityQueryHooks == 0)
-                        {
-                            identityQueryHookIdle.notify_all();
-                        }
-                    }
-                } guard;
-                hook(hookContext, targetPath);
-            }
-            if (self.stopping.load(std::memory_order_acquire))
-            {
-                return;
-            }
-#endif
-            const auto identity = FileIdentity(targetPath);
             if (!identity)
             {
-                anyEmpty = true;
-                break;
+                self.Reconcile();
+                self.activeQueries.clear();
+                return;
             }
-            results.push_back({name, identity});
-        }
-
-        std::lock_guard lock(self.mutex);
-        if (self.stopping.load(std::memory_order_relaxed))
-        {
-            return;
-        }
-
-        if (anyEmpty)
-        {
-            self.InvalidateNegativeCache();
-            notifications.reserve(self.subscribers.size());
-            for (const auto& [token, change] : self.subscribers)
+            finished = self.activeQueries.extract(current);
+            self.Publish(finished.value(), identity, notifications);
+            if (self.activeQueries.empty() && !self.BeginQueryBatch())
             {
-                notifications.push_back(change);
+                return;
             }
-            QueueBatch(self.owner, notifications);
-            return;
         }
+    }
 
-        std::unordered_set<FileIdKey, FileIdKeyHash> notifiedIdentities;
-        for (const auto& result : results)
+    FileIdKey QueryIdentity(const std::wstring& name) const
+    {
+        if (stopping.load(std::memory_order_acquire))
         {
-            const auto folded = Fold(result.name);
-            const auto aliases = self.tokensByFile.find(result.identity);
-            if (aliases != self.tokensByFile.end())
+            return {};
+        }
+        const auto targetPath = path / name;
+#ifdef MULTIPAD4_DIRECTORY_WATCH_TEST
+        IdentityQueryHook hook = nullptr;
+        void* hookContext = nullptr;
+        {
+            std::lock_guard lock(identityQueryHookMutex);
+            hook = identityQueryHook;
+            hookContext = identityQueryHookContext;
+            if (hook)
             {
-                self.negativeCache.erase(folded);
-                if (notifiedIdentities.insert(result.identity).second)
+                ++activeIdentityQueryHooks;
+            }
+        }
+        if (hook)
+        {
+            struct HookGuard
+            {
+                ~HookGuard()
                 {
-                    for (auto token : aliases->second)
+                    std::lock_guard lock(identityQueryHookMutex);
+                    if (--activeIdentityQueryHooks == 0)
                     {
-                        const auto subscriber = self.subscribers.find(token);
-                        if (subscriber != self.subscribers.end())
-                        {
-                            notifications.push_back(subscriber->second);
-                        }
+                        identityQueryHookIdle.notify_all();
                     }
                 }
-            }
-            else if (self.cacheGeneration == capturedGeneration)
-            {
-                self.InsertNegativeCache(folded, result.name);
-            }
+            } guard;
+            hook(hookContext, targetPath);
         }
-        QueueBatch(self.owner, notifications);
+        if (stopping.load(std::memory_order_acquire))
+        {
+            return {};
+        }
+#endif
+        return FileIdentity(targetPath);
+    }
+    void Publish(const std::wstring& name, const FileIdKey& identity, std::vector<Change>& notifications)
+    {
+        const auto folded = Fold(name);
+        const auto aliases = tokensByFile.find(identity);
+        if (aliases != tokensByFile.end())
+        {
+            negativeCache.erase(folded);
+            notifications.clear();
+            for (auto subscriberToken : aliases->second)
+            {
+                const auto subscriber = subscribers.find(subscriberToken);
+                if (subscriber != subscribers.end())
+                {
+                    notifications.push_back(subscriber->second);
+                }
+            }
+            QueueBatch(owner, notifications);
+        }
+        else if (cacheGeneration == queryGeneration)
+        {
+            InsertNegativeCache(folded, name);
+        }
     }
 };
 
