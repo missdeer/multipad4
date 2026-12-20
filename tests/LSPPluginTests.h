@@ -507,6 +507,70 @@ inline void RunLSPPluginTests(MainFrame& frame, const std::filesystem::path& dir
         command(L"Format");
         require(pump([&] { return other->Text() == "VERIFIED:verify-sync:a\nb\nc"; }));
     }
+    // A rejected open or incremental edit must leave the shared server and the last sent version intact.
+    {
+        const auto log = directory / L"LSPClient-client.log";
+        auto waitForRejection = [&](std::uintmax_t start)
+        {
+            require(pump(
+                [&]
+                {
+                    const auto contents = files::ReadWithEncoding(log, files::Encoding::Utf8).utf8;
+                    return contents.find("Invalid UTF-8 in LSP message", start) != std::string::npos;
+                }));
+        };
+        other->Send(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>("\xff"));
+        require(frame.Open(source));
+        auto before = fs::file_size(log);
+        command(L"Restart All LSP Servers");
+        waitForRejection(before);
+        require(!other->externalCompletion && document->externalCompletion);
+        const auto starts = serverStarts();
+        require(frame.Open(second));
+        other->Send(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>("verify-sync:"));
+        require(pump(
+            [&]
+            {
+                return other->externalCompletion;
+            }));
+        before = fs::file_size(log);
+        other->Send(SCI_APPENDTEXT, 1, reinterpret_cast<LPARAM>("\xff"));
+        waitForRejection(before);
+        auto verifyFormat = [&](EditorDocument* doc, const std::string& text)
+        {
+            require(frame.Open(doc->path));
+            frame.Refresh();
+            SetFocus(doc->hwnd);
+            // Drain posted tab activation before recording the request's revision and epoch.
+            require(pump(
+                [&]
+                {
+                    return frame.Active() == doc && GetFocus() == doc->hwnd;
+                }));
+            doc->Send(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>(text.c_str()));
+            command(L"Format");
+            require(pump(
+                [&]
+                {
+                    return doc->Text() == "VERIFIED:" + text;
+                }));
+        };
+        verifyFormat(document, "verify-sync:peer");
+        verifyFormat(other, "verify-sync:recovered");
+        other->Send(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>("verify-sync:undone"));
+        other->Send(SCI_BEGINUNDOACTION);
+        other->Send(SCI_APPENDTEXT, 1, reinterpret_cast<LPARAM>("\xff"));
+        other->Send(SCI_ENDUNDOACTION);
+        other->Send(SCI_UNDO);
+        require(other->Text() == "verify-sync:undone");
+        command(L"Format");
+        require(pump(
+            [&]
+            {
+                return other->Text() == "VERIFIED:verify-sync:undone";
+            }));
+        require(serverStarts() == starts);
+    }
     // Verify recoverable send-queue overflow preserves pending incremental edits and rearms TimerSync.
     {
         settings["servers"][0]["initializationOptions"] = {

@@ -317,6 +317,7 @@ struct Document
     int version = 0;
     uint64_t revision = 0;
     bool opened = false, dirty = true, disabled = false, pendingFullSync = false;
+    bool syncRejected = false;
     ULONGLONG changed = 0;
     LspPos syncedEnd{};
     std::optional<PendingRange> pendingEdit;
@@ -325,6 +326,11 @@ struct Document
     std::vector<Json> diagnostics;
     std::vector<std::pair<LRESULT, LRESULT>> selections;
     std::pair<LRESULT, LRESULT> expanded;
+
+    bool NeedsSyncTimer() const
+    {
+        return dirty && !syncRejected && !disabled && session->ready && !session->failed;
+    }
 };
 struct ServerConfigEntry
 {
@@ -479,6 +485,14 @@ void Error(const std::exception& e, bool display = false)
 {
     lastError = e.what();
     Log(lastError);
+    if (dynamic_cast<const InvalidMessage*>(&e))
+    {
+        wchar_t message[256]{};
+        if (LoadStringW(instance, 1, message, _countof(message)))
+        {
+            lastError = files::ToUtf8(message);
+        }
+    }
     if (display)
     {
         MessageBoxW(host._nppHandle, files::FromUtf8(lastError).c_str(), L"LSP Client", MB_OK | MB_ICONERROR);
@@ -782,6 +796,21 @@ void Sync(Document& d)
             }
         }
         d.dirty = false;
+    }
+    catch (const InvalidMessage&)
+    {
+        // An invalid edit may already have been undone. Clear the batch before retrying once from the buffer.
+        if (!d.pendingChanges.empty())
+        {
+            d.pendingFullSync = true;
+            d.pendingEdit.reset();
+            d.pendingChanges.clear();
+            d.pendingChangeBytes = 0;
+            return Sync(d);
+        }
+        d.syncRejected = true;
+        ScheduleSyncTimer();
+        throw;
     }
     catch (...)
     {
@@ -1664,7 +1693,7 @@ void ScheduleSyncTimer()
     bool any = false;
     for (const auto& [id, d] : documents)
     {
-        if (!d.dirty || d.disabled || !d.session->ready || d.session->failed)
+        if (!d.NeedsSyncTimer())
         {
             continue;
         }
@@ -1849,7 +1878,7 @@ void FlushDirtyDocuments()
     const auto now = GetTickCount64();
     for (auto& [id, d] : documents)
     {
-        if (d.dirty && !d.disabled && d.session->ready && !d.session->failed && now - d.changed >= SyncDebounceMs)
+        if (d.NeedsSyncTimer() && now - d.changed >= SyncDebounceMs)
         {
             try
             {
@@ -2670,6 +2699,7 @@ extern "C" __declspec(dllexport) BOOL multipadHandleEditorNotification(const SCN
                 ClearHighlights(d.editor);
                 ++d.revision;
                 d.dirty = true;
+                d.syncRejected = false;
                 d.changed = GetTickCount64();
                 if (completion.buffer == d.id)
                 {

@@ -233,6 +233,7 @@ int main(int argc, char** argv) {
                         if (!encName.empty()) result["capabilities"]["positionEncoding"] = encName;
                         if (diagnosticsOnly) result["capabilities"].erase("completionProvider");
                     } else if (method == "textDocument/didOpen") {
+                        Require(value["params"]["textDocument"]["version"] == 1);
                         uri = value["params"]["textDocument"]["uri"].get<std::string>();
                         documents[uri] = value["params"]["textDocument"]["text"].get<std::string>();
                         if (pauseOnInitMs > 0) {
@@ -265,6 +266,10 @@ int main(int argc, char** argv) {
                             }
                         }
                         if (text == "exit-server") ExitProcess(37);
+                        if (text == "verify-sync:recovered")
+                        {
+                            Require(value["params"]["textDocument"]["version"] == 2);
+                        }
                         if (overflowTestMode && text.starts_with("verify-sync:INC_")) {
                             send({{"jsonrpc", "2.0"},
                                   {"method", "textDocument/publishDiagnostics"},
@@ -434,6 +439,9 @@ int main(int argc, char** argv) {
             }
         }
         Json value{{"jsonrpc", "2.0"}, {"id", 1}, {"params", {{"text", text}}}};
+        const Json escaped{{"\"\\\n", Json::array({text, "\b\t\n\f\r\x01", true, false, nullptr, -1, UINT64_MAX, 0.125,
+                                                   Json::object(), Json::array()})}};
+        Require(EstimateJsonBytes(escaped) == escaped.dump().size());
         auto frame = Frame(value);
         Decoder decoder;
         int count = 0;
@@ -578,6 +586,22 @@ int main(int argc, char** argv) {
         GetModuleFileNameW(nullptr, executable, _countof(executable));
         {
             Transport transport(Quote(executable) + L" --server", std::filesystem::path(executable).parent_path());
+            auto reject = [&](Json message)
+            {
+                try
+                {
+                    transport.Send(std::move(message));
+                }
+                catch (const InvalidMessage&)
+                {
+                    Require(transport.Error().empty());
+                    return;
+                }
+                Require(false);
+            };
+            reject({{"params", Json::array({"\xed\xa0\x80"})}});
+            reject({{"params", {{"\xc2", 1}}}});
+            reject({{"params", std::string(MaxMessage / 6, '\x01')}});
             transport.Send(value);
             bool returned = false;
             for (int i = 0; i < 200 && !returned; ++i) {
