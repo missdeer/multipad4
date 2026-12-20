@@ -124,17 +124,124 @@ struct BlockingQueryContext
     UniqueHandle entered{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     UniqueHandle release{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     std::atomic<bool> released{false};
-    std::atomic<bool> armed{true};
+    std::atomic<unsigned> active{0}, peak{0}, calls{0}, targetCalls{0};
 };
 void BlockingIdentityHook(void* rawContext, const std::filesystem::path& path)
 {
     auto* context = static_cast<BlockingQueryContext*>(rawContext);
-    if (context->armed.load(std::memory_order_acquire) && path.filename().wstring() == context->targetFilename)
+    const auto active = ++context->active;
+    auto peak = context->peak.load();
+    while (peak < active && !context->peak.compare_exchange_weak(peak, active))
     {
-        context->armed.store(false, std::memory_order_release);
+    }
+    ++context->calls;
+    if (path.filename() == context->targetFilename && ++context->targetCalls == 1)
+    {
         SetEvent(context->entered.get());
         context->released = WaitForSingleObject(context->release.get(), 5000) == WAIT_OBJECT_0;
     }
+    --context->active;
+}
+void TestCoalescedQueries(HWND window, const std::filesystem::path& root)
+{
+    const auto dir = root / L"query-burst";
+    std::filesystem::create_directories(dir);
+    const auto slow = dir / L"slow.txt";
+    const auto direct = dir / L"direct.txt";
+    const auto target = dir / L"target.txt";
+    const auto alias = dir / L"alias.txt";
+    Write(slow, 0);
+    Write(direct, 0);
+    Write(target, 0);
+    const bool linked = CreateHardLinkW(alias.c_str(), target.c_str(), nullptr) != FALSE;
+    if (!linked)
+    {
+        Write(alias, 0);
+    }
+    DirectoryWatch first(window, 406, direct), second(window, 407, target);
+    Require(first.Arm() && second.Arm());
+    BlockingQueryContext ctx{L"slow.txt"};
+    Require(ctx.entered && ctx.release);
+    IdentityHook hook(BlockingIdentityHook, &ctx, ctx.release.get());
+    Write(slow, 1);
+    Require(WaitForSingleObject(ctx.entered.get(), 5000) == WAIT_OBJECT_0);
+    auto received = [](UINT_PTR token)
+    {
+        return std::any_of(changes.begin(), changes.end(),
+                           [token](auto c)
+                           {
+                               return c.token == token;
+                           });
+    };
+    for (int i = 2; i <= 9; ++i)
+    {
+        changes.clear();
+        Write(slow, i);
+        Write(alias, i);
+        // Each direct delivery proves that another callback ran while the query was blocked.
+        Write(direct, i);
+        Wait(
+            [&]
+            {
+                return received(first.token);
+            });
+    }
+    fprintf(stdout, "Blocked query burst: peak %u, same-name calls %u, total %u.\n", ctx.peak.load(),
+            ctx.targetCalls.load(), ctx.calls.load());
+    Require(ctx.peak == 1 && ctx.calls == 1);
+
+    // Changing subscriptions invalidates the blocked miss. Its result must not warm the new cache.
+    DirectoryWatch another(window, 408, target);
+    Require(another.Arm());
+    changes.clear();
+    SetEvent(ctx.release.get());
+    Wait(
+        [&]
+        {
+            return linked ? received(second.token) && received(another.token) : ctx.calls == 2;
+        });
+    Require(ctx.released && ctx.targetCalls == 1 && ctx.calls == 2);
+    Write(slow, 10);
+    Wait(
+        [&]
+        {
+            return ctx.targetCalls == 2;
+        });
+}
+void TestReplacedPendingLink(HWND window, const std::filesystem::path& root)
+{
+    const auto dir = root / L"pending-link";
+    std::filesystem::create_directories(dir);
+    const auto slow = dir / L"slow.txt";
+    const auto target = dir / L"target.txt";
+    const auto alias = dir / L"alias.txt";
+    Write(slow, 0);
+    Write(target, 0);
+    if (!CreateHardLinkW(alias.c_str(), target.c_str(), nullptr))
+    {
+        return;
+    }
+    DirectoryWatch watch(window, 409, target);
+    Require(watch.Arm());
+    BlockingQueryContext ctx{L"slow.txt"};
+    Require(ctx.entered && ctx.release);
+    IdentityHook hook(BlockingIdentityHook, &ctx, ctx.release.get());
+    changes.clear();
+    Write(slow, 1);
+    Require(WaitForSingleObject(ctx.entered.get(), 5000) == WAIT_OBJECT_0);
+    Write(alias, 2);
+    Require(std::filesystem::remove(alias));
+    Write(alias, 3);
+    Wait(
+        [&]
+        {
+            return std::any_of(changes.begin(), changes.end(),
+                               [&](auto c)
+                               {
+                                   return c.token == watch.token;
+                               });
+        });
+    Require(ctx.calls == 1 && ctx.active == 1);
 }
 void TestPostSubscriptionLinksAndNegativeCacheInvalidation(HWND window, const std::filesystem::path& root)
 {
@@ -320,7 +427,15 @@ void TestUnsubscribeWhileOffLockQueryInFlight(HWND window, const std::filesystem
             IdentityHook hook(BlockingIdentityHook, &ctx, ctx.release.get());
             Write(soloAlias, 1);
             Require(WaitForSingleObject(ctx.entered.get(), 5000) == WAIT_OBJECT_0);
+            Write(soloDir / L"queued.txt", 2);
+            Write(soloTarget, 3);
+            Wait(
+                []
+                {
+                    return !changes.empty();
+                });
 
+            Require(ctx.calls == 1);
             std::jthread releaser(
                 [&]
                 {
@@ -632,6 +747,8 @@ int main(int argc, char** argv) {
         TestPostSubscriptionLinksAndNegativeCacheInvalidation(window, path);
         TestOverflowRescanAndLostEventRecovery(window, path);
         TestUnsubscribeWhileOffLockQueryInFlight(window, path);
+        TestCoalescedQueries(window, path);
+        TestReplacedPendingLink(window, path);
         Require(DirectoryWatch::RegistrySizeForTest(window) == 0);
         DestroyWindow(window); std::filesystem::remove_all(path);
         puts("Shared watcher filename routing, last-subscriber lifetime, rename/recreate, aliases, off-lock queries, negative cache and teardown passed."); return 0;
