@@ -1,5 +1,6 @@
 #pragma once
 #include "../../3rdparty/nlohmann-json/json.hpp"
+#include "../../src/SimdText.h"
 #include <windows.h>
 #include <algorithm>
 #include <charconv>
@@ -163,7 +164,44 @@ inline Json Change(std::string_view before, std::string_view after, PositionEnco
     return {{"range", {{"start", Position(before, start, encoding)}, {"end", Position(before, oldEnd, encoding)}}},
             {"text", after.substr(start, newEnd - start)}};
 }
-inline size_t EstimateJsonBytes(const Json& value) noexcept
+struct InvalidMessage : std::runtime_error
+{
+    using std::runtime_error::runtime_error;
+};
+
+// Match dump()'s compact UTF-8 strings without constructing the body on the UI thread.
+inline size_t JsonStringBytes(std::string_view text)
+{
+    if (text.size() > MaxMessage)
+    {
+        throw InvalidMessage("LSP message too large");
+    }
+    size_t bytes = text.size() + 2;
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        const auto c = static_cast<unsigned char>(text[i]);
+        if (c >= 0x80)
+        {
+            simd::DecodedUtf8Char decoded;
+            if (!simd::DecodeUtf8Char(text.substr(i), decoded))
+            {
+                throw InvalidMessage("Invalid UTF-8 in LSP message");
+            }
+            i += decoded.byteCount - 1;
+        }
+        else if (c == '"' || c == '\\')
+        {
+            ++bytes;
+        }
+        else if (c < 0x20)
+        {
+            bytes += c == '\b' || c == '\t' || c == '\n' || c == '\f' || c == '\r' ? 1 : 5;
+        }
+    }
+    return bytes;
+}
+
+inline size_t EstimateJsonBytes(const Json& value)
 {
     size_t total = 0;
     std::vector<const Json*> stack;
@@ -174,33 +212,51 @@ inline size_t EstimateJsonBytes(const Json& value) noexcept
         stack.pop_back();
         if (node->is_string())
         {
-            total += node->get_ref<const std::string&>().size() + 2;
+            total += JsonStringBytes(node->get_ref<const std::string&>());
         }
         else if (node->is_object())
         {
-            total += 2;
+            // Count one separator per item, omitting the final comma for nonempty containers.
+            total += node->empty() ? 2 : 1;
             for (auto it = node->begin(); it != node->end(); ++it)
             {
-                total += it.key().size() + 4;
+                total += JsonStringBytes(it.key()) + 2;
                 stack.push_back(&it.value());
             }
         }
         else if (node->is_array())
         {
-            total += 2;
+            total += node->empty() ? 2 : 1;
             for (const auto& item : *node)
             {
                 total += 1;
                 stack.push_back(&item);
             }
         }
+        else if (node->is_binary() || node->is_discarded())
+        {
+            throw InvalidMessage("Invalid JSON value in LSP message");
+        }
+        else if (node->is_number_integer())
+        {
+            char digits[21];
+            const auto result =
+                node->is_number_unsigned()
+                    ? std::to_chars(digits, digits + sizeof(digits), node->get<Json::number_unsigned_t>())
+                    : std::to_chars(digits, digits + sizeof(digits), node->get<Json::number_integer_t>());
+            total += static_cast<size_t>(result.ptr - digits);
+        }
+        else if (node->is_number_float())
+        {
+            total += node->dump().size();
+        }
         else
         {
-            total += 8;
+            total += *node == false ? 5 : 4;
         }
         if (total > MaxMessage)
         {
-            return total;
+            throw InvalidMessage("LSP message too large");
         }
     }
     return total;

@@ -1,3 +1,4 @@
+#pragma code_page(65001)
 #include <windows.h>
 
 1 VERSIONINFO
@@ -32,4 +33,15 @@ BEGIN
     EDITTEXT 101, 7, 17, 216, 14, ES_AUTOHSCROLL
     DEFPUSHBUTTON "Search", IDOK, 115, 40, 52, 14
     PUSHBUTTON "Cancel", IDCANCEL, 171, 40, 52, 14
+END
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    1 "Cannot send the LSP message. Check for invalid UTF-8 or reduce the message size."
+END
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    1 "无法发送 LSP 消息。请检查是否含有无效的 UTF-8 编码，或减小消息大小。"
 END
