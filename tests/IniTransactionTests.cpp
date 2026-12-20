@@ -48,6 +48,36 @@ int main() try {
         if (!condition)
             throw std::runtime_error("INI transaction assertion failed at line " + std::to_string(location.line()));
     };
+    const auto numbers = directory / L"Integers.ini";
+    constexpr int fallback = 77;
+    const auto overlong = std::wstring(251, L'0') + L"12345";
+    for (const auto* text : {L"0x7FFFFFFF",  L"0x80000000",
+                             L"0xFFFFFFFF",  L"0x10000000f",
+                             L"-0xff",       L"+0x80",
+                             L"2147483647",  L"2147483648",
+                             L"4294967295",  L"4294967296",
+                             L"4294967297",  L"-1",
+                             L"-2147483648", L"-2147483649",
+                             L"-4294967297", L"18446744073709551617",
+                             L"008",         L"123tail",
+                             L"0xG",         L"invalid",
+                             L"+",           L"",
+                             L"   ",         L"\t -12",
+                             L"\v42",        overlong.c_str()})
+    {
+        require(WritePrivateProfileStringW(L"Test", L"Value", text, numbers.c_str()) != FALSE);
+        const auto expected = GetPrivateProfileIntW(L"Test", L"Value", fallback, numbers.c_str());
+        const auto actual = static_cast<UINT>(ini::ParseProfileInt(text, fallback));
+        if (actual != expected)
+        {
+            fprintf(stderr, "INI integer '%ls': expected %#x, got %#x\n", text, expected, actual);
+        }
+        require(actual == expected);
+    }
+    // MultiPad4 also accepts an uppercase hexadecimal prefix.
+    require(ini::ParseProfileInt(L"0XFFFFFFFF", fallback) == -1);
+    require(ini::ParseProfileInt(std::wstring_view(L"\0", 1), fallback) == fallback);
+
     ini::IniDocument initial;
     initial.SetRaw(L"Test", L"First", L"before");
     const auto pathKey = ini::ResolveDirectoryMutexName(path);
