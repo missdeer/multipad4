@@ -1252,7 +1252,7 @@ void LoadThemePreferences(const std::filesystem::path& path)
     settings.persistent = true;
     LoadThemePreferences(settings);
 }
-void SaveThemePreferences(AppSettings& settings, bool onlyIfDirty)
+void StageThemePreferences(AppSettings& settings, bool onlyIfDirty)
 {
     preferencePath = settings.path;
     if (onlyIfDirty && !themePreferenceDirty)
@@ -1269,6 +1269,9 @@ void SaveThemePreferences(AppSettings& settings, bool onlyIfDirty)
         }
     }
     settings.WriteRawString(L"Configuration", L"Theme", stored);
+}
+void MarkThemePreferencesSaved()
+{
     themePreferenceDirty = false;
 }
 void SaveThemePreferences(const std::filesystem::path& path)
@@ -1277,11 +1280,12 @@ void SaveThemePreferences(const std::filesystem::path& path)
     settings.Initialize(true);
     settings.path = path;
     settings.persistent = true;
-    SaveThemePreferences(settings, false);
+    StageThemePreferences(settings, false);
     if (!settings.Save())
     {
         throw std::runtime_error("Cannot persist theme selection");
     }
+    MarkThemePreferencesSaved();
 }
 void ApplyThemeEditorElements(EditorDocument& document)
 {

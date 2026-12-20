@@ -640,7 +640,92 @@ inline void RunConfigurationFeatureTests(MainFrame& frame, const std::filesystem
         CheckDlgButton(dialog, IDC_THEME_ALL, BST_CHECKED);
     });
     require(ThemeScopeAll() && second->style.theme == first->style.theme);
-    SaveStylePreferences(preferences);
+    {
+        const auto removed = L"Tabs.Scheme." + std::to_wstring(second->style.appliedTabScheme);
+        const auto kept = L"Tabs.Scheme." + std::to_wstring(first->style.appliedTabScheme);
+        require(removed != kept);
+        AppSettings seed;
+        seed.path = preferences;
+        seed.WriteRawString(removed.c_str(), L"Override", L"1");
+        require(seed.Save());
+        StyleDialogTest::Run(frame, *second, IDD_TABSETTINGS,
+                             [](HWND dialog)
+                             {
+                                 CheckDlgButton(dialog, IDC_SCHEME_USE_GLOBAL_TAB, BST_UNCHECKED);
+                             });
+        StyleDialogTest::Run(frame, *second, IDD_TABSETTINGS,
+                             [](HWND dialog)
+                             {
+                                 CheckDlgButton(dialog, IDC_SCHEME_USE_GLOBAL_TAB, BST_CHECKED);
+                             });
+        StyleDialogTest::Run(frame, *first, IDD_TABSETTINGS,
+                             [](HWND dialog)
+                             {
+                                 SetDlgItemInt(dialog, IDC_GLOBAL_TAB_WIDTH, 5, FALSE);
+                                 CheckDlgButton(dialog, IDC_SCHEME_USE_GLOBAL_TAB, BST_UNCHECKED);
+                                 SetDlgItemInt(dialog, IDC_SCHEME_TAB_WIDTH, 7, FALSE);
+                             });
+        RunCommand(frame, IDM_VIEW_SCHEME_FAVORITE,
+                   [](HWND dialog)
+                   {
+                       HWND tree = GetDlgItem(dialog, IDC_STYLELIST);
+                       TreeView_SetCheckState(tree, TreeView_GetRoot(tree), TRUE);
+                   });
+        SetCustomColorForTest(RGB(0x12, 0x34, 0x56));
+
+        // Discard the failed writer so its pending INI changes cannot mask lost module state.
+        const auto file = CreateFileW(preferences.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr);
+        require(file != INVALID_HANDLE_VALUE);
+        {
+            UniqueHandle lock(file);
+            struct RestoreSettings
+            {
+                MainFrame& frame;
+                AppSettings settings;
+                ~RestoreSettings()
+                {
+                    frame.settings = std::move(settings);
+                }
+            } restore{frame, std::move(frame.settings)};
+            frame.settings = AppSettings{};
+            frame.settings.path = preferences;
+            require(!SaveStylePreferences(frame.settings));
+            lock.reset();
+            // Changing the UI language must not flush the failed writer's pending deletion.
+            RunCommand(frame, IDM_LANG_JAPANESE,
+                       [](HWND)
+                       {
+                       },
+                       IDNO);
+        }
+        AppSettings retry;
+        retry.path = preferences;
+        require(retry.Get(IDM_LANG_USER_DEFAULT) == IDM_LANG_JAPANESE);
+        require(retry.HasSection(removed.c_str()));
+        require(SaveStylePreferences(retry));
+        AppSettings check;
+        check.path = preferences;
+        require(!check.ReadRawString(L"Configuration", L"Theme").empty());
+        require(check.ReadRawString(L"Custom Colors", L"01") == L"#123456");
+        require(!check.ReadRawString(L"Style Preferences", L"Favorites").empty());
+        require(check.ReadInt(L"Tabs", L"Width") == 5 && check.ReadInt(kept.c_str(), L"Width") == 7);
+        require(!check.HasSection(removed.c_str()));
+
+        AppSettings clean;
+        clean.path = directory / L"clean.ini";
+        std::filesystem::remove(clean.path);
+        require(SaveStylePreferences(clean));
+        require(!clean.HasSection(L"Configuration") && !clean.HasSection(L"Custom Colors") &&
+                !clean.HasSection(L"Style Preferences") && !clean.HasSection(L"Tabs"));
+        // A later full save must preserve an override reintroduced by another writer.
+        check.WriteRawString(removed.c_str(), L"Override", L"1");
+        require(check.Save());
+        SaveStylePreferences(preferences);
+        AppSettings external;
+        external.path = preferences;
+        require(external.HasSection(removed.c_str()));
+    }
     LoadThemePreferences(preferences);
     wchar_t ignored[32]{};
     GetPrivateProfileStringW(L"Language Styles.cpp", L"cpp.number", L"", ignored, _countof(ignored),

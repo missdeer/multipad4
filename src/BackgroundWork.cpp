@@ -450,7 +450,7 @@ LRESULT MainFrame::OnQueryEndSession(UINT, WPARAM, LPARAM, BOOL&)
     if (settings.Get(IDM_VIEW_SAVESETTINGS, 1))
     {
         SaveFramePreferences(*this);
-        settings.Save();
+        CommitFramePreferences(*this);
     }
     else
     {
