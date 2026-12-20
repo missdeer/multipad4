@@ -268,7 +268,7 @@ if(BUILD_TESTING)
   set_tests_properties(rich_text PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
   # Development baseline only. The product must never generate its defaults
   # from this target during an ordinary build or overwrite reviewed XML.
-  add_executable(lexer_baseline_export tools/ExportLexerBaseline.cpp src/CompletionEngine.cpp ${LEXER_CONFIGS})
+  add_executable(lexer_baseline_export tools/ExportLexerBaseline.cpp ${LEXER_CONFIGS})
   target_include_directories(lexer_baseline_export PRIVATE src tools "${NOTEPAD4_SOURCE_DIR}" "${NOTEPAD4_SOURCE_DIR}/EditLexers"
     "${PROJECT_SOURCE_DIR}/3rdparty/notepad4-scintilla/scintilla/include")
   target_compile_definitions(lexer_baseline_export PRIVATE MULTIPAD4_STATIC_BASELINE)

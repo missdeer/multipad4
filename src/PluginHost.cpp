@@ -656,13 +656,7 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l)
         {
             return 0;
         }
-        const auto accepts = [&](int id)
-        {
-            const auto found = doc->style.completionOptions.find(id);
-            return found == doc->style.completionOptions.end() || found->second != 0;
-        };
-        return (accepts(IDC_AUTOC_FILLUP_ENTER) ? MPC_ACCEPTENTER : 0) |
-               (accepts(IDC_AUTOC_FILLUP_TAB) ? MPC_ACCEPTTAB : 0) | (doc->completionComposing ? MPC_COMPOSING : 0);
+        return MPC_ACCEPTENTER | MPC_ACCEPTTAB | (doc->completionComposing ? MPC_COMPOSING : 0);
     }
     case MPM_SETEXTERNALCOMPLETION:
     {
@@ -673,8 +667,6 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l)
         }
         doc->externalCompletion = l != 0;
         doc->Send(SCI_AUTOCCANCEL);
-        doc->style.completionPending = false;
-        ++doc->completionEpoch;
         return TRUE;
     }
     case MPM_GETBUFFEREDITORWINDOW:

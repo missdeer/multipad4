@@ -219,7 +219,6 @@ def generate_header(languages_path: Path, light_path: Path, dark_path: Path, out
         raise ValueError("Unsupported languages schema")
 
     languages: list[dict | None] = [None] * 90
-    dialects: list[dict] = []
     span_decls: list[str] = []
     span_counter = 0
 
@@ -235,15 +234,7 @@ def generate_header(languages_path: Path, light_path: Path, dark_path: Path, out
         return f"{{{len(chunks)}, {name}}}"
 
     for node in lang_root:
-        if node.tag == "dialectCompletion":
-            command = int(node.get("command"))
-            slots = [None, None, None, None]
-            for slot in node:
-                idx = int(slot.get("index"))
-                if slot.get("null") != "true":
-                    slots[idx] = slot.text or ""
-            dialects.append({"command": command, "slots": slots})
-        elif node.tag == "language":
+        if node.tag == "language":
             idx = int(node.get("legacyIndex"))
             lang_id = node.get("id")
             values = {f.get("name"): int(f.get("value")) for f in node.findall("field")}
@@ -268,11 +259,6 @@ def generate_header(languages_path: Path, light_path: Path, dark_path: Path, out
                     "nameLength": int(st.get("nameLength")),
                 })
 
-            extra_slots: list[str | None] = [None] * 4
-            for slot in node.findall("completionExtras/slot"):
-                i = int(slot.get("index"))
-                if slot.get("null") != "true":
-                    extra_slots[i] = slot.text or ""
 
             categories = []
             for cat in node.findall("categories/category"):
@@ -306,8 +292,6 @@ def generate_header(languages_path: Path, light_path: Path, dark_path: Path, out
                 rules_parts.append(f"{v['id']}{v['command']}{v['parameter']}")
             for w in kw_slots:
                 rules_parts.append(("value:" + w if w is not None else "null") + "\0")
-            for w in extra_slots:
-                rules_parts.append(("value:" + w if w is not None else "null") + "\0")
             rules_version = fnv1a_bytes("".join(rules_parts).encode("utf-8"))
 
             languages[idx] = {
@@ -317,7 +301,6 @@ def generate_header(languages_path: Path, light_path: Path, dark_path: Path, out
                 "extensions": ext_text,
                 "keywords": kw_slots,
                 "styles": styles,
-                "extraWords": extra_slots,
                 "categories": categories,
                 "defaultDialect": default_dialect,
                 "defaultCommand": default_command,
@@ -393,7 +376,6 @@ def generate_header(languages_path: Path, light_path: Path, dark_path: Path, out
         "    unsigned iStyleTheme, bStyleChanged, bUseDefaultCodeStyle, iFavoriteOrder, iStyleCount, iNameLen;",
         "    std::wstring_view name, extensions;",
         "    std::array<TextSpan, 16> keywords;",
-        "    std::array<TextSpan, 4> extraWords;",
         "    const LangStyle* styles;",
         "    size_t styleCount;",
         "    const LangCategory* categories;",
@@ -402,10 +384,6 @@ def generate_header(languages_path: Path, light_path: Path, dark_path: Path, out
         "    size_t variantCount;",
         "    const std::wstring_view* aliases;",
         "    size_t aliasCount;",
-        "};",
-        "struct DialectDef {",
-        "    int command;",
-        "    std::array<TextSpan, 4> slots;",
         "};",
         "struct ThemeStyleDef {",
         "    std::string_view id;",
@@ -474,7 +452,6 @@ def generate_header(languages_path: Path, light_path: Path, dark_path: Path, out
             per_lang_arrays.append(f"inline constexpr std::wstring_view {alias_name}[] = {{{alias_elems}}};")
 
         kw_spans = ", ".join(make_span(w) for w in lang["keywords"])
-        extra_spans = ", ".join(make_span(w) for w in lang["extraWords"])
         lang_rows.append(
             f"    {{{escape_cpp_narrow(lang['id'])}, {lang['defaultDialect']}, {lang['defaultCommand']}, "
             f"{lang['rulesVersion']}ULL, {v['iLexer']}, {v['rid']}, "
@@ -487,25 +464,17 @@ def generate_header(languages_path: Path, light_path: Path, dark_path: Path, out
             f"{v['keywordCount']}u, {v['iStyleTheme']}u, {v['bStyleChanged']}u, {v['bUseDefaultCodeStyle']}u, "
             f"{v['iFavoriteOrder']}u, {v['iStyleCount']}u, {v['iNameLen']}u, "
             f"{escape_cpp_wide(lang['name'])}, {escape_cpp_wide(lang['extensions'])}, "
-            f"{{{{{kw_spans}}}}}, {{{{{extra_spans}}}}}, "
+            f"{{{{{kw_spans}}}}}, "
             f"{st_name}, {len(lang['styles'])}, "
             f"{cat_name}, {len(lang['categories'])}, "
             f"{var_name}, {len(lang['variants'])}, "
             f"{alias_name}, {len(lang['aliases'])}}},"
         )
 
-    dialect_rows: list[str] = []
-    for d in dialects:
-        slot_spans = ", ".join(make_span(s) for s in d["slots"])
-        dialect_rows.append(f"    {{{d['command']}, {{{{{slot_spans}}}}}}},")
-
     lines.extend(span_decls)
     lines.extend(per_lang_arrays)
     lines.append("inline constexpr std::array<LangDef, 90> kLanguages = {{")
     lines.extend(lang_rows)
-    lines.append("}};")
-    lines.append(f"inline constexpr std::array<DialectDef, {len(dialects)}> kDialects = {{{{")
-    lines.extend(dialect_rows)
     lines.append("}};")
 
     for label, t_name, t_ver, t_entries in [

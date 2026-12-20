@@ -2,7 +2,7 @@
 #include "../src/LanguageConfiguration.h"
 #include "../src/ConfigurationXml.h"
 #include "../src/ThemeDialog.h"
-#include "../src/CompletionEngine.h"
+#include "../src/EditStyleMasks.h"
 #include "../src/FrameCommands.h"
 #include "../plugins/PluginApi.h"
 #include "LexerMetrics.h"
@@ -273,8 +273,14 @@ inline void RunConfigurationFeatureTests(MainFrame& frame, const std::filesystem
     auto base = CurrentConfiguration();
     auto changed = ConfigurationWithTheme(base, *theme);
     require(changed->languages[3]->rulesVersion != base->languages[3]->rulesVersion);
-    auto oldOwner = GetCompletionCache(*base->languages[3]).owner;
-    auto newOwner = GetCompletionCache(*changed->languages[3]).owner;
+    LanguageDefinition language;
+    language.commentStyleMarker = 255;
+    EditStyleMasks masks;
+    masks.Initialize(&language);
+    require(!masks.Test(masks.CommentStyleMask, 0) && masks.Test(masks.CommentStyleMask, 31) &&
+            masks.Test(masks.CommentStyleMask, 32) && masks.Test(masks.CommentStyleMask, 255));
+    auto oldOwner = GetEditStyleMasks(*base->languages[3]).owner;
+    auto newOwner = GetEditStyleMasks(*changed->languages[3]).owner;
     require(oldOwner != newOwner && oldOwner == base->languages[3]);
     auto first = frame.NewDocument();
     auto second = frame.NewDocument();
@@ -914,15 +920,13 @@ inline void RunConfigurationFeatureTests(MainFrame& frame, const std::filesystem
         require(xmlSnapshot->rulesVersion == genSnapshot->rulesVersion);
         require(xmlSnapshot->commandLanguages && genSnapshot->commandLanguages &&
                 *xmlSnapshot->commandLanguages == *genSnapshot->commandLanguages);
-        require(xmlSnapshot->dialects && genSnapshot->dialects &&
-                xmlSnapshot->dialects->words == genSnapshot->dialects->words);
         for (size_t i = 0; i < 90; ++i) {
             const auto& a = *xmlSnapshot->languages[i];
             const auto& b = *genSnapshot->languages[i];
             require(a.id == b.id && a.defaultDialect == b.defaultDialect && a.defaultCommand == b.defaultCommand);
             require(a.rulesVersion == b.rulesVersion && a.iLexer == b.iLexer && a.rid == b.rid);
             require(a.lexerAttr == b.lexerAttr && a.keywordAttr == b.keywordAttr && a.keywordCount == b.keywordCount);
-            require(a.keywords == b.keywords && a.extraWords == b.extraWords && a.aliases == b.aliases);
+            require(a.keywords == b.keywords && a.aliases == b.aliases);
             require(a.Styles.size() == b.Styles.size() && a.categories.size() == b.categories.size() &&
                     a.variants.size() == b.variants.size());
             for (size_t s = 0; s < a.Styles.size(); ++s) {
@@ -1100,109 +1104,6 @@ inline void RunConfigurationFeatureTests(MainFrame& frame, const std::filesystem
             if (openIdx >= 0) frame.Close(openIdx, false);
             frame.defaultStyle.detectIndentation = savedDetect;
             LoadStylePreferences(preferences);
-        }
-
-        // Document completion styles scanned ranges beyond SCI_GETENDSTYLED before applying comment/string masks.
-        {
-            std::string corpus = "comp_\n";
-            for (int i = 0; i < 600; ++i)
-                corpus += "int pad_line_" + std::to_string(i) + " = 0;\n";
-            corpus += "// comp_comment_near\n\"comp_string_near\";\nint comp_code_near = 1;\n";
-            for (int i = 0; i < 3600; ++i)
-                corpus += "int far_pad_" + std::to_string(i) + " = 0;\n";
-            corpus += "// comp_comment_far\n\"comp_string_far\";\nint comp_code_far = 2;\n";
-            require(corpus.size() > 64 * 1024);
-
-            tabA->path = L"comp_deferred.cpp";
-            SelectDocumentScheme(*tabA, L"cpp");
-            tabA->style.completion = true;
-            tabA->style.completionOptions[IDC_AUTOC_SCAN_DOCUMENT_WORDS] = 1;
-            tabA->style.completionOptions[IDC_SCAN_WORD_INSIDE_COMMONT] = 0;
-            tabA->style.completionOptions[IDC_SCAN_WORD_INSIDE_STRING] = 0;
-            tabA->style.completionOptions[IDC_SCAN_WORD_INSIDE_PLAINTEXT] = 0;
-            tabA->style.completionOptions[IDC_AUTOC_MIN_WORD_LENGTH] = 1;
-            tabA->style.completionOptions[IDC_AUTOC_ONLY_DOCUMENT_WORDS] = 1;
-            tabA->style.completionOptions[IDC_AUTOC_ENGLISH_IME_ONLY] = 0;
-            tabA->Load({corpus});
-            ConfigureDocumentStyle(*tabA);
-            const auto commentNearPos = static_cast<LRESULT>(corpus.find("comp_comment_near"));
-            require(tabA->Send(SCI_GETENDSTYLED) < commentNearPos);
-
-            tabA->Send(SCI_GOTOPOS, 5);
-            SetFocus(tabA->hwnd);
-            SCNotification typed{};
-            typed.nmhdr.code = SCN_CHARADDED;
-            typed.ch = '_';
-            typed.characterSource = SC_CHARACTERSOURCE_DIRECT_INPUT;
-            HandleStyleNotification(*tabA, typed);
-            require(tabA->Send(SCI_AUTOCACTIVE) != 0);
-            const auto savedAutoHide = tabA->Send(SCI_AUTOCGETAUTOHIDE);
-            tabA->Send(SCI_AUTOCSETAUTOHIDE, FALSE);
-            auto selectText = [&](const char* candidate) {
-                tabA->Send(SCI_AUTOCSELECT, 0, reinterpret_cast<LPARAM>(candidate));
-                const LRESULT len = tabA->Send(SCI_AUTOCGETCURRENTTEXT);
-                if (len <= 0) return std::string{};
-                std::string value(static_cast<size_t>(len) + 1, '\0');
-                tabA->Send(SCI_AUTOCGETCURRENTTEXT, 0, reinterpret_cast<LPARAM>(value.data()));
-                value.resize(static_cast<size_t>(len));
-                return value;
-            };
-            require(selectText("comp_code_near") == "comp_code_near");
-            require(selectText("comp_comment_near") != "comp_comment_near");
-            require(selectText("comp_string_near") != "comp_string_near");
-            tabA->Send(SCI_AUTOCSETAUTOHIDE, savedAutoHide);
-            tabA->Send(SCI_AUTOCCANCEL);
-
-            // Explicit full-document completion also excludes unstyled comments/strings beyond 64 KiB.
-            tabA->Load({corpus});
-            ConfigureDocumentStyle(*tabA);
-            require(tabA->Send(SCI_GETENDSTYLED) < commentNearPos);
-            tabA->Send(SCI_GOTOPOS, 5);
-            ExecuteStyleCommand(frame, *tabA, IDM_EDIT_COMPLETEWORD);
-            require(tabA->Send(SCI_AUTOCACTIVE) != 0);
-            tabA->Send(SCI_AUTOCSETAUTOHIDE, FALSE);
-            require(selectText("comp_code_near") == "comp_code_near");
-            require(selectText("comp_code_far") == "comp_code_far");
-            require(selectText("comp_comment_near") != "comp_comment_near");
-            require(selectText("comp_string_near") != "comp_string_near");
-            require(selectText("comp_comment_far") != "comp_comment_far");
-            require(selectText("comp_string_far") != "comp_string_far");
-            tabA->Send(SCI_AUTOCSETAUTOHIDE, savedAutoHide);
-            tabA->Send(SCI_AUTOCCANCEL);
-
-            // Bounded interactive scans skip unstyled matches on >64 KiB single lines without blocking UI styling.
-            std::string longLineCorpus = "comp_\n";
-            for (int i = 0; i < 600; ++i)
-                longLineCorpus += "int long_pad_" + std::to_string(i) + " = 0;\n";
-            const auto longCommentStart = longLineCorpus.size();
-            longLineCorpus += "// " + std::string(70000, ' ') + " comp_long_comment\n";
-            const auto longCommentEnd = longLineCorpus.size();
-            for (int i = 0; i < 600; ++i)
-                longLineCorpus += "int long_tail_" + std::to_string(i) + " = 0;\n";
-            tabA->Load({longLineCorpus});
-            ConfigureDocumentStyle(*tabA);
-            tabA->Send(SCI_GOTOPOS, 5);
-            const auto styledBeforeLong = tabA->Send(SCI_GETENDSTYLED);
-            require(styledBeforeLong < static_cast<LRESULT>(longCommentStart));
-            const auto& cache = GetCompletionCache(*GetDocumentLexer(*tabA));
-            uint32_t ignoredStyles[8]{};
-            for (unsigned i = 0; i < 8; ++i)
-                ignoredStyles[i] = cache.IgnoreWordStyleMask[i] | cache.CommentStyleMask[i] |
-                                   cache.AllStringStyleMask[i] | cache.PlainTextStyleMask[i];
-            std::vector<std::string> collected;
-            AddDocumentCompletionWords(
-                *tabA, "comp_", false, 0, 500, ignoredStyles, [&](std::string w) { collected.push_back(std::move(w)); },
-                128 * 1024);
-            require(tabA->Send(SCI_GETENDSTYLED) == styledBeforeLong);
-            require(std::find(collected.begin(), collected.end(), "comp_long_comment") == collected.end());
-
-            // Unbounded scan styles across the long line and still excludes the comment candidate.
-            collected.clear();
-            AddDocumentCompletionWords(
-                *tabA, "comp_", false, 0, 500, ignoredStyles, [&](std::string w) { collected.push_back(std::move(w)); },
-                SIZE_MAX);
-            require(tabA->Send(SCI_GETENDSTYLED) >= static_cast<LRESULT>(longCommentEnd));
-            require(std::find(collected.begin(), collected.end(), "comp_long_comment") == collected.end());
         }
 
         tabA->Send(SCI_SETSAVEPOINT);

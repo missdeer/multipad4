@@ -69,8 +69,6 @@ struct LanguageDefinition : std::enable_shared_from_this<LanguageDefinition>
     std::vector<LanguageStyle> Styles;
     std::array<std::optional<std::string>, 16> keywords;
     std::array<const char*, 16> pszKeyWords{};
-    std::array<std::optional<std::string>, 4> extraWords;
-    std::array<const char*, 4> completionExtras{};
     std::vector<StyleCategoryBinding> categories;
     void Seal();
 };
@@ -99,11 +97,6 @@ struct ThemeDefinition
     std::map<std::string, std::wstring> extensions;
     std::vector<ImportDiagnostic> diagnostics;
 };
-struct ConfigurationDialects
-{
-    std::map<int, std::array<std::optional<std::string>, 4>> words;
-    std::map<int, std::array<const char*, 4>> pointers;
-};
 struct ConfigurationSnapshot
 {
     uint64_t version = 1;
@@ -113,7 +106,6 @@ struct ConfigurationSnapshot
     std::shared_ptr<const ThemeDefinition> theme;
     std::map<std::string, std::wstring> semanticStyles;
     std::shared_ptr<const std::map<int, int>> commandLanguages;
-    std::shared_ptr<const ConfigurationDialects> dialects;
 };
 std::shared_ptr<const ConfigurationSnapshot> CurrentConfiguration();
 const std::array<const LanguageDefinition*, 90>& LanguageCatalog();
@@ -130,7 +122,6 @@ std::shared_ptr<const ConfigurationSnapshot> LoadLanguageConfiguration(const std
 std::shared_ptr<const ThemeDefinition> LoadTheme(const std::filesystem::path& file);
 std::shared_ptr<const ThemeDefinition> DefaultTheme(bool dark);
 void SaveNativeTheme(const ThemeDefinition& theme, const std::filesystem::path& file);
-const char* const* ConfigurationDialectWords(int command);
 std::wstring ThemeStyleValue(const ThemeDefinition& theme, const std::string& id);
 void MergeStylePatch(ParsedStyle& out, const StylePatch& patch);
 void ResolveThemeStylePatch(const ThemeDefinition& theme, std::string_view id, ParsedStyle& out);

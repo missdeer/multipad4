@@ -13,10 +13,14 @@
 #include "EditLexer.h"
 #include "StaticLexerCatalog.h"
 #include "LexerBaselineIds.h"
-#include "CompletionEngine.h"
 #include "resource.h"
 
 namespace {
+#include "../tests/hooks/CompletionEngine.cpp.01.inc"
+const char* const* GetCompletionExtraKeywords(int command)
+{
+#include "../tests/hooks/CompletionEngine.cpp.04.inc"
+}
 std::string Utf8(const wchar_t* value) {
     if (!value) throw std::runtime_error("Unexpected null string");
     const int length = static_cast<int>(wcslen(value));
@@ -115,7 +119,7 @@ std::string Export() {
             out << Escape(Utf8(style.pszDefault)) << "</style>\n";
         }
         out << "    </styles>\n    <completionExtras>\n";
-        ExtraKeywords(out, GetCompletionCache(lexer).extraKeywords);
+        ExtraKeywords(out, lexer.rid == NP2LEX_CPP ? kwDoxyDoc : nullptr);
         out << "    </completionExtras>\n  </language>\n";
     }
     for (int command : {IDM_LEXER_XSD, IDM_LEXER_XSLT, IDM_LEXER_APACHE, IDM_LEXER_PROPERTY_LIST}) {

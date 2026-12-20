@@ -1,7 +1,7 @@
 #pragma once
 #include "../src/MainFrame.h"
 #include "../src/StyleManager.h"
-#include "../src/CompletionEngine.h"
+#include "../src/EditStyleMasks.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
 #include <fstream>
 #include <iterator>
@@ -26,19 +26,15 @@ inline std::string LexerDocumentBaseline(const EditorDocument& document) {
     out << "\nfolds";
     for (LRESULT line = 0; line < document.Send(SCI_GETLINECOUNT); ++line)
         out << ' ' << document.Send(SCI_GETFOLDLEVEL, line);
-    const auto& cache = GetCompletionCache(*lexer);
+    const auto& cache = GetEditStyleMasks(*lexer);
     const auto mask = [&](const char* name, const uint32_t (&values)[8]) {
         out << '\n' << name;
         for (auto value : values) out << ' ' << value;
     };
-    mask("word", cache.CurrentWordCharSet);
     mask("prefix", cache.CharacterPrefixMask);
     mask("raw", cache.RawStringStyleMask);
     mask("generic", cache.GenericTypeStyleMask);
-    mask("ignored", cache.IgnoreWordStyleMask);
     mask("comment", cache.CommentStyleMask);
-    mask("string", cache.AllStringStyleMask);
-    mask("plain", cache.PlainTextStyleMask);
     out << '\n';
     return out.str();
 }
@@ -96,7 +92,10 @@ inline void RunLexerBaseline(MainFrame& frame, const std::filesystem::path& path
         std::ifstream input(path, std::ios::binary);
         if (!input) throw std::runtime_error("Cannot read lexer behavior baseline");
         const std::string expected{std::istreambuf_iterator<char>(input), {}};
-        if (expected != data) throw std::runtime_error("Lexer styles/folds/detection/completion differ from baseline");
+        if (expected != data)
+        {
+            throw std::runtime_error("Lexer styles/folds/detection/editing differ from baseline");
+        }
     } else {
         std::ofstream output(path, std::ios::binary | std::ios::trunc);
         output.write(data.data(), static_cast<std::streamsize>(data.size()));

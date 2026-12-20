@@ -9,7 +9,7 @@ inline void RunIndentReadTests(MainFrame& frame, bool benchmark) {
         if (!value) throw std::runtime_error("Indent read regression at " + std::to_string(where.line()));
     };
     auto* document = frame.NewDocument();
-    document->style.completion = document->style.autoIndent = false;
+    document->style.autoIndent = false;
     struct Result { std::string text, undone; LRESULT caret; bool bookmark; };
     auto run = [&](bool baseline, const std::string& text, const wchar_t* language, int eol, int width) {
         require(SelectDocumentScheme(*document, language)); document->Load({text});

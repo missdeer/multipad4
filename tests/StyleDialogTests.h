@@ -66,12 +66,14 @@ inline void RunStyleDialogTests(HWND owner,EditorDocument& d){
         CheckRadioButton(dialog,IDC_LONGLINE_EDGE_LINE,IDC_LONGLINE_BACK_COLOR,IDC_LONGLINE_BACK_COLOR);
     });
     require(d.Send(SCI_GETEDGECOLUMN)==120 && d.edgeMode==EDGE_BACKGROUND && d.Send(SCI_GETEDGEMODE)==EDGE_BACKGROUND && d.style.longLineEnabled);
-    Run(owner,d,IDD_AUTOCOMPLETION,[](HWND dialog){
-        CheckDlgButton(dialog,IDC_AUTO_COMPLETE_WORD,BST_UNCHECKED);
-        CheckDlgButton(dialog,IDC_AUTO_INDENT_TEXT,BST_UNCHECKED);
-        SetDlgItemInt(dialog,IDC_AUTOC_VISIBLE_ITEM_COUNT,8,FALSE);SetDlgItemInt(dialog,IDC_AUTOC_MIN_NUMBER_LENGTH,0,FALSE);
-    });
-    require(!d.style.completion && !d.style.autoIndent && d.Send(SCI_AUTOCGETMAXHEIGHT)==8 && d.style.completionOptions[IDC_AUTOC_MIN_NUMBER_LENGTH]==0);
+    Run(owner, d, IDD_EDIT_SETTINGS,
+        [&](HWND dialog)
+        {
+            require(!GetDlgItem(dialog, IDC_AUTO_COMPLETE_WORD) && !GetDlgItem(dialog, IDC_AUTOC_SCAN_DOCUMENT_WORDS));
+            require(GetDlgItem(dialog, IDC_AUTO_INSERT_PARENTHESIS) && GetDlgItem(dialog, IDC_ASM_LINE_COMMENT_AT));
+            CheckDlgButton(dialog, IDC_AUTO_INDENT_TEXT, BST_UNCHECKED);
+        });
+    require(!d.style.autoIndent);
     Run(owner,d,IDD_CSV_OPTIONS,[](HWND dialog){
         CheckRadioButton(dialog,IDC_CSV_DELIMITER_COMMA,IDC_CSV_DELIMITER_OTHER,IDC_CSV_DELIMITER_TAB);
         CheckRadioButton(dialog,IDC_CSV_QUALIFIER_DOUBLE,IDC_CSV_QUALIFIER_NONE,IDC_CSV_QUALIFIER_SINGLE);

@@ -103,7 +103,6 @@ struct EditorDocument
     SearchState search;
     DocumentStyleState style;
     bool externalCompletion = false;
-    uint64_t completionEpoch = 0;
     bool completionComposing = false;
     DocumentRuntime runtime;
     StatusStatistics statusStatistics;

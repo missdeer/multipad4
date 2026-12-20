@@ -58,33 +58,11 @@ bool Checked(HWND window, int id)
 {
     return IsDlgButtonChecked(window, id) == BST_CHECKED;
 }
-constexpr int autoChecks[] = {IDC_AUTO_COMPLETE_WORD,
-                              IDC_AUTOC_SCAN_DOCUMENT_WORDS,
-                              IDC_AUTOC_ONLY_DOCUMENT_WORDS,
-                              IDC_AUTOC_ENGLISH_IME_ONLY,
-                              IDC_AUTO_COMPLETE_INSIDE_COMMONT,
-                              IDC_AUTO_COMPLETE_INSIDE_STRING,
-                              IDC_AUTO_COMPLETE_INSIDE_PLAINTEXT,
-                              IDC_AUTOC_FILLUP_ENTER,
-                              IDC_AUTOC_FILLUP_TAB,
-                              IDC_AUTOC_FILLUP_SPACE,
-                              IDC_AUTOC_FILLUP_PUNCTUATION,
-                              IDC_AUTO_INDENT_TEXT,
-                              IDC_AUTO_CLOSE_TAGS,
-                              IDC_AUTO_INSERT_SPACE_COMMA,
-                              IDC_AUTO_INSERT_SPACE_COMMENT,
-                              IDC_AUTO_INSERT_PARENTHESIS,
-                              IDC_AUTO_INSERT_BRACE,
-                              IDC_AUTO_INSERT_SQUARE_BRACKET,
-                              IDC_AUTO_INSERT_ANGLE_BRACKET,
-                              IDC_AUTO_INSERT_DOUBLE_QUOTE,
-                              IDC_AUTO_INSERT_SINGLE_QUOTE,
-                              IDC_AUTO_INSERT_BACKTICK,
-                              IDC_SCAN_WORD_INSIDE_COMMONT,
-                              IDC_SCAN_WORD_INSIDE_STRING,
-                              IDC_SCAN_WORD_INSIDE_PLAINTEXT};
-constexpr int autoNumbers[] = {IDC_AUTOC_VISIBLE_ITEM_COUNT, IDC_AUTOC_MIN_WORD_LENGTH, IDC_AUTOC_MIN_NUMBER_LENGTH,
-                               IDC_AUTOC_SCAN_WORDS_TIMEOUT};
+constexpr int autoChecks[] = {IDC_AUTO_CLOSE_TAGS,           IDC_AUTO_INSERT_SPACE_COMMA,
+                              IDC_AUTO_INSERT_SPACE_COMMENT, IDC_AUTO_INSERT_PARENTHESIS,
+                              IDC_AUTO_INSERT_BRACE,         IDC_AUTO_INSERT_SQUARE_BRACKET,
+                              IDC_AUTO_INSERT_ANGLE_BRACKET, IDC_AUTO_INSERT_DOUBLE_QUOTE,
+                              IDC_AUTO_INSERT_SINGLE_QUOTE,  IDC_AUTO_INSERT_BACKTICK};
 INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l)
 {
     try
@@ -132,35 +110,16 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l)
                       (d.Send(SCI_GETMARGINOPTIONS) & SC_MARGINOPTION_SUBLINESELECT) != 0);
                 Check(window, IDC_WRAP_HIGHLIGHT_SUBLINE, d.Send(SCI_GETCARETLINEHIGHLIGHTSUBLINE) != 0);
             }
-            else if (c->resource == IDD_AUTOCOMPLETION)
+            else if (c->resource == IDD_EDIT_SETTINGS)
             {
                 for (int id : autoChecks)
                 {
-                    Check(window, id,
-                          d.style.completionOptions.contains(id)
-                              ? d.style.completionOptions[id] != 0
-                              : id != IDC_AUTOC_ONLY_DOCUMENT_WORDS && id != IDC_AUTOC_ENGLISH_IME_ONLY);
+                    Check(window, id, !d.style.editOptions.contains(id) || d.style.editOptions.at(id));
                 }
-                Check(window, IDC_AUTO_COMPLETE_WORD, d.style.completion);
                 Check(window, IDC_AUTO_INDENT_TEXT, d.style.autoIndent);
-                int defaults[] = {16, 1, 3, 500};
-                for (unsigned i = 0; i < 4; ++i)
-                {
-                    SetDlgItemInt(window, autoNumbers[i],
-                                  d.style.completionOptions.contains(autoNumbers[i])
-                                      ? d.style.completionOptions[autoNumbers[i]]
-                                      : defaults[i],
-                                  FALSE);
-                }
-                auto timeout = std::to_wstring(d.style.completionOptions.contains(IDC_AUTOC_SCAN_WORDS_TIMEOUT)
-                                                   ? d.style.completionOptions[IDC_AUTOC_SCAN_WORDS_TIMEOUT]
-                                                   : 500) +
-                               L" ms";
-                SetDlgItemTextW(window, IDC_AUTOC_SCAN_WORDS_TIMEOUT, timeout.c_str());
-                SetDlgItemTextW(window, IDC_AUTOC_FILLUP_PUNCTUATION_LIST, d.style.completionFillups.c_str());
                 CheckRadioButton(window, IDC_ASM_LINE_COMMENT_SEMICOLON, IDC_ASM_LINE_COMMENT_AT,
-                                 d.style.completionOptions.contains(IDC_ASM_LINE_COMMENT_SEMICOLON)
-                                     ? d.style.completionOptions[IDC_ASM_LINE_COMMENT_SEMICOLON]
+                                 d.style.editOptions.contains(IDC_ASM_LINE_COMMENT_SEMICOLON)
+                                     ? d.style.editOptions[IDC_ASM_LINE_COMMENT_SEMICOLON]
                                      : IDC_ASM_LINE_COMMENT_SEMICOLON);
             }
             else if (c->resource == IDD_CSV_OPTIONS)
@@ -281,72 +240,22 @@ INT_PTR CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l)
             d.style.highlightSubline = Checked(window, IDC_WRAP_HIGHLIGHT_SUBLINE);
             d.Send(SCI_SETCARETLINEHIGHLIGHTSUBLINE, d.style.highlightSubline);
         }
-        else if (c->resource == IDD_AUTOCOMPLETION)
+        else if (c->resource == IDD_EDIT_SETTINGS)
         {
-            auto options = d.style.completionOptions;
+            auto options = d.style.editOptions;
             for (int id : autoChecks)
             {
-                options[id] = Checked(window, id) ? 1 : 0;
+                options[id] = Checked(window, id);
             }
-            for (int id : autoNumbers)
-            {
-                auto text = Text(window, id);
-                wchar_t* end = nullptr;
-                long long value = wcstoll(text.c_str(), &end, 10);
-                if (end == text.c_str() || value < 0 || value > INT_MAX)
-                {
-                    SetFocus(GetDlgItem(window, id));
-                    return TRUE;
-                }
-                while (*end == L' ')
-                {
-                    ++end;
-                }
-                if (*end && !(id == IDC_AUTOC_SCAN_WORDS_TIMEOUT && wcscmp(end, L"ms") == 0))
-                {
-                    SetFocus(GetDlgItem(window, id));
-                    return TRUE;
-                }
-                int minimum = id == IDC_AUTOC_VISIBLE_ITEM_COUNT   ? 8
-                              : id == IDC_AUTOC_SCAN_WORDS_TIMEOUT ? 50
-                              : id == IDC_AUTOC_MIN_NUMBER_LENGTH  ? 0
-                                                                   : 1;
-                options[id] = std::max(static_cast<int>(value), minimum);
-            }
-            d.style.completionOptions = std::move(options);
-            d.style.completionFillups = Text(window, IDC_AUTOC_FILLUP_PUNCTUATION_LIST);
-            d.style.completion = Checked(window, IDC_AUTO_COMPLETE_WORD);
-            d.style.autoIndent = Checked(window, IDC_AUTO_INDENT_TEXT);
             for (int id = IDC_ASM_LINE_COMMENT_SEMICOLON; id <= IDC_ASM_LINE_COMMENT_AT; ++id)
             {
                 if (Checked(window, id))
                 {
-                    d.style.completionOptions[IDC_ASM_LINE_COMMENT_SEMICOLON] = id;
+                    options[IDC_ASM_LINE_COMMENT_SEMICOLON] = id;
                 }
             }
-            d.Send(SCI_AUTOCSETMAXHEIGHT, d.style.completionOptions[IDC_AUTOC_VISIBLE_ITEM_COUNT]);
-            std::string fillups;
-            if (Checked(window, IDC_AUTOC_FILLUP_PUNCTUATION))
-            {
-                fillups = files::ToUtf8(d.style.completionFillups);
-            }
-            if (Checked(window, IDC_AUTOC_FILLUP_SPACE))
-            {
-                fillups += ' ';
-            }
-            if (Checked(window, IDC_AUTOC_FILLUP_ENTER))
-            {
-                fillups += '\n';
-            }
-            if (Checked(window, IDC_AUTOC_FILLUP_TAB))
-            {
-                fillups += '\t';
-            }
-            d.Send(SCI_AUTOCSETFILLUPS, 0, reinterpret_cast<LPARAM>(fillups.c_str()));
-            if (!d.style.completion)
-            {
-                d.Send(SCI_AUTOCCANCEL);
-            }
+            d.style.editOptions.swap(options);
+            d.style.autoIndent = Checked(window, IDC_AUTO_INDENT_TEXT);
         }
         else if (c->resource == IDD_CSV_OPTIONS)
         {

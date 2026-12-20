@@ -269,7 +269,7 @@ INT_PTR CALLBACK AboutProcedure(HWND window, UINT message, WPARAM w, LPARAM l)
 INT_PTR ShowStyleSettingsDialog(HWND, EditorDocument&, UINT);
 INT_PTR ShowEditorDialog(HWND owner, EditorDocument& document, UINT resource, bool bottomRight)
 {
-    if (resource == IDD_TABSETTINGS || resource == IDD_WORDWRAP || resource == IDD_AUTOCOMPLETION ||
+    if (resource == IDD_TABSETTINGS || resource == IDD_WORDWRAP || resource == IDD_EDIT_SETTINGS ||
         resource == IDD_CSV_OPTIONS)
     {
         return ShowStyleSettingsDialog(owner, document, resource);

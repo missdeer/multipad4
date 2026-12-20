@@ -31,7 +31,7 @@ The system integration dialog also configures the Explorer context menu, taskbar
 
 ### Responsiveness and DPI
 
-Long-line and selection statistics run incrementally; unfinished status fields show `...`. Automatic word completion scans nearby text within a time budget, while explicit completion retains its configured scope. Ordinary Count, Mark, and Find All use resumable Scintilla searches; results display 64 hits per page. Canceling or closing a search retires its work in the background with bounded outstanding jobs. Shutdown may still wait for outstanding I/O.
+Long-line and selection statistics run incrementally; unfinished status fields show `...`. Only LSP Client provides word completion. Without a connected server that supports completion, no suggestions appear. Ordinary Count, Mark, and Find All use resumable Scintilla searches; results display 64 hits per page. Canceling or closing a search retires its work in the background with bounded outstanding jobs. Shutdown may still wait for outstanding I/O.
 
 Autosave captures text in adaptive chunks and writes complete, consistent snapshots in the background. Tab/title refresh, status presentation, settings writes, theme enumeration, session capture, editing transforms, and RTF export also avoid repeated scans or copies. Measurements and their conditions are recorded in the [performance review](docs/PERFORMANCE_REVIEW.md), [ordinary search](docs/ORDINARY_SEARCH_STORAGE.md), [search cancellation](docs/SEARCH_CANCELLATION_PERFORMANCE.md), and [autosave](docs/AUTOSAVE_CAPTURE_PERFORMANCE.md) reports.
 

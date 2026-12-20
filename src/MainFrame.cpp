@@ -136,15 +136,6 @@ LRESULT MainFrame::Dispatch(UINT message, WPARAM w, LPARAM l, BOOL& handled)
         return OnDrop(message, w, l, handled);
     case WM_DOCUMENT_CHANGED:
         return OnChanged(message, w, l, handled);
-    case WM_COMPLETION_CONTINUE:
-        if (IsWindowEnabled() && !runtime.operationDepth && !runtime.inBackgroundWork && !CompletionInputPending())
-        {
-            if (auto* d = Active(); d && d->style.completionPending)
-            {
-                ProcessStyleBackground(*d, 1, true);
-            }
-        }
-        return 0;
     case WM_CLOSE_TAB:
         return OnCloseTab(message, w, l, handled);
     case WM_TAB_CONTEXT:
@@ -1464,7 +1455,7 @@ LRESULT MainFrame::OnChanged(UINT, WPARAM lightweight, LPARAM, BOOL&)
     if (!runtime.workTimerArmed && std::any_of(documents.begin(), documents.end(),
                                                [](const auto& d)
                                                {
-                                                   return d->style.occurrencePending || d->style.completionPending;
+                                                   return d->style.occurrencePending;
                                                }))
     {
         SetTimer(3, 30);

@@ -229,25 +229,34 @@ inline void RunEditScopeTests(EditorDocument &d) {
     require(SelectDocumentScheme(d, L"asm"));
     load("mov eax, 1");
     auto owner = GetAncestor(d.hwnd, GA_ROOT);
-    StyleDialogTest::Run(owner, d, IDD_AUTOCOMPLETION, [](HWND dialog) {
-        CheckRadioButton(dialog, IDC_ASM_LINE_COMMENT_SEMICOLON, IDC_ASM_LINE_COMMENT_AT, IDC_ASM_LINE_COMMENT_SLASH);
-        CheckDlgButton(dialog, IDC_AUTO_INSERT_SPACE_COMMENT, BST_UNCHECKED);
-    });
+    StyleDialogTest::Run(owner, d, IDD_EDIT_SETTINGS,
+                         [](HWND dialog)
+                         {
+                             CheckRadioButton(dialog, IDC_ASM_LINE_COMMENT_SEMICOLON, IDC_ASM_LINE_COMMENT_AT,
+                                              IDC_ASM_LINE_COMMENT_SLASH);
+                             CheckDlgButton(dialog, IDC_AUTO_INSERT_SPACE_COMMENT, BST_UNCHECKED);
+                         });
     ExecuteEditorCommand(d, IDM_EDIT_LINECOMMENT);
     require(d.Text() == "//mov eax, 1");
     d.Send(SCI_SELECTALL);
     ExecuteEditorCommand(d, IDM_EDIT_LINECOMMENT);
     require(d.Text() == "mov eax, 1");
-    StyleDialogTest::Run(owner, d, IDD_AUTOCOMPLETION,
-                         [](HWND dialog) { CheckDlgButton(dialog, IDC_AUTO_INSERT_SPACE_COMMENT, BST_CHECKED); });
+    StyleDialogTest::Run(owner, d, IDD_EDIT_SETTINGS,
+                         [](HWND dialog)
+                         {
+                             CheckDlgButton(dialog, IDC_AUTO_INSERT_SPACE_COMMENT, BST_CHECKED);
+                         });
     d.Send(SCI_SELECTALL);
     ExecuteEditorCommand(d, IDM_EDIT_LINECOMMENT);
     require(d.Text() == "// mov eax, 1");
     load("mov eax, 1");
-    StyleDialogTest::Run(owner, d, IDD_AUTOCOMPLETION, [](HWND dialog) {
-        CheckRadioButton(dialog, IDC_ASM_LINE_COMMENT_SEMICOLON, IDC_ASM_LINE_COMMENT_AT, IDC_ASM_LINE_COMMENT_SHARP);
-        CheckDlgButton(dialog, IDC_AUTO_INSERT_SPACE_COMMENT, BST_UNCHECKED);
-    });
+    StyleDialogTest::Run(owner, d, IDD_EDIT_SETTINGS,
+                         [](HWND dialog)
+                         {
+                             CheckRadioButton(dialog, IDC_ASM_LINE_COMMENT_SEMICOLON, IDC_ASM_LINE_COMMENT_AT,
+                                              IDC_ASM_LINE_COMMENT_SHARP);
+                             CheckDlgButton(dialog, IDC_AUTO_INSERT_SPACE_COMMENT, BST_UNCHECKED);
+                         });
     ExecuteEditorCommand(d, IDM_EDIT_LINECOMMENT);
     require(d.Text() == "# mov eax, 1");
     require(SelectDocumentScheme(d, L"bat"));
@@ -259,7 +268,7 @@ inline void RunEditScopeTests(EditorDocument &d) {
     require(d.Text() == "@rem @remember text");
     require(SelectDocumentScheme(d, L"cpp"));
     load("plain\n//existing");
-    d.style.completionOptions[IDC_AUTO_INSERT_SPACE_COMMENT] = 1;
+    d.style.editOptions[IDC_AUTO_INSERT_SPACE_COMMENT] = 1;
     ExecuteEditorCommand(d, IDM_EDIT_LINECOMMENT);
     require(d.Text() == "// plain\n//existing");
     require(SelectDocumentScheme(d, L"matlab"));

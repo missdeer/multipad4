@@ -8,13 +8,6 @@
 struct ConfigurationSnapshot;
 struct ThemeDefinition;
 struct LanguageDefinition;
-struct CompletionKeywordCache
-{
-    std::weak_ptr<const ConfigurationSnapshot> configuration;
-    const LanguageDefinition* lexer = nullptr;
-    int dialect = 0;
-    std::map<std::string, std::vector<std::string>, std::less<>> words;
-};
 struct EffectiveStyleInputs
 {
     std::shared_ptr<const ConfigurationSnapshot> base;
@@ -43,7 +36,7 @@ struct DocumentStyleState
     bool highlightBlockStyled = false;
     bool highlightBlockValid = false;
     intptr_t highlightBlockStart = -1, highlightBlockEnd = -1;
-    bool completion = true, completionIgnoreCase = false, autoIndent = true;
+    bool autoIndent = true;
     bool latex = false;
     int colorCalltip = 0;
     int fontKind = -1;
@@ -61,8 +54,7 @@ struct DocumentStyleState
     int longLineColumn = 80, longLineMode = 1;
     bool longLineEnabled = false;
     int appliedTabScheme = -1;
-    std::map<int, int> completionOptions;
-    std::wstring completionFillups = L";,()[]{}\\/";
+    std::map<int, int> editOptions;
     int markOccurrences = 1;
     std::wstring font = L"Consolas";
     int fontSize = 11;
@@ -78,15 +70,6 @@ struct DocumentStyleState
     size_t occurrences = 0;
     int occurrenceFlags = 0;
     bool occurrencePending = false;
-    bool completionPending = false;
-    uint64_t completionEpoch = 0;
-    intptr_t completionStart = 0, completionPosition = 0;
-    uint64_t completionRevision = 0;
-    std::weak_ptr<const ConfigurationSnapshot> completionConfiguration;
-    const LanguageDefinition* completionLexer = nullptr;
-    int completionDialect = 0;
-    std::weak_ptr<const ThemeDefinition> completionTheme;
-    std::shared_ptr<CompletionKeywordCache> completionKeywords;
     std::map<unsigned, std::wstring> overrides;
     bool pendingConfigure = false;
 };

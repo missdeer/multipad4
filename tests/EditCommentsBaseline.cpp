@@ -2,7 +2,7 @@
 // Comment syntax tables from pinned notepad4 EditAutoC.cpp; see THIRD_PARTY.md.
 #include "../src/EditComments.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
-#include "CompletionEngine.h"
+#include "EditStyleMasks.h"
 #include "EditSelection.h"
 #include "StyleManager.h"
 #include "resource.h"
@@ -54,8 +54,8 @@ std::string LineMarker(EditorDocument &d) {
     const auto *lexer = GetDocumentLexer(d);
     switch (lexer->rid) {
     case NP2LEX_ASM: {
-        int choice = d.style.completionOptions.contains(IDC_ASM_LINE_COMMENT_SEMICOLON)
-                         ? d.style.completionOptions.at(IDC_ASM_LINE_COMMENT_SEMICOLON)
+        int choice = d.style.editOptions.contains(IDC_ASM_LINE_COMMENT_SEMICOLON)
+                         ? d.style.editOptions.at(IDC_ASM_LINE_COMMENT_SEMICOLON)
                          : IDC_ASM_LINE_COMMENT_SEMICOLON;
         pwszComment = choice == IDC_ASM_LINE_COMMENT_SHARP   ? L"# "
                       : choice == IDC_ASM_LINE_COMMENT_SLASH ? L"//"
@@ -416,7 +416,7 @@ void BaselineToggleDocumentComment(EditorDocument &d, bool block) {
                            end - start >= static_cast<LRESULT>(pair.start.size() + pair.end.size()) &&
                            MarkerAt(text, static_cast<size_t>(end) - pair.end.size(), pair.end);
         d.Send(SCI_COLOURISE, 0, -1);
-        const auto &cache = GetCompletionCache(*GetDocumentLexer(d));
+        const auto& cache = GetEditStyleMasks(*GetDocumentLexer(d));
         bool commentSelection =
             cache.Test(cache.CommentStyleMask, static_cast<int>(d.Send(SCI_GETSTYLEINDEXAT, start)));
         for (auto position = start; commentSelection && position < end; position = d.Send(SCI_POSITIONAFTER, position))
@@ -476,8 +476,8 @@ void BaselineToggleDocumentComment(EditorDocument &d, bool block) {
     if (last > first && end == d.Send(SCI_POSITIONFROMLINE, last))
         --last;
     const bool forcedSpace = marker.back() == ' ';
-    const bool spaceAfter = forcedSpace || !d.style.completionOptions.contains(IDC_AUTO_INSERT_SPACE_COMMENT) ||
-                            d.style.completionOptions.at(IDC_AUTO_INSERT_SPACE_COMMENT) != 0;
+    const bool spaceAfter = forcedSpace || !d.style.editOptions.contains(IDC_AUTO_INSERT_SPACE_COMMENT) ||
+                            d.style.editOptions.at(IDC_AUTO_INSERT_SPACE_COMMENT) != 0;
     if (forcedSpace)
         marker.pop_back();
     bool remove = false, chosen = false;

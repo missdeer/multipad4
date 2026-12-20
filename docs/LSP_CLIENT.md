@@ -16,7 +16,7 @@ included in the plugin distribution.
 4. Save configuration, activate a source file, then choose LSP Client > Restart All LSP Servers.
    On subsequent editor launches, existing configuration enables LSP automatically;
    servers start when a matching source file is opened or activated. Stop disables
-   LSP for the rest of the editor session and restores built-in completion until
+   LSP and completion for the rest of the editor session until
    restarted manually. A restart reloads configuration and clears server errors.
    Automatic startup errors are logged and available in Status / Last Server Message.
 
@@ -76,8 +76,7 @@ only when needed and remove it afterward.
 Host extensions are documented in `plugins/PluginApi.h`. A plugin may consume
 an editor event before built-in handling; SCN_MODIFIED always reaches host
 revision bookkeeping. Legacy plugins keep their original notification contract.
-External completion ownership is per buffer and suppresses only the built-in
-completion generator, preserving indentation and paired-character behavior.
+Only the LSP client supplies completion suggestions. Indentation and paired-character behavior remain available without a server.
 
 Validation commands (MSVC build):
 
@@ -127,10 +126,10 @@ LSP TextEdit validation; the setting is restored when the list closes. The
 real-server regression types the object name character by character, allowing
 identifier suggestions to appear before typing the member-access dot.
 
-If completion falls back to editor keywords, check `LSPClient-client.log` for
+If suggestions stop appearing, check `LSPClient-client.log` for
 server failure. In local testing, the LLVM 24 development clangd recorded exits
 with `0xC000001D` during CodeComplete in FileBrowse.cpp; this is a server failure,
-and the plugin restores built-in completion afterward. Local Qt Creator clangd
+and suggestions are unavailable until a server reconnects. Local Qt Creator clangd
 22.1.8 is another installed server that can be selected using its absolute path.
 
 Completion candidates retain server filtering and ranking, including fuzzy matches
@@ -138,6 +137,6 @@ and filterText values that differ from display labels. Scintilla displays the
 returned list without an extra label-prefix filter; the original word start is
 tracked separately for items without an explicit TextEdit.
 
-LSP acceptance follows the editor's Enter/Tab completion options. Tentative or
+Enter or Tab accepts the selected LSP suggestion. Tentative or
 already-handled character notifications do not trigger requests, and the host's
 IME composition state suppresses both requests and late-arriving popup results.

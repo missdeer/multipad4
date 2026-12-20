@@ -197,7 +197,8 @@ inline void RunModelinePreferenceTests(MainFrame& frame, bool benchmark) {
             d.Send(SCI_SETUSETABS, !styles[i].tabsAsSpaces); d.Send(SCI_SETTABINDENTS, styles[i].tabIndents);
             d.Send(SCI_SETBACKSPACEUNINDENTS, styles[i].backspaceMask & 3); d.Send(SCI_SETWRAPMODE, styles[i].wrapMode);
             d.Send(SCI_SETEDGECOLUMN, 80); d.Send(SCI_SETEDGEMODE, EDGE_NONE); d.edgeMode = EDGE_LINE;
-            d.style.completion = false; d.style.markOccurrences = 0; ApplyFileVariables(d);
+            d.style.markOccurrences = 0;
+            ApplyFileVariables(d);
             d.Send(SCI_SETSEL, (std::min)(size_t(3), corpus[i].size()), 1);
             if (i == 1) d.Send(SCI_SETREADONLY, TRUE);
         }

@@ -8,21 +8,16 @@
 #include <chrono>
 #include "DialogResizeGrip.h"
 #include "StyleState.h"
-#include "CompletionEngine.h"
 #include "LexerDetection.h"
 #include "EditorDialogs.h"
-#include "LaTeXInput.h"
 #include "../3rdparty/notepad4/src/EditLexers/EditStyle.h"
-#include <imm.h>
 #include <shlwapi.h>
 #include "resource.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
 #include "LexerCatalog.h"
-#include <set>
 #include <cwctype>
 #include <mutex>
 #include <sstream>
-#include <unordered_map>
 namespace
 {
 COLORREF customColors[16]{};
@@ -1003,27 +998,10 @@ std::string Range(EditorDocument& d, LRESULT start, LRESULT end)
     text.resize(static_cast<size_t>(end - start));
     return text;
 }
-int CompletionOption(const EditorDocument& d, int id, int fallback = 1)
+int EditOption(const EditorDocument& d, int id, int fallback = 1)
 {
-    auto found = d.style.completionOptions.find(id);
-    return found == d.style.completionOptions.end() ? fallback : found->second;
-}
-int StyleCategory(const LanguageDefinition& lexer, int style)
-{
-    const auto& cache = GetCompletionCache(lexer);
-    if (cache.Test(cache.CommentStyleMask, style))
-    {
-        return 1;
-    }
-    if (cache.Test(cache.AllStringStyleMask, style))
-    {
-        return 2;
-    }
-    if (cache.Test(cache.PlainTextStyleMask, style))
-    {
-        return 3;
-    }
-    return 0;
+    auto found = d.style.editOptions.find(id);
+    return found == d.style.editOptions.end() ? fallback : found->second;
 }
 void GotoBlock(EditorDocument& d, int menu)
 {
@@ -1223,419 +1201,6 @@ void ToggleFoldLevels(EditorDocument& d, int wanted, bool defaults)
     }
     d.Send(SCI_SCROLLCARET);
 }
-bool LongCompletionLine(EditorDocument& d, LRESULT position)
-{
-    return d.Send(SCI_LINELENGTH, d.Send(SCI_LINEFROMPOSITION, position)) > 64 * 1024;
-}
-void QueueCompletion(EditorDocument& d)
-{
-    if (CompletionInputPending())
-    {
-        return;
-    }
-    const auto owner = GetAncestor(d.hwnd, GA_ROOT);
-    MSG queued{};
-    if (!PeekMessageW(&queued, owner, WM_COMPLETION_CONTINUE, WM_COMPLETION_CONTINUE, PM_NOREMOVE))
-    {
-        PostMessageW(owner, WM_COMPLETION_CONTINUE, 0, 0);
-    }
-}
-void Complete(EditorDocument& d, bool autoInsert = false)
-{
-    if (d.externalCompletion)
-    {
-        return;
-    }
-    if (d.Send(SCI_GETREADONLY) || d.Send(SCI_AUTOCACTIVE))
-    {
-        return;
-    }
-    EnsureDocumentStyleConfigured(d);
-    const auto requestRevision = d.style.revision, requestEpoch = d.completionEpoch;
-    const auto requestConfiguration = d.style.configuration;
-    const auto requestTheme = d.style.theme;
-    const auto requestDialect = d.style.resolvedDialect;
-    auto position = d.Send(SCI_GETCURRENTPOS), start = position;
-    auto& lexer = *GetDocumentLexer(d);
-    const auto& cache = GetCompletionCache(lexer);
-    const auto lineStart = d.Send(SCI_POSITIONFROMLINE, d.Send(SCI_LINEFROMPOSITION, position));
-    auto special = [](int ch)
-    {
-        return ch == '.' || ch == '#' || ch == '@' || ch == '<' || ch == '\\' || ch == ':' || ch == '$' || ch == '`' ||
-               ch == '\'' || ch == '%';
-    };
-    do
-    {
-        auto before = start;
-        start = d.Send(SCI_WORDSTARTPOSITION, before, TRUE);
-        bool nonWord = start == before;
-        before = d.Send(SCI_POSITIONBEFORE, start);
-        if (nonWord)
-        {
-            if (before + 1 != start)
-            {
-                break;
-            }
-            auto ch = static_cast<unsigned>(d.Send(SCI_GETCHARAT, before));
-            if (!cache.Word(ch) || special(static_cast<int>(ch)))
-            {
-                break;
-            }
-            start = before;
-        }
-        else
-        {
-            auto end = d.Send(SCI_WORDENDPOSITION, before, TRUE);
-            if (end == start)
-            {
-                break;
-            }
-        }
-    } while (start > lineStart);
-    int minimum = CompletionOption(d, IDC_AUTOC_MIN_WORD_LENGTH, 1);
-    if (position - start < minimum || (!autoInsert && position - start > 124))
-    {
-        d.style.completionPending = false;
-        return;
-    }
-    if (CompletionOption(d, IDC_AUTOC_ENGLISH_IME_ONLY, 0))
-    {
-        auto context = ImmGetContext(d.hwnd);
-        DWORD conversion = 0, sentence = 0;
-        bool native = context && ImmGetOpenStatus(context) && ImmGetConversionStatus(context, &conversion, &sentence) &&
-                      (conversion & IME_CMODE_NATIVE);
-        if (context)
-        {
-            ImmReleaseContext(d.hwnd, context);
-        }
-        if (native)
-        {
-            return;
-        }
-    }
-    auto prefix = Range(d, start, position);
-    auto styled = d.Send(SCI_GETENDSTYLED);
-    const bool continuePending = d.style.completionPending && d.style.completionStart == start;
-    if (!autoInsert && styled < position &&
-        (continuePending || position - styled > 64 * 1024 || LongCompletionLine(d, styled) ||
-         LongCompletionLine(d, position)))
-    {
-        auto& state = d.style;
-        if (GetFocus() != d.hwnd || d.completionComposing)
-        {
-            state.completionPending = false;
-            return;
-        }
-        state.completionPending = true;
-        state.completionStart = start;
-        state.completionPosition = position;
-        state.completionRevision = state.revision;
-        state.completionConfiguration = state.configuration;
-        state.completionLexer = &lexer;
-        state.completionDialect = state.resolvedDialect;
-        state.completionTheme = state.theme;
-        state.completionEpoch = d.completionEpoch;
-        PostMessageW(GetAncestor(d.hwnd, GA_ROOT), WM_DOCUMENT_CHANGED, 1, 0);
-        QueueCompletion(d);
-        return;
-    }
-    d.style.completionPending = false;
-    if (styled < position)
-    {
-        d.Send(SCI_COLOURISE, styled, position);
-    }
-    const bool rootNumber = !prefix.empty() && isdigit(static_cast<unsigned char>(prefix[0]));
-    const bool ignoreLexer = CompletionOption(d, IDC_AUTOC_ONLY_DOCUMENT_WORDS, 0) != 0 || rootNumber;
-    const bool ignoreCase = ignoreLexer || d.style.completionIgnoreCase;
-    std::set<std::string> words, foldedWords;
-    int category = StyleCategory(lexer, static_cast<int>(d.Send(SCI_GETSTYLEINDEXAT, max<LRESULT>(0, position - 1))));
-    if (category == 1 && !CompletionOption(d, IDC_AUTO_COMPLETE_INSIDE_COMMONT))
-    {
-        return;
-    }
-    if (category == 2 && !CompletionOption(d, IDC_AUTO_COMPLETE_INSIDE_STRING))
-    {
-        return;
-    }
-    if ((lexer.iLexer == SCLEX_NULL || category == 3) && !CompletionOption(d, IDC_AUTO_COMPLETE_INSIDE_PLAINTEXT))
-    {
-        return;
-    }
-    if (rootNumber)
-    {
-        int minimumNumber = CompletionOption(d, IDC_AUTOC_MIN_NUMBER_LENGTH, 3);
-        if (minimumNumber <= 0)
-        {
-            return;
-        }
-        if (prefix.size() > 1 && prefix[0] == '0' &&
-            (tolower(static_cast<unsigned char>(prefix[1])) == 'x' ||
-             tolower(static_cast<unsigned char>(prefix[1])) == 'b' ||
-             tolower(static_cast<unsigned char>(prefix[1])) == 'o'))
-        {
-            minimumNumber += 2;
-        }
-        if (prefix.size() < static_cast<size_t>(minimumNumber))
-        {
-            return;
-        }
-    }
-    auto accept = [&](const std::string& word)
-    {
-        if (word.size() < prefix.size())
-        {
-            return;
-        }
-        bool matches = true;
-        for (size_t i = 0; i < prefix.size(); ++i)
-        {
-            if (ignoreCase
-                    ? tolower(static_cast<unsigned char>(prefix[i])) != tolower(static_cast<unsigned char>(word[i]))
-                    : prefix[i] != word[i])
-            {
-                matches = false;
-                break;
-            }
-        }
-        if (matches && word.find_first_of("\r\n\t") == std::string::npos)
-        {
-            if (ignoreCase)
-            {
-                auto folded = word;
-                for (auto& ch : folded)
-                {
-                    if (static_cast<unsigned char>(ch) < 128)
-                    {
-                        ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
-                    }
-                }
-                if (!foldedWords.insert(std::move(folded)).second)
-                {
-                    return;
-                }
-            }
-            words.insert(word);
-        }
-    };
-    auto& state = d.style;
-    const auto keywordOwner = state.configuration ? state.configuration : CurrentConfiguration();
-    if (!state.completionKeywords || state.completionKeywords->configuration.lock() != keywordOwner ||
-        state.completionKeywords->lexer != &lexer || state.completionKeywords->dialect != state.resolvedDialect)
-    {
-        state.completionKeywords = std::make_shared<CompletionKeywordCache>();
-        state.completionKeywords->configuration = keywordOwner;
-        state.completionKeywords->lexer = &lexer;
-        state.completionKeywords->dialect = state.resolvedDialect;
-    }
-    auto& parsedKeywords = state.completionKeywords->words;
-    auto addKeywordList = [&](const char* list)
-    {
-        if (!list)
-        {
-            return;
-        }
-        auto found = parsedKeywords.find(std::string_view(list));
-        if (found == parsedKeywords.end())
-        {
-            std::istringstream stream(list);
-            std::string word;
-            std::vector<std::string> parsed;
-            while (stream >> word)
-            {
-                for (auto& ch : word)
-                {
-                    if (ch == '^')
-                    {
-                        ch = ' ';
-                    }
-                }
-                auto open = word.find('(');
-                if (open != std::string::npos)
-                {
-                    word.resize(open + 1);
-                    word += ')';
-                }
-                parsed.push_back(word);
-            }
-            found = parsedKeywords.emplace(std::string(list), std::move(parsed)).first;
-        }
-        for (const auto& word : found->second)
-        {
-            accept(word);
-        }
-    };
-    auto addLexer = [&](const LanguageDefinition& source)
-    {
-        for (unsigned i = 0; i < min<unsigned>(source.keywordCount, 16); ++i)
-        {
-            if (!((source.keywordAttr >> (i * 4)) & KeywordAttr_NoAutoComp))
-            {
-                addKeywordList(source.pszKeyWords[i]);
-            }
-        }
-    };
-    int contextResult = 0;
-    char documentPrefix = 0;
-    if (!CompletionOption(d, IDC_AUTOC_ONLY_DOCUMENT_WORDS, 0) && !prefix.empty() &&
-        !isdigit(static_cast<unsigned char>(prefix[0])))
-    {
-        int marker = start > lineStart ? static_cast<int>(d.Send(SCI_GETCHARAT, start - 1)) : 0;
-        int previous = start > lineStart + 1 ? static_cast<int>(d.Send(SCI_GETCHARAT, start - 2)) : 0;
-        if ((lexer.lexerAttr & LexerAttr_CppPreprocessor) && (marker == ' ' || marker == '\t'))
-        {
-            auto before = start - 1;
-            while (before > lineStart &&
-                   (d.Send(SCI_GETCHARAT, before) == ' ' || d.Send(SCI_GETCHARAT, before) == '\t'))
-            {
-                --before;
-            }
-            if (d.Send(SCI_GETCHARAT, before) == '#')
-            {
-                marker = '#';
-                previous = 0;
-            }
-        }
-        if (special(marker) || (previous == '<' && marker == '/') || (previous == '-' && marker == '>'))
-        {
-            auto at = marker == ':' ? d.Send(SCI_WORDSTARTPOSITION, start - 1, FALSE) : position;
-            int previousStyle = marker == ':' ? static_cast<int>(d.Send(SCI_GETSTYLEINDEXAT, at)) : 0;
-            contextResult = AddContextCompletionWords(d, static_cast<int>(d.Send(SCI_GETSTYLEINDEXAT, position)),
-                                                      previousStyle, marker, previous, addKeywordList);
-            if (contextResult == 2)
-            {
-                documentPrefix = static_cast<char>((marker == '/' || marker == '>') ? '<' : marker);
-            }
-        }
-    }
-    auto collectKeywords = [&]()
-    {
-        if (contextResult || ignoreLexer)
-        {
-            return;
-        }
-        if (lexer.iLexer != SCLEX_PHPSCRIPT)
-        {
-            addLexer(lexer);
-        }
-        const char* const* extra = DocumentCompletionExtraKeywords(d);
-        if (!extra && category == 1)
-        {
-            extra = cache.extraKeywords;
-        }
-        if (extra)
-        {
-            for (unsigned i = 0; i < 4; ++i)
-            {
-                addKeywordList(extra[i]);
-            }
-        }
-        int style = static_cast<int>(d.Send(SCI_GETSTYLEINDEXAT, max<LRESULT>(0, position - 1)));
-        if (lexer.iLexer == SCLEX_HTML || lexer.iLexer == SCLEX_PHPSCRIPT)
-        {
-            if (style >= SCE_STYLE_OFFSET_PHP)
-            {
-                addLexer(DocumentLanguage(d, "php"));
-            }
-            else if (style >= SCE_STYLE_OFFSET_CSS)
-            {
-                addLexer(DocumentLanguage(d, "css"));
-            }
-            else if (style >= SCE_STYLE_OFFSET_JS)
-            {
-                addLexer(DocumentLanguage(d, "javascript"));
-            }
-            else if (style >= SCE_HB_DEFAULT)
-            {
-                addLexer(DocumentLanguage(d, "vbscript"));
-            }
-        }
-        if (lexer.rid == NP2LEX_TYPESCRIPT)
-        {
-            addLexer(DocumentLanguage(d, "javascript"));
-        }
-        if (lexer.iLexer == SCLEX_PHPSCRIPT || lexer.iLexer == SCLEX_JAVASCRIPT || lexer.iLexer == SCLEX_MARKDOWN)
-        {
-            for (unsigned i = 0; i < 3 && i < DocumentLanguage(d, "html").keywordCount; ++i)
-            {
-                addKeywordList(DocumentLanguage(d, "html").pszKeyWords[i]);
-            }
-        }
-    };
-    collectKeywords();
-    bool latexRoot = d.style.latex && start > 0 && d.Send(SCI_GETCHARAT, start - 1) == '\\';
-    bool emojiRoot = d.style.latex && start > 1 && d.Send(SCI_GETCHARAT, start - 1) == ':' &&
-                     d.Send(SCI_GETCHARAT, start - 2) == '\\';
-    if (latexRoot || emojiRoot)
-    {
-        words.clear();
-        foldedWords.clear();
-        addKeywordList(emojiRoot ? EmojiInputSequenceString : LaTeXInputSequenceString);
-    }
-    auto collectDocument = [&]()
-    {
-        if (contextResult == 1 || latexRoot || emojiRoot || !CompletionOption(d, IDC_AUTOC_SCAN_DOCUMENT_WORDS))
-        {
-            return;
-        }
-        uint32_t ignored[8]{};
-        for (unsigned i = 0; i < 8; ++i)
-        {
-            ignored[i] = cache.IgnoreWordStyleMask[i];
-            if (category != 1 && !CompletionOption(d, IDC_SCAN_WORD_INSIDE_COMMONT))
-            {
-                ignored[i] |= cache.CommentStyleMask[i];
-            }
-            if (category != 2 && !CompletionOption(d, IDC_SCAN_WORD_INSIDE_STRING))
-            {
-                ignored[i] |= cache.AllStringStyleMask[i];
-            }
-            if (category != 3 && !CompletionOption(d, IDC_SCAN_WORD_INSIDE_PLAINTEXT))
-            {
-                ignored[i] |= cache.PlainTextStyleMask[i];
-            }
-        }
-        const auto configured = static_cast<UINT>(CompletionOption(d, IDC_AUTOC_SCAN_WORDS_TIMEOUT, 500));
-        AddDocumentCompletionWords(d, prefix, ignoreCase, documentPrefix,
-                                   autoInsert ? configured : (std::min)(configured, 4u), ignored, accept,
-                                   autoInsert ? SIZE_MAX : 128 * 1024);
-    };
-    collectDocument();
-    if (words.empty() && !latexRoot && !emojiRoot)
-    {
-        auto separator = prefix.find_last_of(":.#@<\\/->$%");
-        if (separator != std::string::npos && separator + 1 < prefix.size())
-        {
-            prefix.erase(0, separator + 1);
-            documentPrefix = 0;
-            collectKeywords();
-            collectDocument();
-        }
-    }
-    std::string list;
-    for (const auto& word : words)
-    {
-        if (!list.empty())
-        {
-            list += '\n';
-        }
-        list += word;
-    }
-    if (!autoInsert && (d.style.revision != requestRevision || d.completionEpoch != requestEpoch ||
-                        d.Send(SCI_GETCURRENTPOS) != position || GetFocus() != d.hwnd || d.completionComposing ||
-                        d.style.configuration != requestConfiguration || d.style.theme != requestTheme ||
-                        d.style.resolvedDialect != requestDialect || d.Send(SCI_GETSELECTIONS) != 1))
-    {
-        return;
-    }
-    if (!list.empty() && !(words.size() == 1 && words.begin()->size() == prefix.size()))
-    {
-        d.Send(SCI_AUTOCSETSEPARATOR, '\n');
-        d.Send(SCI_AUTOCSETIGNORECASE, ignoreCase);
-        d.Send(SCI_AUTOCSETORDER, SC_ORDER_PERFORMSORT);
-        d.Send(SCI_AUTOCSETCHOOSESINGLE, autoInsert);
-        d.Send(SCI_AUTOCSHOW, prefix.size(), reinterpret_cast<LPARAM>(list.c_str()));
-    }
-}
 } // namespace
 size_t DocumentSchemeCount()
 {
@@ -1657,16 +1222,6 @@ const LanguageDefinition& DocumentLanguage(const EditorDocument& document, const
         }
     }
     throw std::runtime_error("Unknown document language");
-}
-const char* const* DocumentCompletionExtraKeywords(const EditorDocument& document)
-{
-    auto snapshot = document.style.configuration ? document.style.configuration : CurrentConfiguration();
-    if (!snapshot || !snapshot->dialects)
-    {
-        return nullptr;
-    }
-    auto found = snapshot->dialects->pointers.find(document.style.resolvedDialect);
-    return found == snapshot->dialects->pointers.end() ? nullptr : found->second.data();
 }
 std::wstring DocumentGlobalStyleOverrides(const EditorDocument& document, unsigned index)
 {
@@ -1861,8 +1416,6 @@ void ConfigureDocumentStyle(EditorDocument& d)
             base, d.style.theme, selected, d.style.paletteDark, fonts, d.style.overrides, d.style.semanticOverrides});
     }
     // All validation and merging precedes publication and editor mutations.
-    d.style.completionPending = false;
-    d.style.completionKeywords.reset();
     d.style.configuration = std::move(effectiveSnapshot);
     d.style.resolvedScheme = selected;
     d.style.pendingConfigure = false;
@@ -2241,26 +1794,6 @@ void ConfigureDocumentStyle(EditorDocument& d)
     d.Send(SCI_SETFOLDMARGINCOLOUR, TRUE, defaults.back);
     d.Send(SCI_SETFOLDMARGINHICOLOUR, TRUE, defaults.back);
     d.Send(SCI_SETAUTOMATICFOLD, SC_AUTOMATICFOLD_SHOW | SC_AUTOMATICFOLD_CHANGE);
-    d.Send(SCI_AUTOCSETIGNORECASE, d.style.completionIgnoreCase);
-    d.Send(SCI_AUTOCSETMAXHEIGHT, CompletionOption(d, IDC_AUTOC_VISIBLE_ITEM_COUNT, 16));
-    std::string fillups;
-    if (CompletionOption(d, IDC_AUTOC_FILLUP_SPACE))
-    {
-        fillups += ' ';
-    }
-    if (CompletionOption(d, IDC_AUTOC_FILLUP_ENTER))
-    {
-        fillups += '\n';
-    }
-    if (CompletionOption(d, IDC_AUTOC_FILLUP_TAB))
-    {
-        fillups += '\t';
-    }
-    if (CompletionOption(d, IDC_AUTOC_FILLUP_PUNCTUATION))
-    {
-        fillups += files::ToUtf8(d.style.completionFillups);
-    }
-    d.Send(SCI_AUTOCSETFILLUPS, 0, reinterpret_cast<LPARAM>(fillups.c_str()));
     HighlightCurrentLine(d);
     d.Send(SCI_SETMOUSEDWELLTIME, 500);
     ApplyThemeEditorElements(d);
@@ -2612,8 +2145,7 @@ CommandState StyleCommandState(const EditorDocument* d, UINT id)
     case IDM_VIEW_FOLD_ALL:
     case IDM_VIEW_TABSETTINGS:
     case IDM_VIEW_WORDWRAPSETTINGS:
-    case IDM_VIEW_AUTOCOMPLETION_SETTINGS:
-    case IDM_EDIT_COMPLETEWORD:
+    case IDM_EDIT_SETTINGS:
         return {true, d != nullptr, false};
     case CMD_TAB_COMPLETION:
         return {true, d && !d->Send(SCI_GETREADONLY), false};
@@ -2651,8 +2183,6 @@ CommandState StyleCommandState(const EditorDocument* d, UINT id)
         return {true, d != nullptr, d && d->style.folding};
     case IDM_VIEW_MATCHBRACES:
         return {true, d != nullptr, d && d->style.matchBraces};
-    case IDM_VIEW_AUTOCOMPLETION_IGNORECASE:
-        return {true, d != nullptr, d && d->style.completionIgnoreCase};
     case IDM_VIEW_STYLE_THEME_DEFAULT:
         return {true, d != nullptr, d && !d->style.dark};
     case IDM_VIEW_STYLE_THEME_DARK:
@@ -2662,7 +2192,7 @@ CommandState StyleCommandState(const EditorDocument* d, UINT id)
     case IDM_VIEW_MARKOCCURRENCES_CASE:
     case IDM_VIEW_MARKOCCURRENCES_WORD:
     case IDM_VIEW_MARKOCCURRENCES_BOOKMARK:
-        return {true, d != nullptr, d && CompletionOption(*d, id, 0) != 0};
+        return {true, d != nullptr, d && EditOption(*d, id, 0) != 0};
     default:
         return {};
     }
@@ -2840,17 +2370,13 @@ bool ExecuteStyleCommand(HWND owner, EditorDocument& d, UINT id)
             d.Send(SCI_BRACEHIGHLIGHT, static_cast<WPARAM>(-1), -1);
         }
         break;
-    case IDM_VIEW_AUTOCOMPLETION_IGNORECASE:
-        d.style.completionIgnoreCase = !d.style.completionIgnoreCase;
-        d.Send(SCI_AUTOCSETIGNORECASE, d.style.completionIgnoreCase);
-        break;
     // Only accepted settings may be promoted to the frame's editor defaults.
     case IDM_VIEW_TABSETTINGS:
         return ShowEditorDialog(owner, d, IDD_TABSETTINGS) == IDOK;
     case IDM_VIEW_WORDWRAPSETTINGS:
         return ShowEditorDialog(owner, d, IDD_WORDWRAP) == IDOK;
-    case IDM_VIEW_AUTOCOMPLETION_SETTINGS:
-        return ShowEditorDialog(owner, d, IDD_AUTOCOMPLETION) == IDOK;
+    case IDM_EDIT_SETTINGS:
+        return ShowEditorDialog(owner, d, IDD_EDIT_SETTINGS) == IDOK;
     case IDM_SET_LATEX_INPUT_METHOD:
         d.style.latex = !d.style.latex;
         break;
@@ -2864,9 +2390,6 @@ bool ExecuteStyleCommand(HWND owner, EditorDocument& d, UINT id)
             d.Send(SCI_TAB, TAB_COMPLETION_DEFAULT | (d.style.latex ? TAB_COMPLETION_LATEX : 0));
         }
         break;
-    case IDM_EDIT_COMPLETEWORD:
-        Complete(d, true);
-        break;
     default:
         if (id == IDM_VIEW_MARKOCCURRENCES_OFF)
         {
@@ -2874,7 +2397,7 @@ bool ExecuteStyleCommand(HWND owner, EditorDocument& d, UINT id)
         }
         else if (id >= IDM_VIEW_MARKOCCURRENCES_CASE && id <= IDM_VIEW_MARKOCCURRENCES_BOOKMARK)
         {
-            d.style.completionOptions[id] = !CompletionOption(d, id, 0);
+            d.style.editOptions[id] = !EditOption(d, id, 0);
         }
         break;
     }
@@ -2884,12 +2407,6 @@ void HandleStyleNotification(EditorDocument& d, const SCNotification& n)
 {
     try
     {
-        if (n.nmhdr.code == SCN_FOCUSOUT)
-        {
-            d.style.completionPending = false;
-            ++d.completionEpoch;
-            return;
-        }
         if (n.nmhdr.code == SCN_ZOOM)
         {
             HighlightCurrentLine(d);
@@ -2952,67 +2469,6 @@ void HandleStyleNotification(EditorDocument& d, const SCNotification& n)
         }
         if (d.LargeFile())
         {
-            return;
-        }
-        if (n.nmhdr.code == SCN_AUTOCCHARDELETED)
-        {
-            d.Send(SCI_AUTOCCANCEL);
-            if (d.style.completion)
-            {
-                Complete(d);
-            }
-            return;
-        }
-        if (n.nmhdr.code == SCN_AUTOCSELECTION || n.nmhdr.code == SCN_USERLISTSELECTION)
-        {
-            if ((n.listCompletionMethod == SC_AC_NEWLINE && !CompletionOption(d, IDC_AUTOC_FILLUP_ENTER)) ||
-                (n.listCompletionMethod == SC_AC_TAB && !CompletionOption(d, IDC_AUTOC_FILLUP_TAB)))
-            {
-                d.Send(SCI_AUTOCCANCEL);
-                d.Send(n.listCompletionMethod == SC_AC_NEWLINE ? SCI_NEWLINE : SCI_TAB);
-                return;
-            }
-            if (!n.text)
-            {
-                return;
-            }
-            std::string text = n.text;
-            auto current = d.Send(SCI_GETCURRENTPOS);
-            auto open = text.find_first_of("([{<");
-            LRESULT offset = static_cast<LRESULT>(text.size());
-            if (open != std::string::npos)
-            {
-                auto next = current;
-                while (d.Send(SCI_GETCHARAT, next) == ' ' || d.Send(SCI_GETCHARAT, next) == '\t')
-                {
-                    ++next;
-                }
-                const auto brace = text[open];
-                offset = static_cast<LRESULT>(open + 1);
-                if (d.Send(SCI_GETCHARAT, next) == brace)
-                {
-                    text.resize(open);
-                    offset += next - current;
-                }
-                else
-                {
-                    char closing = brace == '(' ? ')' : static_cast<char>(brace + 2);
-                    if (d.Send(SCI_GETCHARAT, next) == closing && text.size() > open + 1 && text[open + 1] == closing)
-                    {
-                        text.resize(open + 1);
-                    }
-                }
-            }
-            d.Send(SCI_BEGINUNDOACTION);
-            d.Send(SCI_SETSEL, n.position, current);
-            d.Send(SCI_REPLACESEL, 0, reinterpret_cast<LPARAM>(text.c_str()));
-            d.Send(SCI_SETSEL, n.position + offset, n.position + offset);
-            d.Send(SCI_ENDUNDOACTION);
-            d.Send(SCI_AUTOCCANCEL);
-            if (n.listCompletionMethod == SC_AC_TAB && d.style.latex)
-            {
-                d.Send(SCI_TAB, TAB_COMPLETION_LATEX);
-            }
             return;
         }
         if (n.nmhdr.code == SCN_MARGINCLICK)
@@ -3250,31 +2706,16 @@ void HandleStyleNotification(EditorDocument& d, const SCNotification& n)
             {
                 if (n.ch == pairs[index].character)
                 {
-                    if (CompletionOption(d, pairs[index].control))
+                    if (EditOption(d, pairs[index].control))
                     {
                         ApplyDocumentAutoPair(d, n.ch, static_cast<int>(index));
                     }
                     return;
                 }
             }
-            auto position = d.Send(SCI_GETCURRENTPOS);
-            const auto* activeLexer = GetDocumentLexer(d);
-            if (n.ch == '>')
+            if (n.ch == '>' && EditOption(d, IDC_AUTO_CLOSE_TAGS))
             {
-                bool closed = ApplyDocumentAutoCloseTag(d, CompletionOption(d, IDC_AUTO_CLOSE_TAGS) != 0);
-                if (!closed && d.style.completion && d.Send(SCI_GETCHARAT, position - 2) == '-')
-                {
-                    Complete(d);
-                }
-                return;
-            }
-            bool directInput = n.characterSource == SC_CHARACTERSOURCE_DIRECT_INPUT;
-            bool allowedSource = directInput || (n.ch < 128 && !CompletionOption(d, IDC_AUTOC_ENGLISH_IME_ONLY, 0));
-            bool word = n.ch >= 0 && (n.ch < 128 ? GetCompletionCache(*activeLexer).Word(static_cast<unsigned>(n.ch))
-                                                 : d.Send(SCI_GETCHARACTERCLASS, n.ch) == 3);
-            if (d.style.completion && allowedSource && word)
-            {
-                Complete(d);
+                ApplyDocumentAutoCloseTag(d);
             }
         }
         if (n.nmhdr.code == SCN_UPDATEUI)
@@ -3304,10 +2745,6 @@ void HandleStyleNotification(EditorDocument& d, const SCNotification& n)
                 }
             } reset{updating};
             auto pos = d.Send(SCI_GETCURRENTPOS);
-            if (d.style.completionPending && (pos != d.style.completionPosition || GetFocus() != d.hwnd))
-            {
-                d.style.completionPending = false;
-            }
             if (d.style.matchBraces)
             {
                 auto brace = pos, match = d.Send(SCI_BRACEMATCH, brace, 0);
@@ -3327,8 +2764,8 @@ void HandleStyleNotification(EditorDocument& d, const SCNotification& n)
             }
             const auto needle =
                 d.style.markOccurrences && end > start && end - start <= 256 ? Range(d, start, end) : std::string{};
-            const int flags = (CompletionOption(d, IDM_VIEW_MARKOCCURRENCES_CASE, 0) ? SCFIND_MATCHCASE : 0) |
-                              (CompletionOption(d, IDM_VIEW_MARKOCCURRENCES_WORD, 0) ? SCFIND_WHOLEWORD : 0);
+            const int flags = (EditOption(d, IDM_VIEW_MARKOCCURRENCES_CASE, 0) ? SCFIND_MATCHCASE : 0) |
+                              (EditOption(d, IDM_VIEW_MARKOCCURRENCES_WORD, 0) ? SCFIND_WHOLEWORD : 0);
             if (d.style.occurrenceNeedle != needle || d.style.occurrenceRevision != d.style.revision ||
                 d.style.occurrenceFlags != flags)
             {
@@ -3516,20 +2953,14 @@ void DetectDocumentIndentation(EditorDocument& d)
     }
 }
 
-bool CompletionInputPending()
-{
-    MSG input{};
-    return (GetQueueStatus(QS_INPUT) & 0xffff0000) ||
-           PeekMessageW(&input, nullptr, WM_KEYFIRST, WM_KEYLAST, PM_NOREMOVE);
-}
-void ProcessStyleBackground(EditorDocument& d, unsigned budgetMilliseconds, bool allowLongLine)
+void ProcessStyleBackground(EditorDocument& d, unsigned budgetMilliseconds)
 {
     if (d.LargeFile() || !budgetMilliseconds)
     {
         return;
     }
     static thread_local bool processing = false;
-    if (processing || (!d.style.occurrencePending && !d.style.completionPending))
+    if (processing || !d.style.occurrencePending)
     {
         return;
     }
@@ -3542,75 +2973,6 @@ void ProcessStyleBackground(EditorDocument& d, unsigned budgetMilliseconds, bool
             value = false;
         }
     } resetProcessing{processing};
-    auto validCompletion = [&]
-    {
-        return d.style.completionPending && d.style.completion && !d.completionComposing && !d.Send(SCI_GETREADONLY) &&
-               d.Send(SCI_GETSELECTIONS) == 1 && GetFocus() == d.hwnd && d.completionEpoch == d.style.completionEpoch &&
-               d.style.revision == d.style.completionRevision &&
-               !d.style.completionConfiguration.owner_before(d.style.configuration) &&
-               !d.style.configuration.owner_before(d.style.completionConfiguration) &&
-               GetDocumentLexer(d) == d.style.completionLexer && d.style.resolvedDialect == d.style.completionDialect &&
-               !d.style.completionTheme.owner_before(d.style.theme) &&
-               !d.style.theme.owner_before(d.style.completionTheme) &&
-               d.Send(SCI_GETCURRENTPOS) == d.style.completionPosition &&
-               d.Send(SCI_WORDSTARTPOSITION, d.style.completionPosition, TRUE) >= d.style.completionStart;
-    };
-    if (d.style.completionPending)
-    {
-        if (!validCompletion())
-        {
-            d.style.completionPending = false;
-        }
-        else
-        {
-            const auto position = d.style.completionPosition, styled = d.Send(SCI_GETENDSTYLED);
-            const auto slice = static_cast<LRESULT>((std::min)(budgetMilliseconds, 16u)) * 4096;
-            if (styled < position)
-            {
-                // shortcut: long-line lexing is indivisible; use an interruptible lexer for a hard callback deadline.
-                if (LongCompletionLine(d, styled) && !allowLongLine)
-                {
-                    QueueCompletion(d);
-                    return;
-                }
-                auto end = (std::min)(position, styled + slice);
-                if (LongCompletionLine(d, styled))
-                {
-                    end = d.Send(SCI_GETLINEENDPOSITION, d.Send(SCI_LINEFROMPOSITION, styled));
-                }
-                else if (LongCompletionLine(d, end))
-                {
-                    const auto line = d.Send(SCI_LINEFROMPOSITION, end);
-                    end = d.Send(SCI_POSITIONFROMLINE, line) - 1;
-                    // Include an empty preceding line's LF so the next slice can reach the long line.
-                    end = (std::max)(end, styled + 1);
-                }
-                d.Send(SCI_COLOURISE, styled, end);
-            }
-            if (validCompletion() && d.Send(SCI_GETENDSTYLED) >= position)
-            {
-                d.style.completionPending = false;
-                try
-                {
-                    Complete(d);
-                }
-                catch (const std::exception& error)
-                {
-                    d.Send(SCI_AUTOCCANCEL);
-                    d.Send(SCI_CALLTIPCANCEL);
-                    OutputDebugStringA("MultiPad4 completion failed: ");
-                    OutputDebugStringA(error.what());
-                    OutputDebugStringA("\n");
-                    MessageBeep(MB_ICONERROR);
-                }
-            }
-            if (d.style.completionPending)
-            {
-                QueueCompletion(d);
-            }
-            return;
-        }
-    }
     if (d.style.revision != d.style.occurrenceRevision)
     {
         d.style.occurrencePending = false;
@@ -3664,7 +3026,7 @@ void ProcessStyleBackground(EditorDocument& d, unsigned budgetMilliseconds, bool
         const auto matchEnd = d.Send(SCI_GETTARGETEND);
         d.Send(SCI_INDICATORFILLRANGE, found, matchEnd - found);
         ++state.occurrences;
-        if (CompletionOption(d, IDM_VIEW_MARKOCCURRENCES_BOOKMARK, 0))
+        if (EditOption(d, IDM_VIEW_MARKOCCURRENCES_BOOKMARK, 0))
         {
             d.Send(SCI_MARKERADD, d.Send(SCI_LINEFROMPOSITION, found), 0);
         }

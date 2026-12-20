@@ -39,35 +39,13 @@ std::shared_ptr<ConfigurationSnapshot> Decode(const ConfigurationXmlNode& root)
     }
     auto result = std::make_shared<ConfigurationSnapshot>();
     auto commandLanguages = std::make_shared<std::map<int, int>>();
-    auto dialects = std::make_shared<ConfigurationDialects>();
     result->version = ++nextSnapshotVersion;
     std::set<std::string> ids;
     for (const auto& node : root.children)
     {
+        // Older language files may still contain unused completion data.
         if (node.name == L"dialectCompletion")
         {
-            int command = static_cast<int>(ConfigurationInteger(node.Attribute(L"command"), 65535));
-            if (!dialects->words.emplace(command, std::array<std::optional<std::string>, 4>{}).second)
-            {
-                throw std::runtime_error("Duplicate dialect");
-            }
-            std::set<unsigned> slots;
-            for (const auto& slot : node.children)
-            {
-                unsigned i = static_cast<unsigned>(ConfigurationInteger(slot.Attribute(L"index"), 3));
-                if (!slots.insert(i).second)
-                {
-                    throw std::runtime_error("Duplicate dialect slot");
-                }
-                if (slot.Attribute(L"null") != L"true")
-                {
-                    dialects->words[command][i] = ConfigurationUtf8(slot.text);
-                }
-            }
-            if (slots.size() != 4)
-            {
-                throw std::runtime_error("Incomplete dialect keywords");
-            }
             continue;
         }
         if (node.name != L"language")
@@ -325,23 +303,6 @@ std::shared_ptr<ConfigurationSnapshot> Decode(const ConfigurationXmlNode& root)
         {
             throw std::runtime_error("Missing style definition");
         }
-        std::set<unsigned> extraSlots;
-        for (const auto& slot : node.Child(L"completionExtras").children)
-        {
-            unsigned i = static_cast<unsigned>(ConfigurationInteger(slot.Attribute(L"index"), 3));
-            if (!extraSlots.insert(i).second)
-            {
-                throw std::runtime_error("Duplicate completion slot");
-            }
-            if (slot.Attribute(L"null") != L"true")
-            {
-                language->extraWords[i] = ConfigurationUtf8(slot.text);
-            }
-        }
-        if (extraSlots.size() != 4)
-        {
-            throw std::runtime_error("Missing completion slots");
-        }
         std::set<std::string> categories;
         for (const auto& category : node.Child(L"categories").children)
         {
@@ -398,10 +359,6 @@ std::shared_ptr<ConfigurationSnapshot> Decode(const ConfigurationXmlNode& root)
         {
             rules << (word ? "value:" + *word : "null") << '\0';
         }
-        for (const auto& word : language->extraWords)
-        {
-            rules << (word ? "value:" + *word : "null") << '\0';
-        }
         language->rulesVersion = Hash(rules.str());
         language->Seal();
         result->languages[index] = language;
@@ -419,32 +376,11 @@ std::shared_ptr<ConfigurationSnapshot> Decode(const ConfigurationXmlNode& root)
     {
         result->rulesVersion = Hash(std::to_string(language->rulesVersion) + language->id, result->rulesVersion);
     }
-    for (auto& [command, words] : dialects->words)
-    {
-        auto& pointers = dialects->pointers[command];
-        for (size_t i = 0; i < 4; ++i)
-        {
-            pointers[i] = words[i] ? words[i]->c_str() : nullptr;
-        }
-    }
     result->commandLanguages = std::move(commandLanguages);
-    result->dialects = std::move(dialects);
     return result;
 }
 void ValidateBinding(const ConfigurationSnapshot& candidate, const ConfigurationSnapshot& defaults)
 {
-    if (candidate.dialects->words.size() != defaults.dialects->words.size())
-    {
-        throw std::runtime_error("Unsupported dialect bindings");
-    }
-    for (const auto& [command, words] : candidate.dialects->words)
-    {
-        (void)words;
-        if (!defaults.dialects->words.contains(command))
-        {
-            throw std::runtime_error("Unknown dialect");
-        }
-    }
     for (size_t i = 0; i < 90; ++i)
     {
         const auto& a = *candidate.languages[i];
@@ -489,20 +425,8 @@ std::shared_ptr<ConfigurationSnapshot> BuildGeneratedDefaults()
 {
     auto result = std::make_shared<ConfigurationSnapshot>();
     auto commandLanguages = std::make_shared<std::map<int, int>>();
-    auto dialects = std::make_shared<ConfigurationDialects>();
     result->version = ++nextSnapshotVersion;
     result->rulesVersion = multipad4::generated::kSnapshotRulesVersion;
-    for (const auto& srcDialect : multipad4::generated::kDialects)
-    {
-        auto& dst = dialects->words[srcDialect.command];
-        auto& ptrs = dialects->pointers[srcDialect.command];
-        for (size_t i = 0; i < 4; ++i)
-        {
-            multipad4::generated::AssignOptionalText(dst[i], srcDialect.slots[i]);
-            const auto& word = dst[i];
-            ptrs[i] = word ? word->c_str() : nullptr;
-        }
-    }
     for (size_t index = 0; index < multipad4::generated::kLanguages.size(); ++index)
     {
         const auto& src = multipad4::generated::kLanguages[index];
@@ -543,10 +467,6 @@ std::shared_ptr<ConfigurationSnapshot> BuildGeneratedDefaults()
         {
             multipad4::generated::AssignOptionalText(language->keywords[i], src.keywords[i]);
         }
-        for (size_t i = 0; i < 4; ++i)
-        {
-            multipad4::generated::AssignOptionalText(language->extraWords[i], src.extraWords[i]);
-        }
         language->Styles.reserve(src.styleCount);
         for (size_t i = 0; i < src.styleCount; ++i)
         {
@@ -586,7 +506,6 @@ std::shared_ptr<ConfigurationSnapshot> BuildGeneratedDefaults()
         result->catalog[index] = language.get();
     }
     result->commandLanguages = std::move(commandLanguages);
-    result->dialects = std::move(dialects);
     return result;
 }
 #endif
@@ -751,11 +670,6 @@ void LanguageDefinition::Seal()
     {
         const auto& value = keywords[i];
         pszKeyWords[i] = value ? value->c_str() : nullptr;
-    }
-    for (size_t i = 0; i < 4; ++i)
-    {
-        const auto& value = extraWords[i];
-        completionExtras[i] = value ? value->c_str() : nullptr;
     }
     for (auto& style : Styles)
     {
@@ -932,16 +846,6 @@ bool ReloadLanguageConfiguration(const std::filesystem::path& file)
         }
         return false;
     }
-}
-const char* const* ConfigurationDialectWords(int command)
-{
-    auto snapshot = CurrentConfiguration();
-    if (!snapshot || !snapshot->dialects)
-    {
-        return nullptr;
-    }
-    auto found = snapshot->dialects->pointers.find(command);
-    return found == snapshot->dialects->pointers.end() ? nullptr : found->second.data();
 }
 #ifdef MULTIPAD4_TESTING
 std::shared_ptr<const ConfigurationSnapshot> DecodeEmbeddedLanguagesXmlForTest()

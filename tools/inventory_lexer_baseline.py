@@ -83,7 +83,7 @@ def inventory():
         style_count += len(styles)
         keyword_count += len(words)
     consumers = []
-    pattern = re.compile(r"\b(?:lex[A-Z]\w*|lex2ndTextFile|lexerCatalog|LanguageDefinition|LanguageStyle|LanguageCatalog|EDITLEXER|EDITSTYLE|LPCEDITLEXER|PEDITLEXER|NP2LEX_\w+|NP2STYLE_\w+|GetDocumentLexer|GetCompletionCache|GetCompletionExtraKeywords)\b")
+    pattern = re.compile(r"\b(?:lex[A-Z]\w*|lex2ndTextFile|lexerCatalog|LanguageDefinition|LanguageStyle|LanguageCatalog|EDITLEXER|EDITSTYLE|LPCEDITLEXER|PEDITLEXER|NP2LEX_\w+|NP2STYLE_\w+|GetDocumentLexer|GetEditStyleMasks)\b")
     for path in sorted((ROOT / "src").glob("*")):
         if path.suffix not in {".h", ".cpp"}:
             continue
@@ -96,7 +96,7 @@ def inventory():
     rules = {
         "src/StyleManager.cpp": ["SchemeFilename", "ResolveScheme", "SchemeForCommand", "Dialect", "SelectDocumentScheme", "LoadStylePreferences", "SaveStylePreferences"],
         "src/Session.cpp": ["Scheme", "Dialect", "Style"],
-        "src/CompletionEngine.cpp": ["kwDoxyDoc", "kwXmlSchema", "kwXmlStylesheet", "kwApache", "kwPList", "Initialize"],
+        "src/EditStyleMasks.cpp": ["Initialize"],
         "src/LexerDetection.cpp": ["Detect", "MatchCPPKeyword"],
     }
     bindings = []

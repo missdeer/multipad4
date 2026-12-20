@@ -719,10 +719,8 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id)
         frame.Open(frame.settings.path);
         break;
     case CMD_ESCAPE:
-        if (auto* d = frame.Active(); d && (d->style.completionPending || d->Send(SCI_AUTOCACTIVE)))
+        if (auto* d = frame.Active(); d && d->Send(SCI_AUTOCACTIVE))
         {
-            d->style.completionPending = false;
-            ++d->completionEpoch;
             d->Send(SCI_AUTOCCANCEL);
         }
         else if (d && d->Send(SCI_CALLTIPACTIVE))
@@ -864,8 +862,6 @@ void InitializeFramePreferences(MainFrame& frame)
     style.textFont = frame.settings.ReadString(L"Editor Defaults", L"TextFont");
     style.codeFontSize = readStyleInt(L"CodeFontSize", 11);
     style.textFontSize = readStyleInt(L"TextFontSize", 11);
-    style.completion = readStyleInt(L"Completion", 1) != 0;
-    style.completionIgnoreCase = readStyleInt(L"IgnoreCase", 0) != 0;
     style.autoIndent = readStyleInt(L"AutoIndent", 1) != 0;
     style.latex = readStyleInt(L"LaTeX", 0) != 0;
     style.folding = readStyleInt(L"Folding", 1) != 0;
@@ -899,23 +895,14 @@ void InitializeFramePreferences(MainFrame& frame)
             frame.searchDialog.savedPosition = rect;
         }
     }
-    style.completionFillups = frame.settings.ReadString(L"Editor Defaults", L"CompletionFillups", L";,()[]{}\\/");
-    for (int id = 100; id <= 403; ++id)
+    // Keep the old INI keys for the editing and occurrence options.
+    for (int id : EditorOptionIds)
     {
         auto key = L"Completion" + std::to_wstring(id);
         auto value = frame.settings.ReadString(L"Editor Defaults", key.c_str());
         if (!value.empty())
         {
-            style.completionOptions[id] = _wtoi(value.c_str());
-        }
-    }
-    for (int id : {IDM_VIEW_MARKOCCURRENCES_CASE, IDM_VIEW_MARKOCCURRENCES_WORD, IDM_VIEW_MARKOCCURRENCES_BOOKMARK})
-    {
-        auto key = L"Completion" + std::to_wstring(id);
-        auto value = frame.settings.ReadString(L"Editor Defaults", key.c_str());
-        if (!value.empty())
-        {
-            style.completionOptions[id] = _wtoi(value.c_str());
+            style.editOptions[id] = _wtoi(value.c_str());
         }
     }
     frame.toolbarVisible = frame.settings.Get(IDM_VIEW_TOOLBAR, 1) != 0;
@@ -1102,8 +1089,6 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
     writeStyle(L"Dark", style.dark);
     writeStyle(L"FontSize", style.fontSize);
     writeStyle(L"FontKind", style.fontKind);
-    writeStyle(L"Completion", style.completion);
-    writeStyle(L"IgnoreCase", style.completionIgnoreCase);
     writeStyle(L"AutoIndent", style.autoIndent);
     writeStyle(L"LaTeX", style.latex);
     writeStyle(L"Folding", style.folding);
@@ -1147,8 +1132,7 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
     writeStyle(L"WrapSymbolsShown", style.wrapSymbolsShown);
     writeStyle(L"CsvOptions", style.csvOptions);
     writeStyle(L"CsvConfigured", style.csvConfigured);
-    frame.settings.WriteString(L"Editor Defaults", L"CompletionFillups", style.completionFillups);
-    for (const auto& [id, value] : style.completionOptions)
+    for (const auto& [id, value] : style.editOptions)
     {
         writeStyle((L"Completion" + std::to_wstring(id)).c_str(), value);
     }
@@ -1225,18 +1209,14 @@ void RememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UINT comma
             }
         }
     }
-    if (command == IDM_VIEW_AUTOCOMPLETION_SETTINGS || command == IDM_VIEW_AUTOCOMPLETION_IGNORECASE ||
-        command == IDM_SET_LATEX_INPUT_METHOD)
+    if (command == IDM_EDIT_SETTINGS || command == IDM_SET_LATEX_INPUT_METHOD)
     {
         auto* active = frame.Active();
         for (auto& other : frame.documents)
         {
-            other->style.completion = style.completion;
-            other->style.completionIgnoreCase = style.completionIgnoreCase;
             other->style.autoIndent = style.autoIndent;
             other->style.latex = style.latex;
-            other->style.completionFillups = style.completionFillups;
-            other->style.completionOptions = style.completionOptions;
+            other->style.editOptions = style.editOptions;
             if (other.get() == active || other.get() == &d)
             {
                 ConfigureDocumentStyle(*other);
