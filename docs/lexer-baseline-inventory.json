@@ -5338,19 +5338,19 @@
           ]
         },
         {
-          "line": 3461,
+          "line": 3463,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 3465,
+          "line": 3467,
           "symbols": [
             "lexerCatalog"
           ]
         },
         {
-          "line": 3550,
+          "line": 3552,
           "symbols": [
             "GetDocumentLexer"
           ]
@@ -5465,7 +5465,7 @@
   "applicationBindings": [
     {
       "path": "src/StyleManager.cpp",
-      "sha256": "826ca1c9b2fb174838c9bd464327872a2b34a28268312a1448f913468c8664c9",
+      "sha256": "c78174a22dce2438f7c8173612a14e69323b781e96a17e0b766e2f8e83c293ea",
       "rules": [
         {
           "line": 220,
@@ -5600,15 +5600,15 @@
           "text": "bool SaveStylePreferences(AppSettings& settings, bool onlyIfDirty)"
         },
         {
-          "line": 3480,
+          "line": 3482,
           "text": "void SaveStylePreferences(const std::filesystem::path& path)"
         },
         {
-          "line": 3486,
+          "line": 3488,
           "text": "    if (!SaveStylePreferences(settings, false))"
         },
         {
-          "line": 3550,
+          "line": 3552,
           "text": "               GetDocumentLexer(d) == d.style.completionLexer && d.style.resolvedDialect == d.style.completionDialect &&"
         }
       ]
