@@ -314,13 +314,22 @@ inline void RunConfigurationFeatureTests(MainFrame& frame, const std::filesystem
     auto validSelection = first->Send(SCI_GETELEMENTCOLOUR, SC_ELEMENT_SELECTION_BACK);
     bool invalidStyleRejected = false;
     first->style.semanticOverrides["cpp.number"] = L"unknown-property:1";
-    try {
-        ConfigureDocumentStyle(*first);
-    } catch (const std::exception&) {
+    MarkDocumentStylePending(*first);
+    try
+    {
+        EnsureDocumentStyleConfigured(*first);
+    }
+    catch (const std::runtime_error&)
+    {
         invalidStyleRejected = true;
     }
     require(invalidStyleRejected && first->style.configuration == validStyleSnapshot &&
             first->Send(SCI_GETELEMENTCOLOUR, SC_ELEMENT_SELECTION_BACK) == validSelection);
+    require(first->style.pendingConfigure);
+    first->style.semanticOverrides["cpp.number"] = L"fore:#010203";
+    EnsureDocumentStyleConfigured(*first);
+    require(!first->style.pendingConfigure && first->style.configuration != validStyleSnapshot &&
+            first->Send(SCI_STYLEGETFORE, SCE_C_NUMBER) == RGB(1, 2, 3));
     first->style.overrides.clear();
     first->style.semanticOverrides.clear();
     ConfigureDocumentStyle(*first);
