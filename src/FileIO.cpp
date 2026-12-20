@@ -1378,6 +1378,7 @@ Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const 
     std::string_view sampleView;
     size_t validatedSample = 0;
     Encoding encoding = forced.value_or(Encoding::Utf8);
+    const bool strictUtf8 = options.fallback == Encoding::Utf8 || options.fallback == Encoding::Utf8Bom;
     bool declared = false;
     if (!forced)
     {
@@ -1451,16 +1452,20 @@ Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const 
                                                    stats->validationBytes += bytes.size();
                                                }
                                                Validate(bytes);
-                                               validatedSample = count;
                                            }
                                            else
                                            {
                                                ValidateEncoding(bytes, candidate);
                                            }
+                                           validatedSample = count;
                                            return Text{{}, candidate};
                                        },
                                        input.size % 2 == 0)
                                .encoding;
+                if (strictUtf8 && encoding == Latin1)
+                {
+                    Fail("Invalid UTF-8.");
+                }
             }
         }
     }
@@ -1556,8 +1561,7 @@ Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const 
             }
             if (!validUtf8(text))
             {
-                if (encoding == Encoding::Utf8Bom || options.fallback == Encoding::Utf8 ||
-                    options.fallback == Encoding::Utf8Bom)
+                if (encoding == Encoding::Utf8Bom || strictUtf8)
                 {
                     Fail("Invalid UTF-8.");
                 }
@@ -1585,9 +1589,18 @@ Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const 
         }
     }
     const unsigned finalPage = CodePage(encoding);
+    bool retryAsLatin1 =
+        !forced && !declared && encoding == options.fallback && encoding >= Encoding::Ansi && encoding != Latin1;
     const bool streamingStateful =
         finalPage == CP_UTF7 || finalPage == 50220 || finalPage == 50221 || finalPage == 50222;
-    for (unsigned long long offset = 0; offset < input.size;)
+    size_t validationStart = 0;
+    if (retryAsLatin1 && !rollbackCandidate && sampleStillValid && validatedSample < input.size)
+    {
+        // Decode one window atomically, or resume validation after the already checked probe.
+        sampleStillValid = false;
+        validationStart = input.size > ConversionChunk + SampleLookahead ? validatedSample : 0;
+    }
+    for (unsigned long long offset = validationStart; offset < input.size;)
     {
         if (options.cancel && options.cancel->load(std::memory_order_relaxed))
         {
@@ -1631,13 +1644,49 @@ Encoding ReadChunksImpl(MappedInput& input, const ChunkConsumer& consume, const 
         else
         {
             Text decoded;
+            try
             {
+                // A non-transactional consumer cannot undo earlier chunks.
+                if (retryAsLatin1 && !rollbackCandidate && count < input.size)
+                {
+                    ReadTimer timer(stats ? &stats->validationMs : nullptr);
+                    if (stats)
+                    {
+                        stats->validationBytes += count;
+                    }
+                    ValidateEncoding(bytes, encoding);
+                    offset += count;
+                    if (offset == input.size)
+                    {
+                        retryAsLatin1 = false;
+                        offset = 0;
+                    }
+                    continue;
+                }
                 ReadTimer timer(stats ? &stats->decodeMs : nullptr);
                 if (stats)
                 {
                     stats->decodedBytes += bytes.size();
                 }
                 decoded = Decode(bytes, encoding, offset == 0);
+            }
+            catch (const InvalidByteSequence&)
+            {
+                if (!retryAsLatin1)
+                {
+                    throw;
+                }
+#ifdef MULTIPAD4_SEARCH_TEST_HOOKS
+                input.ResetPipeline();
+#endif
+                if (rollbackCandidate && offset)
+                {
+                    rollbackCandidate();
+                }
+                encoding = Latin1;
+                retryAsLatin1 = false;
+                offset = 0;
+                continue;
             }
             deliver(decoded.utf8);
         }

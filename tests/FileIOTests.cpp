@@ -4,6 +4,7 @@
 #include "EncodingAliasTests.h"
 #include <windows.h>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <stdexcept>
 void Require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
@@ -102,14 +103,15 @@ int wmain(int argc, wchar_t** argv) {
                 Require(rejected && delivered == 0, "Automatic UTF8 BOM delivered bytes before full validation");
             }
         }
+        for (const size_t prefix : {0u, 17u * 1024 * 1024})
         {
-            std::string invalidAutoUtf8 = std::string(17 * 1024 * 1024, 'a'); invalidAutoUtf8.back() = '\xFF';
+            const auto invalidAutoUtf8 = std::string(prefix, 'a') + "\xFF";
             { std::ofstream out(path, std::ios::binary); out.write(invalidAutoUtf8.data(), invalidAutoUtf8.size()); }
             for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped}) {
                 files::ReadOptions options{true, true, files::Encoding::Utf8, backend};
                 size_t delivered = 0; bool rejected = false;
                 try { files::ReadChunks(path, [&](auto value) { delivered += value.size(); }, options); } catch (const std::runtime_error&) { rejected = true; }
-                Require(rejected && delivered == 0, "Public ReadChunks delivered bytes before trailing auto-UTF8 failure");
+                Require(rejected && delivered == 0, "Strict UTF-8 fallback accepted or delivered invalid data");
             }
         }
         {
@@ -186,8 +188,60 @@ int wmain(int argc, wchar_t** argv) {
             const auto probeText = std::string(1024 * 1024 - 1, 'x') + "も\nShift JIS";
             files::WriteAtomic(path, {probeText, shiftJis});
             std::string actual;
-            const auto encoding = files::ReadChunks(path, [&](std::string_view chunk) { actual += chunk; }, {false, false, shiftJis});
+            files::ReadStats probeStats;
+            const auto append = [&](std::string_view chunk)
+            {
+                actual += chunk;
+            };
+            const auto encoding = files::ReadChunks(path, append, {false, false, shiftJis}, {}, &probeStats);
+            Require(probeStats.validationBytes == 1024 * 1024, "Single-window fallback revalidated Shift-JIS");
             Require(encoding == shiftJis && actual == probeText, "DBCS character split at encoding probe boundary");
+            // The probe can accept Shift-JIS and still encounter an invalid final lead byte.
+            {
+                std::ofstream out(path, std::ios::binary | std::ios::app);
+                out << std::string(16 * 1024 * 1024, 'a') << '\x81';
+            }
+            actual.clear();
+            Require(files::ReadChunks(path, append, {false, false, shiftJis}) == files::Latin1 &&
+                        actual == files::ReadWithEncoding(path, files::Latin1).utf8,
+                    "A late Shift-JIS error left a partial candidate");
+            // A dangling Shift-JIS lead byte also invalidates UTF-8. Cross both the probe and decode boundaries.
+            for (const size_t prefix : {0u, 17u * 1024 * 1024})
+            {
+                const auto raw = std::string(prefix, 'a') + "\x81";
+                {
+                    std::ofstream out(path, std::ios::binary);
+                    out.write(raw.data(), raw.size());
+                }
+                for (auto backend : {files::ReadBackend::Buffered, files::ReadBackend::Mapped})
+                {
+                    for (bool transactional : {false, true})
+                    {
+                        std::string output;
+                        int rollbacks = 0;
+                        std::function<void()> reset;
+                        if (transactional)
+                        {
+                            reset = [&]
+                            {
+                                Require(!output.empty(), "Reset an empty candidate");
+                                output.clear();
+                                ++rollbacks;
+                            };
+                        }
+                        const auto selected = files::ReadChunks(path,
+                                                                [&](std::string_view chunk)
+                                                                {
+                                                                    output += chunk;
+                                                                },
+                                                                {false, false, shiftJis, backend}, {}, nullptr, reset);
+                        Require(selected == files::Latin1 && output == std::string(prefix, 'a') + "\xC2\x81",
+                                "Invalid UTF-8 and Shift-JIS did not fall back losslessly");
+                        Require(rollbacks == (transactional && prefix ? 2 : 0),
+                                "Unexpected rollback count for UTF-8 and Shift-JIS candidates");
+                    }
+                }
+            }
         }
         {
             files::DbcsLeadTable lut;
