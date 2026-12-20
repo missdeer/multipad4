@@ -1,4 +1,5 @@
 #include "DirectoryWatch.h"
+#include "WinWindow.h"
 #include <psapi.h>
 #include <fstream>
 #include <stdexcept>
@@ -86,6 +87,28 @@ DWORD FileLinkCount(const std::filesystem::path& path) {
     Require(ok != FALSE);
     return info.nNumberOfLinks;
 }
+class IdentityHook
+{
+    HANDLE release;
+
+  public:
+    IdentityHook(DirectoryWatch::IdentityQueryHook hook, void* context, HANDLE gate = nullptr) : release(gate)
+    {
+        DirectoryWatch::SetIdentityQueryHookForTest(hook, context);
+    }
+    IdentityHook(const IdentityHook&) = delete;
+    IdentityHook& operator=(const IdentityHook&) = delete;
+    ~IdentityHook()
+    {
+        if (release)
+        {
+            SetEvent(release);
+        }
+        // Unregistering waits for callbacks that already borrowed the context.
+        DirectoryWatch::SetIdentityQueryHookForTest(nullptr);
+    }
+};
+
 struct QueryCountContext {
     std::wstring targetFilename;
     std::atomic<size_t> count{0};
@@ -95,21 +118,26 @@ void CountIdentityHook(void* rawContext, const std::filesystem::path& path) {
     if (path.filename().wstring() == context->targetFilename)
         context->count.fetch_add(1, std::memory_order_relaxed);
 }
-struct BlockingQueryContext {
+struct BlockingQueryContext
+{
     std::wstring targetFilename;
-    HANDLE entered = nullptr;
-    HANDLE release = nullptr;
+    UniqueHandle entered{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+    UniqueHandle release{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+    std::atomic<bool> released{false};
     std::atomic<bool> armed{true};
 };
-void BlockingIdentityHook(void* rawContext, const std::filesystem::path& path) {
+void BlockingIdentityHook(void* rawContext, const std::filesystem::path& path)
+{
     auto* context = static_cast<BlockingQueryContext*>(rawContext);
-    if (context->armed.load(std::memory_order_acquire) && path.filename().wstring() == context->targetFilename) {
+    if (context->armed.load(std::memory_order_acquire) && path.filename().wstring() == context->targetFilename)
+    {
         context->armed.store(false, std::memory_order_release);
-        SetEvent(context->entered);
-        WaitForSingleObject(context->release, 5000);
+        SetEvent(context->entered.get());
+        context->released = WaitForSingleObject(context->release.get(), 5000) == WAIT_OBJECT_0;
     }
 }
-void TestPostSubscriptionLinksAndNegativeCacheInvalidation(HWND window, const std::filesystem::path& root) {
+void TestPostSubscriptionLinksAndNegativeCacheInvalidation(HWND window, const std::filesystem::path& root)
+{
     const auto dir = root / L"link-and-cache";
     std::filesystem::create_directories(dir);
     const auto solo = dir / L"solo.txt";
@@ -124,18 +152,19 @@ void TestPostSubscriptionLinksAndNegativeCacheInvalidation(HWND window, const st
     changes.clear();
 
     // Negative cache warms on first unfamiliar write and avoids redundant FileIdentity queries on repeats.
-    QueryCountContext counter{L"cached.txt"};
-    DirectoryWatch::SetIdentityQueryHookForTest(CountIdentityHook, &counter);
-    Write(cached, 1);
-    Pump();
-    Require(changes.empty());
-    const auto afterWarm = counter.count.load();
-    Require(afterWarm >= 1);
-    Write(cached, 2);
-    Pump();
-    Require(changes.empty());
-    Require(counter.count.load() == afterWarm);
-    DirectoryWatch::SetIdentityQueryHookForTest(nullptr);
+    {
+        QueryCountContext counter{L"cached.txt"};
+        IdentityHook hook(CountIdentityHook, &counter);
+        Write(cached, 1);
+        Pump();
+        Require(changes.empty());
+        const auto afterWarm = counter.count.load();
+        Require(afterWarm >= 1);
+        Write(cached, 2);
+        Pump();
+        Require(changes.empty());
+        Require(counter.count.load() == afterWarm);
+    }
 
     // A new hard link created after subscription (even when linkCount was 1 at subscribe time) must notify.
     const auto postLink = dir / L"post-link.txt";
@@ -190,16 +219,17 @@ void TestOverflowRescanAndLostEventRecovery(HWND window, const std::filesystem::
     changes.clear();
 
     // Populate negative cache for cached-alias.txt.
-    QueryCountContext counter{L"cached-alias.txt"};
-    DirectoryWatch::SetIdentityQueryHookForTest(CountIdentityHook, &counter);
-    Write(cachedAlias, 1);
-    Pump();
-    const auto afterWarm = counter.count.load();
-    Require(afterWarm >= 1);
-    Write(cachedAlias, 2);
-    Pump();
-    Require(counter.count.load() == afterWarm);
-    DirectoryWatch::SetIdentityQueryHookForTest(nullptr);
+    {
+        QueryCountContext counter{L"cached-alias.txt"};
+        IdentityHook hook(CountIdentityHook, &counter);
+        Write(cachedAlias, 1);
+        Pump();
+        const auto afterWarm = counter.count.load();
+        Require(afterWarm >= 1);
+        Write(cachedAlias, 2);
+        Pump();
+        Require(counter.count.load() == afterWarm);
+    }
 
     // Lose remove+CreateHardLinkW events before delivering ERROR_NOTIFY_ENUM_DIR overflow.
     struct LostMutation {
@@ -240,21 +270,27 @@ void TestUnsubscribeWhileOffLockQueryInFlight(HWND window, const std::filesystem
         Pump();
         changes.clear();
 
-        BlockingQueryContext ctx{L"alias1.txt", CreateEventW(nullptr, TRUE, FALSE, nullptr),
-                                 CreateEventW(nullptr, TRUE, FALSE, nullptr)};
-        Require(ctx.entered != nullptr && ctx.release != nullptr);
-        DirectoryWatch::SetIdentityQueryHookForTest(BlockingIdentityHook, &ctx);
-        Write(alias1, 1);
-        Require(WaitForSingleObject(ctx.entered, 5000) == WAIT_OBJECT_0);
+        BlockingQueryContext ctx{L"alias1.txt"};
+        Require(ctx.entered && ctx.release);
+        struct InjectedFailure : std::exception
+        {
+        };
+        try
+        {
+            IdentityHook hook(BlockingIdentityHook, &ctx, ctx.release.get());
+            Write(alias1, 1);
+            Require(WaitForSingleObject(ctx.entered.get(), 5000) == WAIT_OBJECT_0);
 
-        // Off-lock proof: both unsubscribe and Arm() on the same State must complete without blocking on release.
-        w1.reset();
-        Require(w2->Arm());
-        SetEvent(ctx.release);
+            // Off-lock proof: both unsubscribe and Arm() on the same State must complete without blocking on release.
+            w1.reset();
+            Require(w2->Arm());
+            throw InjectedFailure{};
+        }
+        catch (const InjectedFailure&)
+        {
+            Require(ctx.released.load());
+        }
         Pump(50);
-        DirectoryWatch::SetIdentityQueryHookForTest(nullptr);
-        CloseHandle(ctx.entered);
-        CloseHandle(ctx.release);
 
         Require(std::none_of(changes.begin(), changes.end(), [&](auto c) { return c.token == w1Token; }));
         Require(changes.empty());
@@ -278,22 +314,23 @@ void TestUnsubscribeWhileOffLockQueryInFlight(HWND window, const std::filesystem
         Pump();
         changes.clear();
 
-        BlockingQueryContext ctx{L"solo-alias.txt", CreateEventW(nullptr, TRUE, FALSE, nullptr),
-                                 CreateEventW(nullptr, TRUE, FALSE, nullptr)};
-        Require(ctx.entered != nullptr && ctx.release != nullptr);
-        DirectoryWatch::SetIdentityQueryHookForTest(BlockingIdentityHook, &ctx);
-        Write(soloAlias, 1);
-        Require(WaitForSingleObject(ctx.entered, 5000) == WAIT_OBJECT_0);
+        BlockingQueryContext ctx{L"solo-alias.txt"};
+        Require(ctx.entered && ctx.release);
+        {
+            IdentityHook hook(BlockingIdentityHook, &ctx, ctx.release.get());
+            Write(soloAlias, 1);
+            Require(WaitForSingleObject(ctx.entered.get(), 5000) == WAIT_OBJECT_0);
 
-        std::jthread releaser([&] {
-            Sleep(25);
-            SetEvent(ctx.release);
-        });
-        solo.reset();
-        releaser.join();
-        DirectoryWatch::SetIdentityQueryHookForTest(nullptr);
-        CloseHandle(ctx.entered);
-        CloseHandle(ctx.release);
+            std::jthread releaser(
+                [&]
+                {
+                    Sleep(25);
+                    SetEvent(ctx.release.get());
+                });
+            solo.reset();
+            releaser.join();
+        }
+        Require(ctx.released.load());
         Pump();
         Require(DirectoryWatch::Drain(window).empty());
     }
@@ -329,26 +366,34 @@ void RunContentionBenchmark() {
             // Warm up any negative cache with one pass of warmNoise writes.
             for (const auto& f : warmNoise) Write(f, round + 1);
             Pump(150); changes.clear(); messages = 0;
-            for (const bool cold : {false, true}) {
-                std::atomic<bool> stop{false};
+            for (const bool cold : {false, true})
+            {
                 std::atomic<size_t> noiseWrites{0};
-                std::jthread writer([&] {
-                    int iter = 0;
-                    while (!stop.load(std::memory_order_relaxed)) {
-                        if (cold) {
-                            const auto f = path / (L"cold-" + std::to_wstring(iter % 512) + L".txt");
-                            Write(f, iter);
-                            if (iter >= 512 && (iter % 64) == 0) {
-                                std::error_code ec;
-                                std::filesystem::remove(path / (L"cold-" + std::to_wstring((iter - 512) % 512) + L".txt"), ec);
+                std::jthread writer(
+                    [&](const std::stop_token& stop)
+                    {
+                        int iter = 0;
+                        while (!stop.stop_requested())
+                        {
+                            if (cold)
+                            {
+                                const auto f = path / (L"cold-" + std::to_wstring(iter % 512) + L".txt");
+                                Write(f, iter);
+                                if (iter >= 512 && (iter % 64) == 0)
+                                {
+                                    std::error_code ec;
+                                    std::filesystem::remove(
+                                        path / (L"cold-" + std::to_wstring((iter - 512) % 512) + L".txt"), ec);
+                                }
                             }
-                        } else {
-                            Write(warmNoise[static_cast<size_t>(iter) % warmNoise.size()], iter + 10);
+                            else
+                            {
+                                Write(warmNoise[static_cast<size_t>(iter) % warmNoise.size()], iter + 10);
+                            }
+                            ++iter;
+                            noiseWrites.fetch_add(1, std::memory_order_relaxed);
                         }
-                        ++iter;
-                        noiseWrites.fetch_add(1, std::memory_order_relaxed);
-                    }
-                });
+                    });
                 Sleep(20);
                 std::vector<double> armMs, subUnsubMs, dispatchMs;
                 for (int i = 0; i < 100; ++i) {
@@ -375,7 +420,7 @@ void RunContentionBenchmark() {
                     subUnsubMs.push_back(std::chrono::duration<double, std::milli>(t3 - t2).count());
                     Sleep(1);
                 }
-                stop.store(true, std::memory_order_relaxed);
+                writer.request_stop();
                 writer.join();
                 Pump(100);
                 PROCESS_MEMORY_COUNTERS_EX mem{}; mem.cb = sizeof(mem);
@@ -397,7 +442,7 @@ void RunContentionBenchmark() {
             auto countAll = [](void* raw, const std::filesystem::path&) {
                 static_cast<std::atomic<size_t>*>(raw)->fetch_add(1, std::memory_order_relaxed);
             };
-            DirectoryWatch::SetIdentityQueryHookForTest(countAll, &totalQueries);
+            IdentityHook hook(countAll, &totalQueries);
             for (const auto& f : warmNoise) Write(f, 900);
             Pump(150);
             const size_t coldQueries = totalQueries.exchange(0);
@@ -406,7 +451,6 @@ void RunContentionBenchmark() {
                 Pump(50);
             }
             const size_t warmQueries = totalQueries.exchange(0);
-            DirectoryWatch::SetIdentityQueryHookForTest(nullptr);
             fprintf(stdout, "negative_cache_probe warm_files=%zu cold_queries=%zu warm_writes=%zu warm_queries=%zu\n",
                     warmNoise.size(), coldQueries, warmNoise.size() * 4, warmQueries);
         }
@@ -417,28 +461,33 @@ void RunContentionBenchmark() {
                 Sleep(5);
             };
             std::atomic<size_t> slowQueries{0};
-            std::atomic<bool> stopSlow{false};
-            DirectoryWatch::SetIdentityQueryHookForTest(slowHook, &slowQueries);
-            std::jthread slowWriter([&] {
-                int idx = 0;
-                while (!stopSlow.load(std::memory_order_relaxed)) {
-                    Write(path / (L"slow-" + std::to_wstring(idx++) + L".txt"), idx);
+            std::vector<double> slowArmMs;
+            {
+                IdentityHook hook(slowHook, &slowQueries);
+                std::jthread slowWriter(
+                    [&](const std::stop_token& stop)
+                    {
+                        int idx = 0;
+                        while (!stop.stop_requested())
+                        {
+                            Write(path / (L"slow-" + std::to_wstring(idx) + L".txt"), idx);
+                            ++idx;
+                            Sleep(2);
+                        }
+                    });
+                Sleep(25);
+                for (int i = 0; i < 40; ++i)
+                {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    Require(watches[0]->Arm());
+                    const auto t1 = std::chrono::steady_clock::now();
+                    slowArmMs.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
                     Sleep(2);
                 }
-            });
-            Sleep(25);
-            std::vector<double> slowArmMs;
-            for (int i = 0; i < 40; ++i) {
-                const auto t0 = std::chrono::steady_clock::now();
-                Require(watches[0]->Arm());
-                const auto t1 = std::chrono::steady_clock::now();
-                slowArmMs.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
-                Sleep(2);
+                slowWriter.request_stop();
+                slowWriter.join();
+                Pump(150);
             }
-            stopSlow.store(true, std::memory_order_relaxed);
-            slowWriter.join();
-            Pump(150);
-            DirectoryWatch::SetIdentityQueryHookForTest(nullptr);
             const auto s = Summarize(slowArmMs);
             fprintf(stdout, "slow_query_contention slow_queries=%zu arm_ms=(%.3f/%.3f/%.3f)\n",
                     slowQueries.load(), s.medianMs, s.p95Ms, s.maxMs);
