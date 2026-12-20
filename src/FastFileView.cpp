@@ -701,9 +701,6 @@ void FastFileView::Seek(unsigned long long offset, bool bottom, const large::Sel
             rollbackMounted();
             throw;
         }
-        document.Send(SCI_SETTABWIDTH, tabWidth);
-        document.Send(SCI_SETINDENT, indent);
-        document.Send(SCI_SETUSETABS, useTabs);
         document.Send(SCI_SETEOLMODE, targetEolMode);
         document.Send(SCI_SETUNDOCOLLECTION, FALSE);
         document.Send(SCI_SETREADONLY, readOnly ? 1 : 0);
@@ -770,13 +767,16 @@ void FastFileView::Seek(unsigned long long offset, bool bottom, const large::Sel
             }
             throw;
         }
-        document.Send(SCI_SETTABWIDTH, tabWidth);
-        document.Send(SCI_SETINDENT, indent);
-        document.Send(SCI_SETUSETABS, useTabs);
         document.Send(SCI_SETEOLMODE, targetEolMode);
         activeBuffer = nextIndex;
     }
 
+    if (oldStyle.appliedTabScheme >= 0)
+    {
+        document.Send(SCI_SETTABWIDTH, tabWidth);
+        document.Send(SCI_SETINDENT, indent);
+        document.Send(SCI_SETUSETABS, useTabs);
+    }
     document.encodingDirty = oldEncodingDirty;
     extendedSelection.reset();
     viewText = std::move(decoded);

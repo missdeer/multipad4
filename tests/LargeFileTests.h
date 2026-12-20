@@ -1,11 +1,15 @@
 #pragma once
 #include "MainFrame.h"
+#include "AppSettings.h"
+#include "StyleManager.h"
 #include "AutoSave.h"
 #include "QAArtifacts.h"
 #include "FileReadBenchmark.h"
 #include "MappedSearchTests.h"
 #include "ParallelSearchBenchmark.h"
 #include <fstream>
+#include <memory>
+#include <utility>
 #include <cstdio>
 #include <source_location>
 #include <psapi.h>
@@ -644,22 +648,32 @@ inline void RunLargeFileTests(MainFrame& frame) {
             const auto seekFile = directory / L"seek-utf16.txt";
             {
                 std::string unitText;
-                for (int i = 0; i < 4096; ++i) unitText += "中😀 line " + std::to_string(i) + " mark\n";
+                for (int i = 0; i < 4096; ++i)
+                {
+                    unitText += "中😀 \tline " + std::to_string(i) + " mark\n";
+                }
                 std::string big;
                 while (big.size() < 512 * 1024) big += unitText;
                 files::WriteAtomic(seekFile, {big, files::Encoding::Utf16LE});
             }
-            for (auto strategy : {FastFileView::SeekStrategy::ILoader, FastFileView::SeekStrategy::DualDocument}) {
+            AppSettings tabPreferences;
+            tabPreferences.Initialize(true);
+            tabPreferences.WriteString(L"Tabs", L"Width", L"7");
+            tabPreferences.WriteString(L"Tabs", L"Indent", L"3");
+            tabPreferences.WriteString(L"Tabs", L"Spaces", L"0");
+            LoadStylePreferences(tabPreferences);
+            for (auto strategy : {FastFileView::SeekStrategy::DualDocument, FastFileView::SeekStrategy::ILoader})
+            {
                 FastFileView::SeekTestHooks::strategy = strategy;
-                auto* fvDoc = frame.NewDocument(); require(fvDoc != nullptr);
-                fvDoc->path = seekFile;
+                auto fresh = std::make_unique<EditorDocument>();
+                fresh->path = seekFile;
+                require(fresh->Create(frame.tabs, false));
                 EditorDocument::LoadTestHooks::ResetCounters();
-                fvDoc->OpenFastFile(seekFile, {}, files::Encoding::Utf16LE);
-                auto* child = frame.tabs.Child(frame.tabs.GetActivePage());
-                child->m_hWndClient = fvDoc->ViewWindow();
-                SetParent(fvDoc->ViewWindow(), child->m_hWnd);
-                ShowWindow(fvDoc->ViewWindow(), SW_SHOW);
-                child->UpdateLayout();
+                fresh->OpenFastFile(seekFile, {}, files::Encoding::Utf16LE);
+                auto* fvDoc = frame.AddDocument(std::move(fresh));
+                require(fvDoc->Send(SCI_GETTABWIDTH) == 7);
+                require(fvDoc->Send(SCI_GETINDENT) == 3);
+                require(fvDoc->Send(SCI_GETUSETABS) == 1);
                 require(EditorDocument::LoadTestHooks::stagingWindowCreations == 0);
                 require(EditorDocument::LoadTestHooks::configureLexerCalls == 1);
                 require(fvDoc->Send(SCI_GETEOLMODE) == SC_EOL_LF);
@@ -673,6 +687,15 @@ inline void RunLargeFileTests(MainFrame& frame) {
                 require(fvDoc->Send(SCI_INDICATORVALUEAT, 12, 0) != 0);
                 require((fvDoc->Send(SCI_MARKERGET, 0) & 1) != 0);
 
+                fvDoc->Send(SCI_SETTABWIDTH, 6);
+                fvDoc->Send(SCI_SETINDENT, 2);
+                fvDoc->Send(SCI_SETUSETABS, FALSE);
+                auto checkCustomTabs = [&]
+                {
+                    require(fvDoc->Send(SCI_GETTABWIDTH) == 6);
+                    require(fvDoc->Send(SCI_GETINDENT) == 2);
+                    require(!fvDoc->Send(SCI_GETUSETABS));
+                };
                 const auto prevDoc = fvDoc->Send(SCI_GETDOCPOINTER);
                 const auto prevBegin = view.Begin();
                 const auto prevEnd = view.End();
@@ -681,7 +704,9 @@ inline void RunLargeFileTests(MainFrame& frame) {
                 const auto prevStyleRev = fvDoc->style.revision;
                 const auto prevExcerptRev = fvDoc->excerptRevision;
 
-                auto assertSeekRolledBack = [&] {
+                auto assertSeekRolledBack = [&]
+                {
+                    checkCustomTabs();
                     require(fvDoc->Send(SCI_GETDOCPOINTER) == prevDoc);
                     require(view.Begin() == prevBegin && view.End() == prevEnd);
                     require(fvDoc->Range(0, static_cast<size_t>(fvDoc->Send(SCI_GETLENGTH))) == prevText);
@@ -719,6 +744,7 @@ inline void RunLargeFileTests(MainFrame& frame) {
                 for (int i = 0; i < 100; ++i) {
                     const auto target = (view.Size() / 100) * static_cast<large::Position>((i * 37) % 100);
                     view.Seek(target, i == 99);
+                    checkCustomTabs();
                     require(view.Begin() <= view.End() && view.End() <= view.Size());
                 }
                 require(EditorDocument::LoadTestHooks::stagingWindowCreations == 0);
@@ -769,6 +795,7 @@ inline void RunLargeFileTests(MainFrame& frame) {
                 fvDoc->encodingDirty = false;
                 require(frame.Close(frame.tabs.GetActivePage(), false));
             }
+            LoadStylePreferences(frame.settings);
         }
         // P2-03: segmented buffer access across SCI_GETGAPPOSITION (no gap move, seam CRLF/UTF-8/indent/save).
         {
