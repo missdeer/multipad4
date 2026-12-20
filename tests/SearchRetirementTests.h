@@ -1,5 +1,6 @@
 #pragma once
 #include "../src/MainFrame.h"
+#include "ScopedTestHook.h"
 #include <chrono>
 #include <thread>
 #include <source_location>
@@ -98,13 +99,20 @@ inline void RunSearchRetirementTests(MainFrame& frame) {
     until(drained);
     ResetEvent(gate.event);
     unsigned long long beforeSnapshot = 0;
-    dialog.beforeOpenSearchLaunch = [&] {
-        work::searchDetail::gate = gate.event;
-        beforeSnapshot = work::searchDetail::entered.load();
-    };
-    dialog.Execute(IDC_SEARCH_FILES);
-    until([&] { return dialog.openSearch && dialog.openSearch->search.Valid(); });
-    dialog.beforeOpenSearchLaunch = {};
+    {
+        ScopedTestHook hook(dialog.beforeOpenSearchLaunch,
+                            [&]
+                            {
+                                work::searchDetail::gate = gate.event;
+                                beforeSnapshot = work::searchDetail::entered.load();
+                            });
+        dialog.Execute(IDC_SEARCH_FILES);
+        until(
+            [&]
+            {
+                return dialog.openSearch && dialog.openSearch->search.Valid();
+            });
+    }
     until([&] { return work::searchDetail::entered > beforeSnapshot; });
     begin = std::chrono::steady_clock::now(); dialog.Close(); check(std::chrono::steady_clock::now() - begin < std::chrono::milliseconds(100));
     frame.ShowSearch(false); check(replacement->Text() == "one two one"); gate.Release(); until(drained); dialog.Close();

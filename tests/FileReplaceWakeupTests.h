@@ -1,5 +1,6 @@
 #pragma once
 #include "../src/MainFrame.h"
+#include "ScopedTestHook.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -530,40 +531,108 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
     files::WriteAtomic(commitA, {"needle a\n"});
     files::WriteAtomic(commitB, {"needle b\n"});
     files::WriteAtomic(queuedOpen, {"queued content\n"});
-    HANDLE gateA = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    HANDLE gateB = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    std::atomic<int> enteredCommits{0};
-    dialog.onReplaceCommitLaunch = [&](const std::filesystem::path& path) {
-        if (path.filename() == L"a.txt") {
-            ++enteredCommits;
-            WaitForSingleObject(gateA, 10000);
-        } else if (path.filename() == L"b.txt") {
-            ++enteredCommits;
-            WaitForSingleObject(gateB, 10000);
+    struct CommitHook
+    {
+        SearchDialog& dialog;
+        UniqueHandle gateA, gateB;
+        ~CommitHook()
+        {
+            dialog.onReplaceCommitLaunch = nullptr;
+            if (dialog.fileRunning)
+            {
+                dialog.FinishFiles(true, false);
+            }
+            if (gateA)
+            {
+                SetEvent(gateA.get());
+            }
+            if (gateB)
+            {
+                SetEvent(gateB.get());
+            }
+            // The worker owns a copy of the hook until its task completes.
+            for (const auto& task : dialog.replaceTasks)
+            {
+                task->task.Wait();
+            }
         }
     };
-    ensureDialog();
-    SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, commitDir.c_str());
-    SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
-    SetDlgItemTextW(dialog.hwnd, IDC_REPLACETEXT, L"DONE");
-    results.Clear();
-    confirmAndStart(dialog);
-    until([&] { return enteredCommits.load() == 2; });
-    check(dialog.CommittingReplacement());
+    const auto gate = []
+    {
+        return UniqueHandle(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    };
     const int pageCountBeforeDefer = frame.tabs.GetPageCount();
-    check(!frame.Open(queuedOpen) && frame.tabs.GetPageCount() == pageCountBeforeDefer);
-    // Release only commit A; commit B is still in flight so deferredOpens must NOT replay yet!
-    SetEvent(gateA);
-    const auto holdEnd = Clock::now() + std::chrono::milliseconds(80);
-    while (Clock::now() < holdEnd) pump();
-    check(dialog.CommittingReplacement());
-    check(frame.tabs.GetPageCount() == pageCountBeforeDefer);
-    // Release commit B; now all in-flight commits finish and queuedOpen must open!
-    SetEvent(gateB);
-    until([&] { return !dialog.fileRunning; });
-    dialog.onReplaceCommitLaunch = {};
-    CloseHandle(gateA);
-    CloseHandle(gateB);
+    struct InjectedFailure : std::exception
+    {
+    };
+    for (bool inject : {true, false})
+    {
+        std::atomic<int> released{0};
+        try
+        {
+            std::atomic<int> enteredCommits{0};
+            CommitHook hook{dialog, gate(), gate()};
+            check(hook.gateA && hook.gateB);
+            dialog.onReplaceCommitLaunch = [&enteredCommits, &released, a = hook.gateA.get(),
+                                            b = hook.gateB.get()](const std::filesystem::path& path)
+            {
+                const auto name = path.filename();
+                if (name == L"a.txt" || name == L"b.txt")
+                {
+                    ++enteredCommits;
+                    if (WaitForSingleObject(name == L"a.txt" ? a : b, 10000) == WAIT_OBJECT_0)
+                    {
+                        ++released;
+                    }
+                }
+            };
+            ensureDialog();
+            SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, commitDir.c_str());
+            SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
+            SetDlgItemTextW(dialog.hwnd, IDC_REPLACETEXT, L"DONE");
+            results.Clear();
+            confirmAndStart(dialog);
+            until(
+                [&]
+                {
+                    return enteredCommits.load() == 2;
+                });
+            check(dialog.CommittingReplacement());
+            if (inject)
+            {
+                throw InjectedFailure{};
+            }
+            check(!frame.Open(queuedOpen) && frame.tabs.GetPageCount() == pageCountBeforeDefer);
+            // Release only commit A; commit B is still in flight so deferredOpens must NOT replay yet!
+            SetEvent(hook.gateA.get());
+            const auto holdEnd = Clock::now() + std::chrono::milliseconds(80);
+            while (Clock::now() < holdEnd)
+            {
+                pump();
+            }
+            check(dialog.CommittingReplacement());
+            check(frame.tabs.GetPageCount() == pageCountBeforeDefer);
+            // Release commit B; now all in-flight commits finish and queuedOpen must open!
+            SetEvent(hook.gateB.get());
+            until(
+                [&]
+                {
+                    return !dialog.fileRunning;
+                });
+        }
+        catch (const InjectedFailure&)
+        {
+            check(!dialog.onReplaceCommitLaunch && !dialog.fileRunning);
+            check(std::all_of(dialog.replaceTasks.begin(), dialog.replaceTasks.end(),
+                              [](const auto& task)
+                              {
+                                  return task->task.Ready();
+                              }));
+            dialog.ServiceReplacement();
+            check(!dialog.HasPendingReplacement());
+        }
+        check(released.load() == 2);
+    }
     check(!dialog.CommittingReplacement());
     check(frame.tabs.GetPageCount() == pageCountBeforeDefer + 1 && frame.Active()->path == queuedOpen);
     check(files::Read(commitA).utf8 == "DONE a\n" && files::Read(commitB).utf8 == "DONE b\n");
@@ -574,17 +643,27 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
     const auto cleanFile = conflictDir / L"clean.txt";
     files::WriteAtomic(conflictFile, {"needle initial\n"});
     files::WriteAtomic(cleanFile, {"needle clean\n"});
-    dialog.onReplaceCommitLaunch = [&](const std::filesystem::path& path) {
-        if (path.filename() == L"external_conflict.txt") files::WriteAtomic(path, {"external winner\n"});
-    };
-    ensureDialog();
-    SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, conflictDir.c_str());
-    SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
-    SetDlgItemTextW(dialog.hwnd, IDC_REPLACETEXT, L"LOST");
-    results.Clear();
-    confirmAndStart(dialog);
-    until([&] { return !dialog.fileRunning; });
-    dialog.onReplaceCommitLaunch = {};
+    {
+        CommitHook hook{dialog, {}, {}};
+        dialog.onReplaceCommitLaunch = [](const std::filesystem::path& path)
+        {
+            if (path.filename() == L"external_conflict.txt")
+            {
+                files::WriteAtomic(path, {"external winner\n"});
+            }
+        };
+        ensureDialog();
+        SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, conflictDir.c_str());
+        SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
+        SetDlgItemTextW(dialog.hwnd, IDC_REPLACETEXT, L"LOST");
+        results.Clear();
+        confirmAndStart(dialog);
+        until(
+            [&]
+            {
+                return !dialog.fileRunning;
+            });
+    }
     check(dialog.fileErrors == 1 && dialog.foundFiles == 1 && dialog.fileHits == 1);
     check(files::Read(conflictFile).utf8 == "external winner\n");
     check(files::Read(cleanFile).utf8 == "LOST clean\n");
@@ -625,37 +704,55 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
         files::WriteAtomic(throttleDir / L"0_first_24m.txt", {file24});
         files::WriteAtomic(throttleDir / L"1_second_16m.txt", {file16});
     }
-    HANDLE throttleGate = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    std::atomic<bool> throttleEntered{false};
-    dialog.onReplaceCommitLaunch = [&](const std::filesystem::path& path) {
-        if (path.filename() == L"0_first_24m.txt") {
-            throttleEntered.store(true);
-            WaitForSingleObject(throttleGate, 10000);
+    {
+        std::atomic<bool> throttleEntered{false};
+        CommitHook hook{dialog, gate(), {}};
+        check(hook.gateA != nullptr);
+        dialog.onReplaceCommitLaunch = [&throttleEntered, event = hook.gateA.get()](const std::filesystem::path& path)
+        {
+            if (path.filename() == L"0_first_24m.txt")
+            {
+                throttleEntered.store(true);
+                WaitForSingleObject(event, 10000);
+            }
+        };
+        SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, throttleDir.c_str());
+        SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
+        SetDlgItemTextW(dialog.hwnd, IDC_REPLACETEXT, L"THROTTLED");
+        results.Clear();
+        confirmAndStart(dialog);
+        until(
+            [&]
+            {
+                return throttleEntered.load();
+            });
+        size_t idleWakeups = 0;
+        const auto idleEnd = Clock::now() + std::chrono::milliseconds(100);
+        while (Clock::now() < idleEnd)
+        {
+            MSG message{};
+            if (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+            {
+                if (message.message == WM_APP + 0x211)
+                {
+                    ++idleWakeups;
+                }
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            else
+            {
+                MsgWaitForMultipleObjects(0, nullptr, FALSE, 10, QS_ALLINPUT);
+            }
         }
-    };
-    SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, throttleDir.c_str());
-    SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
-    SetDlgItemTextW(dialog.hwnd, IDC_REPLACETEXT, L"THROTTLED");
-    results.Clear();
-    confirmAndStart(dialog);
-    until([&] { return throttleEntered.load(); });
-    size_t idleWakeups = 0;
-    const auto idleEnd = Clock::now() + std::chrono::milliseconds(100);
-    while (Clock::now() < idleEnd) {
-        MSG message{};
-        if (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            if (message.message == WM_APP + 0x211) ++idleWakeups;
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        } else {
-            MsgWaitForMultipleObjects(0, nullptr, FALSE, 10, QS_ALLINPUT);
-        }
+        check(idleWakeups <= 2);
+        SetEvent(hook.gateA.get());
+        until(
+            [&]
+            {
+                return !dialog.fileRunning;
+            });
     }
-    check(idleWakeups <= 2);
-    SetEvent(throttleGate);
-    until([&] { return !dialog.fileRunning; });
-    dialog.onReplaceCommitLaunch = {};
-    CloseHandle(throttleGate);
     check(dialog.fileErrors == 0 && dialog.foundFiles == 2 && dialog.fileHits == 2);
     check(files::Read(throttleDir / L"1_second_16m.txt").utf8.substr(64, 9) == "THROTTLED");
 
@@ -697,13 +794,6 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
     mapped->OpenFastFile(legacy, {}, files::Latin1);
     check(mapped->FastView() && mapped->encoding == files::Latin1);
     check(frame.Active() == mapped);
-    dialog.beforeReplacePrepare = [rejected](const std::filesystem::path& path)
-    {
-        if (path == rejected)
-        {
-            throw std::runtime_error("Injected prepare failure");
-        }
-    };
     auto verifyFailure = [&](const std::filesystem::path& failed, const char* reason, const std::string& needle,
                              const std::string& replacement)
     {
@@ -745,8 +835,17 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
               rows.find("last.txt", skipped) != std::string::npos);
         check(rows.find(reason, skipped) != std::string::npos);
     };
-    verifyFailure(rejected, "Injected prepare failure", "needle", "中");
-    dialog.beforeReplacePrepare = {};
+    {
+        ScopedTestHook hook(dialog.beforeReplacePrepare,
+                            [rejected](const std::filesystem::path& path)
+                            {
+                                if (path == rejected)
+                                {
+                                    throw std::runtime_error("Injected prepare failure");
+                                }
+                            });
+        verifyFailure(rejected, "Injected prepare failure", "needle", "中");
+    }
     verifyFailure(legacy, "cannot represent", "needle", "中");
     verifyFailure(legacy, "cannot represent", "文", "中");
     FastFileView::SeekTestHooks::failSeekDecode = true;

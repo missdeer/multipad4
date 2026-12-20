@@ -1,5 +1,6 @@
 #pragma once
 #include "../src/MainFrame.h"
+#include "ScopedTestHook.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -348,10 +349,28 @@ inline void RunFileSearchWakeupTests(MainFrame& frame) {
     // 3. Revision mismatch while open-document SearchTask is in flight discards stale hits and completes disk files.
     results.Clear();
     bool editedDuringOpenSearch = false;
-    dialog.beforeOpenSearchLaunch = [&] { editedDuringOpenSearch = true; };
-    dialog.Execute(IDC_SEARCH_FILES);
-    until([&] { return editedDuringOpenSearch || !dialog.fileRunning; });
-    dialog.beforeOpenSearchLaunch = {};
+    struct InjectedFailure : std::exception
+    {
+    };
+    try
+    {
+        ScopedTestHook hook(dialog.beforeOpenSearchLaunch,
+                            [&]
+                            {
+                                editedDuringOpenSearch = true;
+                            });
+        dialog.Execute(IDC_SEARCH_FILES);
+        until(
+            [&]
+            {
+                return editedDuringOpenSearch || !dialog.fileRunning;
+            });
+        throw InjectedFailure{};
+    }
+    catch (const InjectedFailure&)
+    {
+        check(!dialog.beforeOpenSearchLaunch);
+    }
     check(editedDuringOpenSearch);
     // Mutate the open document immediately (bumps style.revision while SearchTask may be running or ready).
     openDoc->Send(SCI_INSERTTEXT, 0, reinterpret_cast<LPARAM>("edited "));
