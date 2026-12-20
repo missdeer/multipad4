@@ -99,9 +99,10 @@ struct ReadStats
     unsigned long pageFaults = 0;
 };
 // Synchronous, bounded windows; callback views expire on return.
-// When rollbackCandidate is provided by a caller with a transactional boundary,
-// auto-detected UTF-8 streams in a single pass and invokes rollbackCandidate
-// before retrying with the fallback encoding if trailing validation fails.
+// Without a BOM, declared or forced encoding, retry invalid UTF-8 with the configured
+// legacy encoding, then Latin-1 if that fails. A UTF-8 fallback is strict.
+// A transactional caller can avoid prevalidation by providing rollbackCandidate,
+// which discards any delivered chunks before each retry.
 Encoding ReadChunks(const std::filesystem::path& path, const ChunkConsumer& consume, const ReadOptions& options = {},
                     std::optional<Encoding> forced = {}, ReadStats* stats = nullptr,
                     const std::function<void()>& rollbackCandidate = {});

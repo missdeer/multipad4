@@ -570,7 +570,7 @@ inline void RunLargeFileTests(MainFrame& frame) {
                 require(threw);
                 assertSinglePassPreserved();
             }
-            // 4. Trailing invalid auto-UTF-8 with fallback=Utf8 (or invalid DBCS fallback) must reject & preserve old doc.
+            // 4. Strict UTF-8 and forced Shift-JIS must reject invalid bytes and preserve the old document.
             {
                 const auto badFallback = directory / L"trailing-bad-utf8-fallback.txt";
                 std::string data = std::string(17 * 1024 * 1024, 'x');
@@ -589,9 +589,24 @@ inline void RunLargeFileTests(MainFrame& frame) {
                     files::ReadOptions sjisOpts;
                     sjisOpts.fallback = files::FromCodePage(932);
                     bool sjisThrew = false;
-                    try { doc->LoadFile(badDbcs, sjisOpts); } catch (const std::exception&) { sjisThrew = true; }
+                    try
+                    {
+                        doc->LoadFile(badDbcs, sjisOpts, sjisOpts.fallback);
+                    }
+                    catch (const files::InvalidByteSequence&)
+                    {
+                        sjisThrew = true;
+                    }
                     require(sjisThrew);
                     assertSinglePassPreserved();
+
+                    // Automatic detection discards both partial candidates before mounting Latin-1.
+                    EditorDocument::LoadTestHooks::ResetCounters();
+                    doc->LoadFile(badDbcs, sjisOpts);
+                    require(EditorDocument::LoadTestHooks::loaderCreations == 3);
+                    require(doc->encoding == files::Latin1);
+                    require(static_cast<size_t>(doc->Send(SCI_GETLENGTH)) == sjis.size() + 1);
+                    require(doc->Range(sjis.size() - 3, 4) == std::string("x\x00\xC2\x82", 4));
                 }
             }
             // 5. Trailing invalid auto-UTF-8 with valid cp1252 fallback discards candidate #1 and mounts candidate #2.
