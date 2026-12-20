@@ -1,9 +1,14 @@
 #include "../plugins/GitBlame/Blame.h"
 #include "FileIO.h"
+#include "WinWindow.h"
 #include <chrono>
 #include <iostream>
 #include <source_location>
+#include <stdexcept>
+#include <stop_token>
+#include <string_view>
 #include <thread>
+#include <vector>
 
 int main() {
     auto require = [](bool ok, std::source_location where = std::source_location::current()) {
@@ -30,7 +35,10 @@ int main() {
             std::filesystem::temp_directory_path() / (L"multipad-blame-" + std::to_wstring(GetCurrentProcessId()));
         std::filesystem::create_directories(directory);
         std::atomic<unsigned> generation{0};
-        auto git = [&](std::vector<std::wstring> arguments) { return blame::Git(directory, arguments, generation, 0); };
+        auto git = [&](const std::vector<std::wstring>& arguments)
+        {
+            return blame::Git(directory, arguments, generation, 0);
+        };
         git({L"init", L"-q"});
         git({L"config", L"user.name", L"Blame 测试"});
         git({L"config", L"user.email", L"blame@example.test"});
@@ -102,7 +110,8 @@ int main() {
         require(rejected);
         // Verify LoadFromDisk matches Load and rejects UTF-16 and CR-only disk files.
         std::atomic<unsigned> cleanGen{0};
-        auto cleanGit = [&](std::vector<std::wstring> arguments) {
+        auto cleanGit = [&](const std::vector<std::wstring>& arguments)
+        {
             return blame::Git(directory, arguments, cleanGen, 0);
         };
         const auto diskLoaded = blame::LoadFromDisk(path, files::Encoding::Utf8, cleanGen, 0);
@@ -158,27 +167,55 @@ int main() {
                 bigBlame.lines[1] != std::string(40, '0'));
         const auto emptyBlame = blame::Load(bigPath, {""}, cleanGen, 0);
         require(emptyBlame.lines.empty());
-        // Verify event-driven cancellation (cancelEvent) aborts quickly, and git cache invalidation + retry works.
+        const UniqueHandle cancelEvent{CreateEventW(nullptr, TRUE, TRUE, nullptr)};
+        require(cancelEvent != nullptr);
+        const auto expectCancellation = [&](const std::vector<std::wstring>& arguments, std::string_view expected)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            try
+            {
+                blame::Git(directory, arguments, cleanGen, 0, {}, cancelEvent.get());
+            }
+            catch (const std::runtime_error& error)
+            {
+                if (error.what() != expected)
+                {
+                    throw;
+                }
+                require(WaitForSingleObject(cancelEvent.get(), 0) == WAIT_OBJECT_0);
+                // Exclude both the blocking command's normal exit and Git's 15-second timeout.
+                require(std::chrono::steady_clock::now() - start < std::chrono::seconds(5));
+                return;
+            }
+            throw std::runtime_error("Git completed despite cancellation");
+        };
+        const std::vector<std::wstring> probe{L"rev-parse", L"--is-inside-work-tree"};
+        expectCancellation(probe, "Git query cancelled");
+        require(ResetEvent(cancelEvent.get()) != FALSE);
         blame::InvalidateGitCache();
-        HANDLE cancelEvt = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        require(cancelEvt != nullptr);
-        std::atomic<bool> cancelledOk{false};
-        std::thread canceller([&] {
-            std::this_thread::sleep_for(std::chrono::milliseconds(15));
-            SetEvent(cancelEvt);
-        });
-        const auto cancelStart = std::chrono::steady_clock::now();
-        try {
-            blame::Git(directory, {L"log", L"--all", L"-p"}, cleanGen, 0, {}, cancelEvt);
-        } catch (...) {
-            cancelledOk = true;
+
+        // Wait for the Git alias to start before requesting in-flight cancellation.
+        const auto ready = directory / L"ready";
+        require(!std::filesystem::exists(ready));
+        {
+            std::jthread canceller(
+                [&](const std::stop_token& stop)
+                {
+                    while (!stop.stop_requested())
+                    {
+                        if (GetFileAttributesW(ready.c_str()) != INVALID_FILE_ATTRIBUTES)
+                        {
+                            SetEvent(cancelEvent.get());
+                            return;
+                        }
+                        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    }
+                });
+            expectCancellation({L"-c", L"alias.block=!echo ready >ready && exec sleep 10", L"block"},
+                               "Git query cancelled or timed out");
         }
-        const auto cancelMs =
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cancelStart).count();
-        canceller.join();
-        CloseHandle(cancelEvt);
-        require(cancelledOk || cancelMs < 1500.0);
-        require(!blame::Git(directory, {L"rev-parse", L"--is-inside-work-tree"}, cleanGen, 0).empty());
+        require(ResetEvent(cancelEvent.get()) != FALSE);
+        require(blame::Git(directory, probe, cleanGen, 0, {}, cancelEvent.get()) == "true\n");
         std::filesystem::remove_all(directory);
         std::cout << "Git blame parser, snapshots, Unicode paths and cancellation passed\n";
         return 0;
