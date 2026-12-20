@@ -1779,7 +1779,6 @@ void EnsureDocumentStyleConfigured(EditorDocument& d, bool forceFullColourise)
 }
 void ConfigureDocumentStyle(EditorDocument& d)
 {
-    d.style.pendingConfigure = false;
     d.style.fontKind = std::clamp(d.style.fontKind, -1, 1);
     d.style.paletteDark = d.style.dark;
     if (d.style.theme)
@@ -1858,17 +1857,15 @@ void ConfigureDocumentStyle(EditorDocument& d)
             snapshot->themeVersion = HashThemeAndFonts(versionHash, fonts);
             effectiveSnapshot = std::move(snapshot);
         }
+        d.style.effectiveStyleInputs = std::make_shared<EffectiveStyleInputs>(EffectiveStyleInputs{
+            base, d.style.theme, selected, d.style.paletteDark, fonts, d.style.overrides, d.style.semanticOverrides});
     }
     // All validation and merging precedes publication and editor mutations.
     d.style.completionPending = false;
     d.style.completionKeywords.reset();
     d.style.configuration = std::move(effectiveSnapshot);
     d.style.resolvedScheme = selected;
-    if (!reuse)
-    {
-        d.style.effectiveStyleInputs = std::make_shared<EffectiveStyleInputs>(EffectiveStyleInputs{
-            base, d.style.theme, selected, d.style.paletteDark, fonts, d.style.overrides, d.style.semanticOverrides});
-    }
+    d.style.pendingConfigure = false;
     for (unsigned element : {SC_ELEMENT_SELECTION_TEXT, SC_ELEMENT_SELECTION_ADDITIONAL_TEXT,
                              SC_ELEMENT_CARET_ADDITIONAL, SC_ELEMENT_WHITE_SPACE_BACK})
     {
