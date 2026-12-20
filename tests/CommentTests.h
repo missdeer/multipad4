@@ -47,7 +47,9 @@ inline Result Run(MainFrame& frame, EditorDocument& d, const Case& test, bool ol
     d.Send(SCI_SETREADONLY, FALSE); d.Send(SCI_SETSELECTIONMODE, SC_SEL_STREAM); d.Send(SCI_CLEARSELECTIONS);
     if (!SelectDocumentScheme(d, test.language)) throw std::runtime_error("Unknown comment fixture language.");
     d.Load({test.input}); d.Send(SCI_SETEOLMODE, test.eol); d.Send(SCI_SETWRAPMODE, SC_WRAP_NONE);
-    d.style.completion = false; d.style.markOccurrences = 0; d.style.matchBraces = false; d.style.autoIndent = false;
+    d.style.markOccurrences = 0;
+    d.style.matchBraces = false;
+    d.style.autoIndent = false;
     d.Send(SCI_SETUNDOSELECTIONHISTORY, SC_UNDO_SELECTION_HISTORY_ENABLED);
     d.Send(SCI_SETSEL, test.anchor, test.caret); d.Send(SCI_SCROLLCARET); frame.Refresh(); frame.UpdateWindow();
     d.Send(SCI_CLEARDOCUMENTSTYLE); d.Send(SCI_STARTSTYLING, 0);

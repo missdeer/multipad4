@@ -65,7 +65,7 @@ inline Result Run(MainFrame& frame, EditorDocument& document, const Case& test, 
         document.Send(SCI_SETSELECTIONMODE, SC_SEL_RECTANGLE);
         document.Send(SCI_SETRECTANGULARSELECTIONANCHOR, test.anchor); document.Send(SCI_SETRECTANGULARSELECTIONCARET, caret);
     } else document.Send(SCI_SETSEL, test.anchor, caret);
-    document.style.completion = false; document.style.markOccurrences = 0;
+    document.style.markOccurrences = 0;
     frame.Refresh(); frame.UpdateWindow();
     const bool dialog = test.command == IDM_EDIT_ALIGN || test.command == IDM_EDIT_SORTLINES || test.command == IDM_EDIT_COLUMNWRAP;
     UINT_PTR timer = 0;

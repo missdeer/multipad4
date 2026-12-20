@@ -1,6 +1,5 @@
 #pragma once
 #include "../src/StyleManager.h"
-#include "../src/CompletionEngine.h"
 #include "../src/resource.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
 #include "../src/LexerCatalog.h"
@@ -116,12 +115,12 @@ inline void RunStyleFeatureTests(EditorDocument& d) {
     if(d.Send(SCI_LINEFROMPOSITION,d.Send(SCI_GETCURRENTPOS))!=0)throw std::runtime_error("Fold start/previous actual line="+std::to_string(d.Send(SCI_LINEFROMPOSITION,d.Send(SCI_GETCURRENTPOS)))+" parent1="+std::to_string(d.Send(SCI_GETFOLDPARENT,1))+" level0="+std::to_string(d.Send(SCI_GETFOLDLEVEL,0)));
     d.style.latex=true;d.Load({"\\alpha"});d.Send(SCI_GOTOPOS,d.Send(SCI_GETLENGTH));
     require(ExecuteStyleCommand(d.hwnd,d,CMD_TAB_COMPLETION));require(d.Text()=="α");
-    d.style.latex=false;d.Load({"ret"});d.path=L"sample.cpp";ConfigureDocumentStyle(d);d.Send(SCI_GOTOPOS,3);
-    ExecuteStyleCommand(d.hwnd,d,IDM_EDIT_COMPLETEWORD);require(d.Send(SCI_AUTOCACTIVE)!=0 || d.Text()=="return");d.Send(SCI_AUTOCCANCEL);
+    d.style.latex = false;
     d.Load({"root\n  child\n    nested\n  child2\n"});d.style.detectIndentation=true;DetectDocumentIndentation(d);
     require(!d.Send(SCI_GETUSETABS) && d.Send(SCI_GETINDENT)==2);
     d.Load({"root\n\tchild\n\t\tnested\n"});DetectDocumentIndentation(d);require(d.Send(SCI_GETUSETABS));
-    d.style.completion=false;d.Load({"("});d.Send(SCI_GOTOPOS,1);
+    d.Load({"("});
+    d.Send(SCI_GOTOPOS, 1);
     SCNotification typed{};typed.nmhdr.code=SCN_CHARADDED;typed.ch='(';HandleStyleNotification(d,typed);
     require(d.Text()=="()" && d.Send(SCI_GETCURRENTPOS)==1);
     d.Send(SCI_ADDTEXT,1,reinterpret_cast<LPARAM>(")"));typed.ch=')';HandleStyleNotification(d,typed);
@@ -129,17 +128,15 @@ inline void RunStyleFeatureTests(EditorDocument& d) {
     SelectDocumentScheme(d,L"html");d.Load({"<"});d.Send(SCI_GOTOPOS,1);typed.ch='<';HandleStyleNotification(d,typed);require(d.Text()=="<");
     d.Load({"<div>"});d.Send(SCI_GOTOPOS,5);typed.ch='>';HandleStyleNotification(d,typed);require(d.Text()=="<div></div>" && d.Send(SCI_GETCURRENTPOS)==5);
     SelectDocumentScheme(d,L"cpp");
-    d.Load({"// ret"});d.Send(SCI_GOTOPOS,6);d.style.completionOptions[IDC_AUTO_COMPLETE_INSIDE_COMMONT]=0;
-    ExecuteStyleCommand(d.hwnd,d,IDM_EDIT_COMPLETEWORD);require(!d.Send(SCI_AUTOCACTIVE) && d.Text()=="// ret");
-    d.style.completionOptions[IDC_AUTO_COMPLETE_INSIDE_COMMONT]=1;
-    d.style.completion=true;d.Load({"résultat\nré"});d.Send(SCI_GOTOPOS,d.Send(SCI_GETLENGTH));typed.ch=0xE9;HandleStyleNotification(d,typed);require(d.Send(SCI_AUTOCACTIVE));d.Send(SCI_AUTOCCANCEL);d.style.completion=false;
-    d.Load({"1234 12"});d.Send(SCI_GOTOPOS,7);d.style.completionOptions[IDC_AUTOC_MIN_NUMBER_LENGTH]=0;ExecuteStyleCommand(d.hwnd,d,IDM_EDIT_COMPLETEWORD);require(!d.Send(SCI_AUTOCACTIVE) && d.Text()=="1234 12");d.style.completionOptions[IDC_AUTOC_MIN_NUMBER_LENGTH]=3;
-    SelectDocumentScheme(d,L"cpp");d.Load({"#inc"});d.Send(SCI_GOTOPOS,4);ExecuteStyleCommand(d.hwnd,d,IDM_EDIT_COMPLETEWORD);require(d.Send(SCI_AUTOCACTIVE));d.Send(SCI_AUTOCSELECT,0,reinterpret_cast<LPARAM>("include"));d.Send(SCI_AUTOCCOMPLETE);require(d.Text()=="#include");
-    d.Load({"object.method()\nmet"});ConfigureDocumentStyle(d);d.Send(SCI_GOTOPOS,d.Send(SCI_GETLENGTH));std::vector<std::string> completions;uint32_t ignored[8]{};
-    AddDocumentCompletionWords(d,"met",false,0,500,ignored,[&](std::string word){completions.push_back(std::move(word));});require(std::find(completions.begin(),completions.end(),"method()")!=completions.end());
-    d.Load({"fo"});d.Send(SCI_GOTOPOS,2);
-    SCNotification selected{};selected.nmhdr.code=SCN_AUTOCSELECTION;selected.text="for ()";selected.position=0;selected.listCompletionMethod=SC_AC_TAB;
-    HandleStyleNotification(d,selected);require(d.Text()=="for ()" && d.Send(SCI_GETCURRENTPOS)==5);
+    for (const auto& [text, ch] : {std::pair{"return ret", int('t')}, std::pair{"#inc", int('c')},
+                                   std::pair{"résultat ré", 0xe9}, std::pair{"object->", int('>')}})
+    {
+        d.Load({text});
+        d.Send(SCI_GOTOPOS, d.Send(SCI_GETLENGTH));
+        typed.ch = ch;
+        HandleStyleNotification(d, typed);
+        require(!d.Send(SCI_AUTOCACTIVE) && d.Text() == text);
+    }
     d.style.codeFont=L"Consolas";d.style.codeFontSize=15;d.style.textFont=L"Segoe UI";d.style.textFontSize=12;
     SelectDocumentScheme(d,L"cpp");require(d.Send(SCI_STYLEGETSIZE,STYLE_DEFAULT)==15);
     SelectDocumentScheme(d,L"txt");require(d.Send(SCI_STYLEGETSIZE,STYLE_DEFAULT)==12);
@@ -149,12 +146,16 @@ inline void RunStyleFeatureTests(EditorDocument& d) {
     d.Send(SCI_CALLTIPCANCEL);
     d.Load({"0x11223344"});hover.position=5;d.style.colorCalltip=2;HandleStyleNotification(d,hover);
     require(d.style.calltipColor==(RGB(0x22,0x33,0x44)|(0x11u<<24)));d.Send(SCI_CALLTIPCANCEL);d.style.colorCalltip=0;
-    d.style.completion=false;d.style.autoIndent=true;d.Load({"    test\n"});d.Send(SCI_GOTOPOS,d.Send(SCI_GETLENGTH));
+    d.style.autoIndent = true;
+    d.Load({"    test\n"});
+    d.Send(SCI_GOTOPOS, d.Send(SCI_GETLENGTH));
     SCNotification newline{};newline.nmhdr.code=SCN_CHARADDED;newline.ch='\n';HandleStyleNotification(d,newline);
     require(d.Send(SCI_GETLINEINDENTATION,1)==4);
     require(d.Text().starts_with("    test\n"));
     // Independent occurrence options must not behave like mutually exclusive modes.
-    d.style.markOccurrences=1;d.style.completionOptions[IDM_VIEW_MARKOCCURRENCES_CASE]=1;d.style.completionOptions[IDM_VIEW_MARKOCCURRENCES_WORD]=1;
+    d.style.markOccurrences = 1;
+    d.style.editOptions[IDM_VIEW_MARKOCCURRENCES_CASE] = 1;
+    d.style.editOptions[IDM_VIEW_MARKOCCURRENCES_WORD] = 1;
     d.Load({"alpha ALPHA alphabet alpha"});d.Send(SCI_SETSEL,0,5);
     SCNotification update{};update.nmhdr.code=SCN_UPDATEUI;HandleStyleNotification(d,update);
     require(d.style.occurrencePending);
@@ -164,7 +165,7 @@ inline void RunStyleFeatureTests(EditorDocument& d) {
     require(d.Send(SCI_INDICATORVALUEAT,8,12)==0);
     require(d.Send(SCI_INDICATORVALUEAT,8,21)!=0);
     // Partial Chinese and numeric selections use substring matching, as upstream does.
-    d.style.completionOptions[IDM_VIEW_MARKOCCURRENCES_WORD]=0;
+    d.style.editOptions[IDM_VIEW_MARKOCCURRENCES_WORD] = 0;
     d.Load({"周三请假\n周三\n1038\n1038\n"});SelectDocumentScheme(d,L"txt");
     require(d.Send(SCI_INDICGETFORE,8)==GetSysColor(COLOR_HIGHLIGHT));
     const auto occurrenceStyle=(static_cast<unsigned>(lexerCatalog[0]->rid)<<8)|17u;
@@ -181,7 +182,7 @@ inline void RunStyleFeatureTests(EditorDocument& d) {
     require(d.Send(SCI_INDICATORVALUEAT,8,28)==0);
     CaptureQAWindow(d.hwnd,L"numeric-occurrences");
     qaArtifactDirectory=occurrenceArtifacts;
-    d.style.completionOptions[IDM_VIEW_MARKOCCURRENCES_WORD]=1;
+    d.style.editOptions[IDM_VIEW_MARKOCCURRENCES_WORD] = 1;
     HandleStyleNotification(d,update);ProcessStyleBackground(d);
     require(d.style.occurrences==0);
     std::string large(2*1024*1024,' ');large.replace(large.size()-5,5,"alpha");large.replace(0,5,"alpha");d.Load({large});d.Send(SCI_SETSEL,0,5);HandleStyleNotification(d,update);

@@ -37,7 +37,9 @@ struct Result {
 };
 inline Result Run(MainFrame& frame, EditorDocument& d, const std::string& input, bool old, int mode, bool sample) {
     d.Send(SCI_SETREADONLY, FALSE); d.Send(SCI_SETSELECTIONMODE, SC_SEL_STREAM); d.Send(SCI_CLEARSELECTIONS);
-    SelectDocumentScheme(d, L"Text"); d.Load({input}); d.style.completion = false; d.style.markOccurrences = 0;
+    SelectDocumentScheme(d, L"Text");
+    d.Load({input});
+    d.style.markOccurrences = 0;
     d.Send(SCI_SETUNDOSELECTIONHISTORY, SC_UNDO_SELECTION_HISTORY_ENABLED);
     d.Send(SCI_SETSEL, 1, input.size());
     if (mode == 3) { d.Send(SCI_SETMULTIPLESELECTION, TRUE); d.Send(SCI_ADDSELECTION, 2, 0); }

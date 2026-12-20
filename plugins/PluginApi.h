@@ -65,7 +65,7 @@ constexpr UINT MPM_GETBUFFEREDITORWINDOW = WM_USER + 1000 + 961;
 // HWND is borrowed and must be revalidated after document lifecycle callbacks.
 // Configures pending lexer/styles without colourising to EOF; styled reads must colourise their range.
 
-// wParam = buffer ID, lParam = BOOL; suspend built-in completion for that buffer.
+// wParam = buffer ID, lParam = BOOL; report provider availability and cancel a stale list.
 // Reset on plugin stop; does not suppress indentation or paired-character handling.
 constexpr UINT MPM_SETEXTERNALCOMPLETION = WM_USER + 1000 + 962;
 

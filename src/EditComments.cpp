@@ -1,7 +1,7 @@
 // Comment syntax tables from pinned notepad4 EditAutoC.cpp; see THIRD_PARTY.md.
 #include "EditComments.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
-#include "CompletionEngine.h"
+#include "EditStyleMasks.h"
 #include "EditSelection.h"
 #include "StyleManager.h"
 #include "resource.h"
@@ -115,7 +115,7 @@ void StyleThrough(EditorDocument& d, LRESULT position)
         d.Send(SCI_COLOURISE, styled, position);
     }
 }
-bool CommentSelection(EditorDocument& d, LRESULT first, LRESULT last, const CompletionCache& cache)
+bool CommentSelection(EditorDocument& d, LRESULT first, LRESULT last, const EditStyleMasks& cache)
 {
     if (first == last)
     {
@@ -185,8 +185,8 @@ std::string LineMarker(EditorDocument& d)
     {
     case NP2LEX_ASM:
     {
-        int choice = d.style.completionOptions.contains(IDC_ASM_LINE_COMMENT_SEMICOLON)
-                         ? d.style.completionOptions.at(IDC_ASM_LINE_COMMENT_SEMICOLON)
+        int choice = d.style.editOptions.contains(IDC_ASM_LINE_COMMENT_SEMICOLON)
+                         ? d.style.editOptions.at(IDC_ASM_LINE_COMMENT_SEMICOLON)
                          : IDC_ASM_LINE_COMMENT_SEMICOLON;
         pwszComment = choice == IDC_ASM_LINE_COMMENT_SHARP   ? L"# "
                       : choice == IDC_ASM_LINE_COMMENT_SLASH ? L"//"
@@ -578,7 +578,7 @@ void ToggleDocumentComment(EditorDocument& d, bool block)
         bool knownNonComment = false;
         if (d.Send(SCI_GETENDSTYLED) >= d.Send(SCI_GETLENGTH))
         {
-            const auto& cache = GetCompletionCache(*GetDocumentLexer(d));
+            const auto& cache = GetEditStyleMasks(*GetDocumentLexer(d));
             knownNonComment =
                 !cache.Test(cache.CommentStyleMask, static_cast<unsigned>(d.Send(SCI_GETSTYLEINDEXAT, start)));
         }
@@ -595,7 +595,7 @@ void ToggleDocumentComment(EditorDocument& d, bool block)
         if ((surrounding || exact) && !knownNonComment)
         {
             StyleThrough(d, (std::max)(end, start + (start < d.Send(SCI_GETLENGTH))));
-            canUnwrap = CommentSelection(d, start, end, GetCompletionCache(*GetDocumentLexer(d)));
+            canUnwrap = CommentSelection(d, start, end, GetEditStyleMasks(*GetDocumentLexer(d)));
         }
         LRESULT openStart = 0, openEnd = 0, closeStart = 0, closeEnd = 0;
         if (canUnwrap)
@@ -663,8 +663,8 @@ void ToggleDocumentComment(EditorDocument& d, bool block)
         --last;
     }
     const bool forcedSpace = marker.back() == ' ';
-    const bool spaceAfter = forcedSpace || !d.style.completionOptions.contains(IDC_AUTO_INSERT_SPACE_COMMENT) ||
-                            d.style.completionOptions.at(IDC_AUTO_INSERT_SPACE_COMMENT) != 0;
+    const bool spaceAfter = forcedSpace || !d.style.editOptions.contains(IDC_AUTO_INSERT_SPACE_COMMENT) ||
+                            d.style.editOptions.at(IDC_AUTO_INSERT_SPACE_COMMENT) != 0;
     if (forcedSpace)
     {
         marker.pop_back();

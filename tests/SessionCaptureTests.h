@@ -74,7 +74,8 @@ inline void RunSessionCaptureTests(MainFrame& frame, bool benchmark) {
         if (benchmark) {
             d = frame.NewDocument(); Require(d != nullptr); Require(SelectDocumentScheme(*d, L"Text"));
             std::string corpus; corpus.reserve(4000000); for (int i = 0; i < 2000000; ++i) corpus += "x\n";
-            d->Load({corpus}); d->style.completion = false; d->style.markOccurrences = 0;
+            d->Load({corpus});
+            d->style.markOccurrences = 0;
             d->search.findHistory = {L"find", L"中文"}; d->search.replaceHistory = {L"replace"};
             std::ofstream csv("session-capture-results.csv");
             csv << "mode,iteration,path,lines,elapsed_ms,cpu_ms,private_before,peak_private,editor_calls,line_queries,fold_level_queries,fold_iterator_queries,history_writes,serialized_bytes\n";

@@ -14,7 +14,7 @@
 #endif
 namespace
 {
-LRESULT CALLBACK CompletionWindowProc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR data)
+LRESULT CALLBACK EditorWindowProc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR data)
 {
     auto& document = *reinterpret_cast<EditorDocument*>(data);
     if (message == WM_LBUTTONDOWN && (w & MK_CONTROL))
@@ -31,12 +31,6 @@ LRESULT CALLBACK CompletionWindowProc(HWND window, UINT message, WPARAM w, LPARA
             }
             return 0; // Keep Ctrl+click from adding a second caret.
         }
-    }
-    if (message == WM_KILLFOCUS || message == WM_IME_STARTCOMPOSITION || message == SCI_CANCEL ||
-        (message == WM_KEYDOWN && w == VK_ESCAPE))
-    {
-        document.style.completionPending = false;
-        ++document.completionEpoch;
     }
     if (message == WM_IME_STARTCOMPOSITION)
     {
@@ -56,7 +50,7 @@ LRESULT CALLBACK CompletionWindowProc(HWND window, UINT message, WPARAM w, LPARA
     }
     if (message == WM_NCDESTROY)
     {
-        RemoveWindowSubclass(window, CompletionWindowProc, id);
+        RemoveWindowSubclass(window, EditorWindowProc, id);
     }
     const auto result = DefSubclassProc(window, message, w, l);
 #ifdef MULTIPAD4_TESTING
@@ -265,7 +259,7 @@ bool EditorDocument::Create(HWND parent, bool configure)
     {
         return false;
     }
-    if (!SetWindowSubclass(hwnd, CompletionWindowProc, 1, reinterpret_cast<DWORD_PTR>(this)))
+    if (!SetWindowSubclass(hwnd, EditorWindowProc, 1, reinterpret_cast<DWORD_PTR>(this)))
     {
         DestroyWindow(hwnd);
         hwnd = nullptr;

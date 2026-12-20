@@ -17,8 +17,14 @@ assert len(languages) == len(baseline.findall("language")) == 90
 for source, target in zip(baseline.findall("language"), languages):
     assert source.get("id") == target.get("id")
     assert source.get("legacyIndex") == target.get("legacyIndex")
-    for tag in ["field", "name", "extensions", "keywords", "styles", "completionExtras"]:
+    # Keep slot indices and attributes, omit the old completion-only dictionaries.
+    for slot in source.findall("keywords/slot"):
+        if int(slot.get("attributes")) & 4:  # KeywordAttr_NoLexer
+            slot.set("null", "true")
+            slot.text = None
+    for tag in ["field", "name", "extensions", "keywords", "styles"]:
         assert [value(node) for node in source.findall(tag)] == [value(node) for node in target.findall(tag)], (source.get("id"), tag)
+    assert target.find("completionExtras") is None
     groups = {node.get("id"): int(node.get("packed")) for node in target.findall("styles/style")}
     ids = set()
     for category in target.findall("categories/category"):
@@ -42,9 +48,9 @@ for language in languages:
         assert command not in commands
         commands.add(command)
 assert commands == set(range(40700, 40739))
-for tag in ["dialectCompletion"]:
-    assert [value(node) for node in baseline.findall(tag)] == [value(node) for node in product.findall(tag)]
-print("90 languages: all fields, keyword/null slots, grouped styles and completion extras match P0")
+
+assert product.find("dialectCompletion") is None
+print("90 languages: all fields, lexer keywords and grouped styles match P0, no completion dictionaries")
 
 # All shipped presets use the product schema, with no runtime format conversion.
 themes = list((root / "config/themes").glob("*.xml"))
@@ -72,6 +78,6 @@ with tempfile.TemporaryDirectory() as tmpdir:
     assert f"kLightThemeXmlSize = {len(light_path.read_bytes())};" in header_text
     assert f"kDarkThemeXmlSize = {len(dark_path.read_bytes())};" in header_text
     assert "std::array<LangDef, 90> kLanguages" in header_text
-    assert "std::array<DialectDef, 4> kDialects" in header_text
+    assert "kDialects" not in header_text and "extraWords" not in header_text
     assert "kLightTheme =" in header_text and "kDarkTheme =" in header_text
 print("Generated default config header matches shipped default/light/dark XML metadata")

@@ -22,7 +22,11 @@ bindings=[]
 for old in b.findall('language'):
  vals={x.get('name'):x.get('value') for x in old.findall('field')};l=E.SubElement(new,'language',id=old.get('id'),legacyIndex=old.get('legacyIndex'),source=old.get('source'))
  for el in old:
-  if el.tag not in ('runtimeExtensions','runtimeStyleBuffer'):l.append(E.fromstring(E.tostring(el)))
+  if el.tag not in ('runtimeExtensions','runtimeStyleBuffer','completionExtras'):l.append(E.fromstring(E.tostring(el)))
+ for slot in l.findall('keywords/slot'):
+  if int(slot.get('attributes')) & 4:  # KeywordAttr_NoLexer, used only by the retired completion provider.
+   slot.set('null','true')
+   slot.text=None
  source=Path(old.get('source')).read_text(encoding='utf-8-sig');tokens=re.findall(r'\bSCE_\w+',source[source.find('static const EDITSTYLE'):]);prefixes=collections.Counter('_'.join(t.split('_')[:2])+'_' for t in tokens);prefix=prefixes.most_common(1)[0][0] if prefixes else ''
  cat=E.SubElement(l,'categories');used=set()
  for style in l.findall('styles/style'):
@@ -38,7 +42,6 @@ for old in b.findall('language'):
    if cid in used:raise ValueError((cid,n,prefix,names))
    used.add(cid);E.SubElement(cat,'category',id=cid,group=group,native=str(n))
  bindings.append((old.get('id'),vals['iLexer'],vals['rid']))
-for e in b.findall('dialectCompletion'):new.append(E.fromstring(E.tostring(e)))
 reviewed=E.parse('config/languages/default.xml').getroot()
 for language in new.findall('language'):
  previous=next(node for node in reviewed.findall('language') if node.get('id')==language.get('id'))

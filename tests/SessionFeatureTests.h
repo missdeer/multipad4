@@ -45,9 +45,11 @@ inline void RunSessionFeatureTests(MainFrame& frame) {
         first->style.wrapSymbols = 11; first->style.wrapSymbolsShown = true;
         first->style.fontKind = 0; first->style.codeFont = L"Consolas"; first->style.codeFontSize = 15;
         first->style.useSchemeTabs = false; first->style.tabWidth = 7; first->style.indentWidth = 3;
-        first->style.autoIndent = false; first->style.completionIgnoreCase = true;
+        first->style.autoIndent = false;
         first->style.overrides[0] = L"font:Consolas; size:14; fore:#112233";
-        first->style.completionOptions[1] = 3; first->ConfigureLexer();
+        first->style.editOptions[IDC_AUTO_INSERT_PARENTHESIS] = 0;
+        first->style.editOptions[IDC_AUTOC_VISIBLE_ITEM_COUNT] = 16; // A pre-LSP session.
+        first->ConfigureLexer();
         first->Send(SCI_SETTABWIDTH, 7); first->Send(SCI_SETINDENT, 3); first->Send(SCI_SETUSETABS, FALSE);
         first->Send(SCI_SETWRAPMODE, SC_WRAP_CHAR); first->Send(SCI_SETZOOM, 135);
         first->Send(SCI_SETVIEWWS, SCWS_VISIBLEALWAYS); first->Send(SCI_SETVIEWEOL, TRUE);
@@ -99,8 +101,10 @@ inline void RunSessionFeatureTests(MainFrame& frame) {
         require(first->Send(SCI_GETWRAPMODE) == SC_WRAP_CHAR && first->style.wrapMode == SC_WRAP_CHAR);
         require(first->style.wrapIndent == 7 && first->Send(SCI_GETWRAPINDENTMODE) == SC_WRAPINDENT_DEEPINDENT);
         require(first->Send(SCI_GETTABWIDTH) == 7 && first->Send(SCI_GETINDENT) == 3);
-        require(first->style.codeFontSize == 15 && !first->style.autoIndent && first->style.completionIgnoreCase);
-        require(first->style.overrides[0] == L"font:Consolas; size:14; fore:#112233" && first->style.completionOptions[1] == 3);
+        require(first->style.codeFontSize == 15 && !first->style.autoIndent);
+        require(first->style.overrides[0] == L"font:Consolas; size:14; fore:#112233" &&
+                first->style.editOptions.at(IDC_AUTO_INSERT_PARENTHESIS) == 0 &&
+                !first->style.editOptions.contains(IDC_AUTOC_VISIBLE_ITEM_COUNT));
         require(first->Send(SCI_GETSELECTIONS) == 2 && first->Send(SCI_GETMAINSELECTION) == 0);
         require(!first->Send(SCI_GETMOVEEXTENDSSELECTION));
         require(first->Send(SCI_GETSELECTIONNCARET, 0) == 8 && first->Send(SCI_GETSELECTIONNANCHOR, 0) == 4);

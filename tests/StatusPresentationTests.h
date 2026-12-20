@@ -45,7 +45,8 @@ inline void RunStatusPresentationTests(MainFrame& frame, bool benchmark = false)
         if (!ok) throw std::runtime_error("Status presentation regression at " + std::to_string(where.line()));
     };
     auto* d = frame.NewDocument(); require(d != nullptr && frame.statusObserved);
-    d->style.completion = false; d->style.markOccurrences = 0; d->style.matchBraces = false;
+    d->style.markOccurrences = 0;
+    d->style.matchBraces = false;
     d->Load({"one two three\nsecond line\n"}); d->Send(SCI_GOTOPOS, 2);
     frame.ShowWindow(SW_SHOWNORMAL); SetFocus(d->hwnd); frame.UpdateStatus();
     StatusPublishCounts messages;
@@ -169,7 +170,8 @@ inline void RunStatusPresentationBenchmark(MainFrame& frame, EditorDocument& doc
     auto require = [](bool value) { if (!value) throw std::runtime_error("Status presentation paired state mismatch."); };
     std::string corpus(200, 'a'); corpus += "\t中😀\n";
     for (int i = 0; i < 1000; ++i) corpus += "row\n";
-    document.style.completion = false; document.style.markOccurrences = 0; document.style.matchBraces = false;
+    document.style.markOccurrences = 0;
+    document.style.matchBraces = false;
     document.Send(SCI_SETZOOM, 100); frame.settings.Set(IDM_VIEW_SHOWEXCERPT, 0);
     struct RestoreBaseline { ~RestoreBaseline() { statusPresentationBaseline = false; } } restore;
     auto milliseconds = [](auto start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); };

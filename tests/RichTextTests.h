@@ -82,7 +82,8 @@ struct Result {
 inline Result Run(MainFrame& frame, EditorDocument& d, const Case& test, bool old, bool sample) {
     d.Send(SCI_SETREADONLY, FALSE); d.Send(SCI_SETSELECTIONMODE, SC_SEL_STREAM); d.Send(SCI_CLEARSELECTIONS);
     Require(SelectDocumentScheme(d, test.plain ? L"Text" : L"cpp")); d.Load({test.text}); d.Send(SCI_SETTABWIDTH, 4); d.Send(SCI_SETUSETABS, test.tabs);
-    d.Send(SCI_SETWRAPMODE, SC_WRAP_NONE); d.style.completion = false; d.style.markOccurrences = 0;
+    d.Send(SCI_SETWRAPMODE, SC_WRAP_NONE);
+    d.style.markOccurrences = 0;
     const auto end = test.caret < 0 ? d.Send(SCI_GETLENGTH) : test.caret;
     d.Send(SCI_SETSEL, test.anchor, end);
     if (test.rectangle) { d.Send(SCI_SETSELECTIONMODE, SC_SEL_RECTANGLE); d.Send(SCI_SETRECTANGULARSELECTIONANCHOR, 1); d.Send(SCI_SETRECTANGULARSELECTIONCARET, (std::min)(LRESULT(10), end)); }

@@ -12,16 +12,13 @@
 namespace settingscanceltest {
 // Compare preferences, excluding asynchronous occurrence/calltip bookkeeping.
 inline auto Preferences(const DocumentStyleState& s) {
-    return std::make_tuple(s.scheme, s.dialect, s.dark, s.folding, s.matchBraces,
-        s.highlightBlock, s.completion, s.completionIgnoreCase, s.autoIndent, s.latex,
-        s.colorCalltip, s.fontKind, s.csvConfigured, s.csvOptions,
-        s.tabWidth, s.indentWidth, s.tabsAsSpaces, s.useSchemeTabs, s.tabsOverride,
-        s.tabIndents, s.backspaceUnindents, s.detectIndentation, s.backspaceMask,
-        s.wrapMode, s.wrapIndent, s.wrapSymbols, s.wrapSymbolsShown,
-        s.lineHighlight, s.highlightSubline, s.longLineColumn, s.longLineMode,
-        s.longLineEnabled, s.completionOptions, s.completionFillups,
-        s.markOccurrences, s.font, s.fontSize, s.codeFont, s.textFont,
-        s.codeFontSize, s.textFontSize, s.overrides);
+    return std::make_tuple(s.scheme, s.dialect, s.dark, s.folding, s.matchBraces, s.highlightBlock, s.autoIndent,
+                           s.latex, s.colorCalltip, s.fontKind, s.csvConfigured, s.csvOptions, s.tabWidth,
+                           s.indentWidth, s.tabsAsSpaces, s.useSchemeTabs, s.tabsOverride, s.tabIndents,
+                           s.backspaceUnindents, s.detectIndentation, s.backspaceMask, s.wrapMode, s.wrapIndent,
+                           s.wrapSymbols, s.wrapSymbolsShown, s.lineHighlight, s.highlightSubline, s.longLineColumn,
+                           s.longLineMode, s.longLineEnabled, s.editOptions, s.markOccurrences, s.font, s.fontSize,
+                           s.codeFont, s.textFont, s.codeFontSize, s.textFontSize, s.overrides);
 }
 inline auto EditorSettings(const EditorDocument& d) {
     return std::array<LRESULT, 13>{d.Send(SCI_GETTABWIDTH), d.Send(SCI_GETINDENT),
@@ -33,14 +30,18 @@ inline auto EditorSettings(const EditorDocument& d) {
 }
 inline auto Profile(AppSettings& settings, const DocumentStyleState& s) {
     std::map<std::wstring, std::wstring> result;
-    for (const auto* key : {L"Font", L"CodeFont", L"TextFont", L"CodeFontSize", L"TextFontSize",
-        L"Dark", L"FontSize", L"FontKind", L"Completion", L"IgnoreCase", L"AutoIndent", L"LaTeX",
-        L"Folding", L"MatchBraces", L"MarkOccurrences", L"ColorCalltip", L"HighlightBlock",
-        L"LineHighlight", L"HighlightSubline", L"BackspaceMask", L"TabIndents", L"DetectIndentation",
-        L"WrapMode", L"WrapIndent", L"WrapSymbols", L"WrapSymbolsShown", L"CsvOptions",
-        L"CsvConfigured", L"CompletionFillups"})
+    for (const auto* key :
+         {L"Font",          L"CodeFont",         L"TextFont",        L"CodeFontSize",     L"TextFontSize",
+          L"Dark",          L"FontSize",         L"FontKind",        L"AutoIndent",       L"LaTeX",
+          L"Folding",       L"MatchBraces",      L"MarkOccurrences", L"ColorCalltip",     L"HighlightBlock",
+          L"LineHighlight", L"HighlightSubline", L"BackspaceMask",   L"TabIndents",       L"DetectIndentation",
+          L"WrapMode",      L"WrapIndent",       L"WrapSymbols",     L"WrapSymbolsShown", L"CsvOptions",
+          L"CsvConfigured"})
+    {
         result[key] = settings.ReadString(L"Editor Defaults", key, L"<unset>");
-    for (const auto& [id, value] : s.completionOptions) {
+    }
+    for (const auto& [id, value] : s.editOptions)
+    {
         (void)value;
         auto key = L"Completion" + std::to_wstring(id);
         result[key] = settings.ReadString(L"Editor Defaults", key.c_str(), L"<unset>");
@@ -107,8 +108,7 @@ inline void RunSettingsCancelTests(MainFrame& frame) {
         require(frame.defaultStyle.tabIndents && peer->Send(SCI_GETTABINDENTS));
         // File preferences deliberately differ from defaults in all three groups.
         document->style.wrapMode = SC_WRAP_CHAR; document->style.wrapIndent = 5;
-        document->style.completion = false; document->style.autoIndent = false;
-        document->style.completionOptions[IDC_AUTOC_VISIBLE_ITEM_COUNT] = 8;
+        document->style.autoIndent = false;
         ConfigureDocumentStyle(*document);
         document->Send(SCI_SETSAVEPOINT);
         const auto defaults = Preferences(frame.defaultStyle);
@@ -119,7 +119,8 @@ inline void RunSettingsCancelTests(MainFrame& frame) {
         const auto peerStyle = Preferences(peer->style);
         const auto peerEditor = EditorSettings(*peer);
         const auto baselineTabWidth = peer->Send(SCI_GETTABWIDTH);
-        for (UINT command : {IDM_VIEW_TABSETTINGS, IDM_VIEW_WORDWRAPSETTINGS, IDM_VIEW_AUTOCOMPLETION_SETTINGS}) {
+        for (UINT command : {IDM_VIEW_TABSETTINGS, IDM_VIEW_WORDWRAPSETTINGS, IDM_EDIT_SETTINGS})
+        {
             activate(document);
             Cancel(frame, command, [command](HWND dialog) {
                 if (command == IDM_VIEW_TABSETTINGS) {
@@ -134,9 +135,7 @@ inline void RunSettingsCancelTests(MainFrame& frame) {
                     SendDlgItemMessageW(dialog, IDC_WRAP_INDENT, CB_SETCURSEL, 2, 0);
                     CheckDlgButton(dialog, IDC_WRAP_HIGHLIGHT_SUBLINE, BST_UNCHECKED);
                 } else {
-                    CheckDlgButton(dialog, IDC_AUTO_COMPLETE_WORD, BST_CHECKED);
                     CheckDlgButton(dialog, IDC_AUTO_INDENT_TEXT, BST_CHECKED);
-                    SetDlgItemInt(dialog, IDC_AUTOC_VISIBLE_ITEM_COUNT, 17, FALSE);
                 }
             });
             require(Preferences(document->style) == original && EditorSettings(*document) == originalEditor);
@@ -147,7 +146,6 @@ inline void RunSettingsCancelTests(MainFrame& frame) {
             auto* fresh = frame.NewDocument(); require(fresh != nullptr);
             require(fresh->style.tabIndents && fresh->Send(SCI_GETTABINDENTS));
             require(fresh->Send(SCI_GETTABWIDTH) == baselineTabWidth);
-            require(fresh->style.completion == frame.defaultStyle.completion);
             require(fresh->style.wrapMode == frame.defaultStyle.wrapMode);
             require(frame.Close(frame.tabs.GetActivePage()));
         }

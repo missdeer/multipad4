@@ -75,7 +75,6 @@ void BaselineRememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UI
     frame.settings.WriteString(L"Editor Defaults", L"TextFont", style.textFont);
     writeStyle(L"CodeFontSize", style.codeFontSize); writeStyle(L"TextFontSize", style.textFontSize);
     writeStyle(L"Dark", style.dark); writeStyle(L"FontSize", style.fontSize); writeStyle(L"FontKind", style.fontKind);
-    writeStyle(L"Completion", style.completion); writeStyle(L"IgnoreCase", style.completionIgnoreCase);
     writeStyle(L"AutoIndent", style.autoIndent); writeStyle(L"LaTeX", style.latex);
     writeStyle(L"Folding", style.folding); writeStyle(L"MatchBraces", style.matchBraces);
     writeStyle(L"MarkOccurrences", style.markOccurrences); writeStyle(L"ColorCalltip", style.colorCalltip);
@@ -101,8 +100,10 @@ void BaselineRememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UI
     }
     writeStyle(L"WrapMode", style.wrapMode); writeStyle(L"WrapIndent", style.wrapIndent); writeStyle(L"WrapSymbols", style.wrapSymbols); writeStyle(L"WrapSymbolsShown", style.wrapSymbolsShown);
     writeStyle(L"CsvOptions", style.csvOptions); writeStyle(L"CsvConfigured", style.csvConfigured);
-    frame.settings.WriteString(L"Editor Defaults", L"CompletionFillups", style.completionFillups);
-    for (const auto& [id, value] : style.completionOptions) writeStyle((L"Completion" + std::to_wstring(id)).c_str(), value);
+    for (const auto& [id, value] : style.editOptions)
+    {
+        writeStyle((L"Completion" + std::to_wstring(id)).c_str(), value);
+    }
     if (command == IDM_VIEW_LINENUMBERS) writeStyle(L"LineNumbers", d.Send(SCI_GETMARGINWIDTHN, 0) != 0);
     if (command == IDM_VIEW_MARGIN) writeStyle(L"BookmarkMargin", d.Send(SCI_GETMARGINWIDTHN, 1) != 0);
     if (command == IDM_VIEW_LONGLINEMARKER || command == IDM_VIEW_LONGLINESETTINGS) {
@@ -136,11 +137,11 @@ void BaselineRememberDocumentPreferences(MainFrame& frame, EditorDocument& d, UI
     if (command == IDM_VIEW_STYLE_THEME_DEFAULT || command == IDM_VIEW_STYLE_THEME_DARK) {
         for (auto& other : frame.documents) { other->style.dark = style.dark; ConfigureDocumentStyle(*other); }
     }
-    if (command == IDM_VIEW_AUTOCOMPLETION_SETTINGS || command == IDM_VIEW_AUTOCOMPLETION_IGNORECASE || command == IDM_SET_LATEX_INPUT_METHOD) {
+    if (command == IDM_EDIT_SETTINGS || command == IDM_SET_LATEX_INPUT_METHOD)
+    {
         for (auto& other : frame.documents) {
-            other->style.completion = style.completion; other->style.completionIgnoreCase = style.completionIgnoreCase;
             other->style.autoIndent = style.autoIndent; other->style.latex = style.latex;
-            other->style.completionFillups = style.completionFillups; other->style.completionOptions = style.completionOptions;
+            other->style.editOptions = style.editOptions;
             ConfigureDocumentStyle(*other);
         }
     }

@@ -32,8 +32,6 @@ long long Number(const AppSettings& profile, const std::wstring& section, const 
     X(folding)                                                                                                         \
     X(matchBraces)                                                                                                     \
     X(highlightBlock)                                                                                                  \
-    X(completion)                                                                                                      \
-    X(completionIgnoreCase)                                                                                            \
     X(autoIndent)                                                                                                      \
     X(latex)                                                                                                           \
     X(colorCalltip)                                                                                                    \
@@ -56,7 +54,7 @@ long long Number(const AppSettings& profile, const std::wstring& section, const 
     X(lineHighlight)                                                                                                   \
     X(highlightSubline)                                                                                                \
     X(longLineColumn) X(longLineMode) X(longLineEnabled) X(markOccurrences) X(fontSize) X(codeFontSize) X(textFontSize)
-#define SESSION_STYLE_STRINGS(X) X(font) X(codeFont) X(textFont) X(completionFillups) X(themePath)
+#define SESSION_STYLE_STRINGS(X) X(font) X(codeFont) X(textFont) X(themePath)
 #define SESSION_WIDEN_IMPL(x) L##x
 #define SESSION_WIDEN(x) SESSION_WIDEN_IMPL(x)
 void SaveStyle(AppSettings& profile, const std::wstring& section, const DocumentStyleState& style)
@@ -107,7 +105,7 @@ void SaveStyle(AppSettings& profile, const std::wstring& section, const Document
     }
     profile.WriteString(section.c_str(), L"Style.OverrideKeys", keys);
     keys.clear();
-    for (const auto& [key, value] : style.completionOptions)
+    for (const auto& [key, value] : style.editOptions)
     {
         keys += std::to_wstring(key) + L" " + std::to_wstring(value) + L" ";
     }
@@ -126,7 +124,7 @@ void RestoreStyle(const AppSettings& profile, const std::wstring& section, Docum
     SESSION_STYLE_STRINGS(READ_STRING)
 #undef READ_STRING
     style.overrides.clear();
-    style.completionOptions.clear();
+    style.editOptions.clear();
     std::wistringstream overrides(profile.ReadString(section.c_str(), L"Style.OverrideKeys"));
     unsigned key;
     while (overrides >> key)
@@ -146,7 +144,10 @@ void RestoreStyle(const AppSettings& profile, const std::wstring& section, Docum
     int option, value;
     while (options >> option >> value)
     {
-        style.completionOptions[option] = value;
+        if (std::ranges::find(EditorOptionIds, option) != std::end(EditorOptionIds))
+        {
+            style.editOptions[option] = value;
+        }
     }
     auto stable = profile.ReadString(section.c_str(), L"LanguageId");
     if (!stable.empty())

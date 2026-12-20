@@ -3,6 +3,7 @@
 #include "../plugins/LSPClient/Protocol.h"
 #include "QAArtifacts.h"
 #include <source_location>
+#include <tuple>
 inline void RunLSPPluginTests(MainFrame& frame, const std::filesystem::path& directory) {
     namespace fs = std::filesystem;
     auto require = [](bool value, std::source_location where = std::source_location::current()) {
@@ -247,7 +248,6 @@ inline void RunLSPPluginTests(MainFrame& frame, const std::filesystem::path& dir
             0); // Native handler must not insert a second time.
     document->Send(SCI_UNDO);
     require(document->Text() == "he");
-    require(pump([&] { return !document->style.completionPending; }));
     document->Send(SCI_GOTOPOS, 2);
     SetFocus(document->hwnd);
     command(L"Complete");
@@ -259,31 +259,18 @@ inline void RunLSPPluginTests(MainFrame& frame, const std::filesystem::path& dir
     require(document->Text() == "hello;");
     document->Send(SCI_UNDO);
     require(document->Text() == "he2");
-    for (const auto& [typedText, expected] : {std::pair{"fb", "fooBar"}, std::pair{"alias", "resolvedText"}}) {
+    for (const auto& [typedText, expected, key] :
+         {std::tuple{"fb", "fooBar", VK_RETURN}, std::tuple{"alias", "resolvedText", VK_TAB}})
+    {
         document->Send(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>(typedText));
         document->Send(SCI_GOTOPOS, document->Send(SCI_GETLENGTH));
         SetFocus(document->hwnd);
         command(L"Complete");
         require(pump([&] { return document->Send(SCI_AUTOCACTIVE) != 0; }));
-        document->Send(SCI_AUTOCCOMPLETE);
+        document->Send(WM_KEYDOWN, key);
         require(document->Text() == expected);
         document->Send(SCI_UNDO);
         require(document->Text() == typedText);
-    }
-    for (const auto& [setting, key] :
-         {std::pair{IDC_AUTOC_FILLUP_ENTER, VK_RETURN}, std::pair{IDC_AUTOC_FILLUP_TAB, VK_TAB}}) {
-        document->style.completionOptions[setting] = 0;
-        document->Send(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>("he"));
-        document->Send(SCI_GOTOPOS, 2);
-        SetFocus(document->hwnd);
-        command(L"Complete");
-        require(pump([&] { return document->Send(SCI_AUTOCACTIVE) != 0; }));
-        document->Send(WM_KEYDOWN, key);
-        require(!document->Send(SCI_AUTOCACTIVE));
-        const auto edited = document->Text();
-        require(edited.starts_with("he") && edited.size() > 2 && edited.find("hello") == std::string::npos);
-        require(edited[2] == '\r' || edited[2] == '\n' || edited[2] == '\t' || edited[2] == ' ');
-        document->style.completionOptions[setting] = 1;
     }
     document->Send(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>("he"));
     document->Send(SCI_GOTOPOS, 2);

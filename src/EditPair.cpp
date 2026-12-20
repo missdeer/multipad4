@@ -1,7 +1,7 @@
 // Original pairing/quote context algorithms from pinned EditAutoC.cpp.
 // Copyright and license: 3rdparty/notepad4/License.txt.
 #include "StyleManager.h"
-#include "CompletionEngine.h"
+#include "EditStyleMasks.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
 #include <cctype>
 #include <shlwapi.h>
@@ -28,102 +28,34 @@ bool IsDefaultWordChar(int ch)
 }
 bool Raw(EditorDocument& d, int style)
 {
-    const auto& c = GetCompletionCache(*GetDocumentLexer(d));
+    const auto& c = GetEditStyleMasks(*GetDocumentLexer(d));
     return c.Test(c.RawStringStyleMask, style);
 }
 bool Generic(EditorDocument& d, int style)
 {
-    const auto& c = GetCompletionCache(*GetDocumentLexer(d));
+    const auto& c = GetEditStyleMasks(*GetDocumentLexer(d));
     return c.Test(c.GenericTypeStyleMask, style);
 }
 bool Prefix(EditorDocument& d, int ch)
 {
-    const auto& c = GetCompletionCache(*GetDocumentLexer(d));
+    const auto& c = GetEditStyleMasks(*GetDocumentLexer(d));
     return c.Test(c.CharacterPrefixMask, ch);
 }
 } // namespace
-static constexpr bool IsEscapeCharacter(int ch) noexcept
+static bool IsEscapedPunctuation(EditorDocument& d, LRESULT before, int chPrev, int stylePrev)
 {
-    return ch == '0'    // '\0'
-           || ch == 'a' // '\a'
-           || ch == 'b' // '\b'
-           || ch == 'e' // '\e', GNU extension
-           || ch == 'f' // '\f'
-           || ch == 'n' // '\n'
-           || ch == 'r' // '\r'
-           || ch == 't' // '\t'
-           || ch == 'v' // '\v'
-           // other
-           || ch == '$'; // PHP variable
-                         // x u U ignored as they need to be followed with multiple hex digits.
-}
-
-static constexpr bool IsPrintfFormatSpecifier(int ch) noexcept
-{
-    return IsAlpha(ch);
-}
-
-static bool IsEscapeCharOrFormatSpecifier(EditorDocument& d, LRESULT before, int ch, int chPrev, int style,
-                                          bool punctuation)
-{
-    const auto* pLexCurrent = GetDocumentLexer(d);
-    // style for chPrev, style for ch is zero on typing
-    const int stylePrev = static_cast<int>(d.Send(SCI_GETSTYLEINDEXAT, before));
-    if (stylePrev == 0)
+    const auto* lexer = GetDocumentLexer(d);
+    if (chPrev == '%' || Raw(d, stylePrev))
     {
         return false;
     }
-    if (chPrev == '%')
+    if (lexer->escapeCharacterStyle && stylePrev != lexer->escapeCharacterStyle &&
+        d.Send(SCI_GETSTYLEINDEXAT, before + 1))
     {
-        if (!IsPrintfFormatSpecifier(ch))
-        {
-            return false;
-        }
-        if (style != 0 && pLexCurrent->formatSpecifierStyle)
-        {
-            return stylePrev == pLexCurrent->formatSpecifierStyle;
-        }
-        // legacy lexer without format specifier highlighting
-        if (pLexCurrent->lexerAttr & LexerAttr_PrintfFormatSpecifier)
-        {
-            return !(stylePrev == pLexCurrent->operatorStyle || stylePrev == pLexCurrent->operatorStyle2);
-        }
         return false;
     }
-
-    if (style != 0 && pLexCurrent->escapeCharacterStyle)
-    {
-        if (stylePrev != pLexCurrent->escapeCharacterStyle)
-        {
-            if (pLexCurrent->iLexer != SCLEX_PHPSCRIPT || pLexCurrent->iLexer != SCLEX_HTML ||
-                !(stylePrev == js_style(SCE_JS_ESCAPECHAR) || stylePrev == css_style(SCE_CSS_ESCAPECHAR)))
-            {
-                return false;
-            }
-        }
-    }
-    else if (!punctuation)
-    {
-        // legacy lexer without escape character highlighting
-        if (!IsEscapeCharacter(ch))
-        {
-            return false;
-        }
-    }
-
-    if (!Raw(d, stylePrev))
-    {
-        int chPrev2 = 0;
-        const LRESULT before2 = d.Send(SCI_POSITIONBEFORE, before);
-        if (before2 + 1 == before)
-        {
-            chPrev2 = static_cast<int>(d.Send(SCI_GETCHARAT, before2));
-        }
-        // simply treat chPrev == chPrev2 as escape escapeCharacterStart self
-        return chPrev != chPrev2;
-    }
-
-    return false;
+    const LRESULT previous = d.Send(SCI_POSITIONBEFORE, before);
+    return previous + 1 != before || d.Send(SCI_GETCHARAT, previous) != chPrev;
 }
 
 static bool CanAutoCloseSingleQuote(EditorDocument& d, int chPrev, int iCurrentStyle)
@@ -243,13 +175,10 @@ void ApplyDocumentAutoPair(EditorDocument& d, int ch, int option)
         }
 
         // escape sequence
-        if (ch != ',' && (chPrev != '\0' && chPrev == pLexCurrent->escapeCharacterStart))
+        if (ch != ',' && chPrev && chPrev == pLexCurrent->escapeCharacterStart &&
+            IsEscapedPunctuation(d, iCurPos - 2, chPrev, iPrevStyle))
         {
-            const int style = static_cast<int>(d.Send(SCI_GETSTYLEINDEXAT, iCurPos - 1));
-            if (IsEscapeCharOrFormatSpecifier(d, iCurPos - 2, ch, chPrev, style, true))
-            {
-                return;
-            }
+            return;
         }
     }
 
@@ -331,7 +260,7 @@ bool IsHtmlVoidTag(const char* tag)
                     tag) != nullptr;
 }
 } // namespace
-bool ApplyDocumentAutoCloseTag(EditorDocument& d, bool closeTags)
+void ApplyDocumentAutoCloseTag(EditorDocument& d)
 {
     const auto* pLexCurrent = GetDocumentLexer(d);
     char tchBuf[512];
@@ -339,9 +268,8 @@ bool ApplyDocumentAutoCloseTag(EditorDocument& d, bool closeTags)
     const LRESULT iStartPos = max<LRESULT>(0, iCurPos - (COUNTOF(tchBuf) - 1));
     const LRESULT iSize = iCurPos - iStartPos;
     bool shouldAutoClose = false;
-    bool autoClosed = false;
 
-    if (iSize >= 3 && closeTags)
+    if (iSize >= 3)
     {
         shouldAutoClose = true;
         int iCurrentStyle = static_cast<int>(d.Send(SCI_GETSTYLEINDEXAT, iCurPos));
@@ -406,12 +334,12 @@ bool ApplyDocumentAutoCloseTag(EditorDocument& d, bool closeTags)
                 {
                     if (style == pLexCurrent->operatorStyle || style == pLexCurrent->operatorStyle2)
                     {
-                        return false;
+                        return;
                     }
                     if ((pLexCurrent->iLexer == SCLEX_PHPSCRIPT || pLexCurrent->iLexer == SCLEX_HTML) &&
                         (style == js_style(SCE_JS_OPERATOR) || style == js_style(SCE_JS_OPERATOR2)))
                     {
-                        return false;
+                        return;
                     }
                 }
 
@@ -431,7 +359,6 @@ bool ApplyDocumentAutoCloseTag(EditorDocument& d, bool closeTags)
                 // HTML void tag except <p>
                 if (IsHtmlVoidTag(tchIns + 1))
                 {
-                    autoClosed = true;
                     cchIns = 0;
                 }
             }
@@ -439,17 +366,9 @@ bool ApplyDocumentAutoCloseTag(EditorDocument& d, bool closeTags)
             {
                 tchIns[1] = '/';
                 tchIns[cchIns] = '>';
-                autoClosed = true;
                 d.Send(SCI_REPLACESEL, 0, reinterpret_cast<LPARAM>(tchIns));
                 d.Send(SCI_SETSEL, iCurPos, iCurPos);
             }
         }
     }
-
-    return autoClosed;
-}
-
-bool IsDocumentEscapeOrFormat(EditorDocument& d, LRESULT before, int ch, int previous, int style, bool punctuation)
-{
-    return IsEscapeCharOrFormatSpecifier(d, before, ch, previous, style, punctuation);
 }
