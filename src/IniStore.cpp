@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstdlib>
 #include <cstring>
 #include <cwctype>
 
@@ -657,37 +656,45 @@ std::wstring ExtractProfileValue(std::wstring_view rawValue)
 
 int ParseProfileInt(std::wstring_view extractedValue, int fallback)
 {
-    if (extractedValue.empty())
+    // GetPrivateProfileIntW counts whitespace inside quotes toward its 255-character limit.
+    auto digits = extractedValue.substr(0, 255);
+    if (digits.empty() || digits.front() == L'\0')
     {
         return fallback;
     }
-    std::wstring temp(extractedValue);
-    const wchar_t* p = temp.c_str();
-    while (*p == L' ' || *p == L'\t')
+    while (!digits.empty() && std::iswspace(digits.front()))
     {
-        ++p;
+        digits.remove_prefix(1);
     }
-    if (!*p)
+    const bool negative = digits.starts_with(L'-');
+    if (negative || digits.starts_with(L'+'))
     {
-        return fallback;
+        digits.remove_prefix(1);
     }
-    int base = 10;
-    const wchar_t* digits = p;
-    if (*digits == L'+' || *digits == L'-')
+    const bool hex = digits.starts_with(L"0x") || digits.starts_with(L"0X");
+    if (hex)
     {
-        ++digits;
+        digits.remove_prefix(2);
     }
-    if (digits[0] == L'0' && (digits[1] == L'x' || digits[1] == L'X'))
+
+    // GetPrivateProfileIntW keeps the low 32 bits even when the input exceeds 64 bits.
+    uint32_t value = 0;
+    const uint32_t base = hex ? 16u : 10u;
+    for (const wchar_t ch : digits)
     {
-        base = 16;
+        uint32_t digit = static_cast<uint32_t>(ch - L'0');
+        if (digit > 9)
+        {
+            const wchar_t lower = FoldAscii(ch);
+            if (!hex || lower < L'a' || lower > L'f')
+            {
+                break;
+            }
+            digit = lower - L'a' + 10;
+        }
+        value = value * base + digit;
     }
-    wchar_t* end = nullptr;
-    const long parsed = wcstol(p, &end, base);
-    if (end == p)
-    {
-        return 0;
-    }
-    return static_cast<int>(parsed);
+    return static_cast<int>(negative ? 0u - value : value);
 }
 
 IniDocument::LoadStatus IniDocument::LoadFromFile(const std::filesystem::path& path, IniDocument& out)
