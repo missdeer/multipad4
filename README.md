@@ -102,7 +102,11 @@ The main frame and document windows use the native MDI API. A Windows common con
 
 ## License
 
-MultiPad4's original code is licensed under GNU GPL version 3 or later (GPL-3.0-or-later). Third-party code, data and assets retain their original license terms. [GPL text](LICENSE)
+Independent documentation and selected standalone benchmark scripts have
+separate terms. The editor and its build inputs keep their existing licenses.
+See [NO CLAUDE Reciprocal License 1.0](NO-CLAUDE.md) for the exact scope.
+
+MultiPad4's original editor code is licensed under GNU GPL version 3 or later (GPL-3.0-or-later). Third-party code, data and assets retain their original license terms. [GPL text](LICENSE)
 
 The third-party license review documents redistribution terms and open questions for the bundled themes, plugin catalog, and toolbar assets. [Third-party license review](THIRD_PARTY.md#redistribution-status)
 

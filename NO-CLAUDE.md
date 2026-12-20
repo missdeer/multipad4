@@ -1,10 +1,138 @@
-# NO CLAUDE (non-binding request)
+NO CLAUDE Reciprocal License 1.0
+SPDX-License-Identifier: LicenseRef-NoClaude-Reciprocal-1.0
 
-The maintainer asks Anthropic, its affiliates and anyone acting on their
-behalf to refrain from using this project, including for crawling, indexing,
-model training, distillation or evaluation. Please do not supply project
-materials to Anthropic for those purposes.
+Original contributions copyright Fan Yang (missdeer).
+Existing copyright notices and dates remain in effect.
 
-This request is voluntary. It adds no license condition, changes no rights
-or obligations under the applicable licenses, and leaves independent users
-free to choose their tools.
+1. Scope and grant
+
+Only independently authored documentation in docs/ and standalone
+benchmark and measurement scripts in tools/ (benchmark_*.py, measure_*.ps1
+and summarize_*.py) are covered. The editor, its plugins, source, build
+inputs and bundled materials remain under their existing terms. This
+license does not apply to material required as corresponding source.
+
+The Work consists only of the material identified above for which Fan Yang
+has authority to grant these rights, and additions expressly released on
+these terms by their authors. "Work" includes modified versions. Third-party
+material, separately licensed components and rights previously granted
+remain subject to their own terms.
+The exclusion below applies only to rights granted here. Nothing here
+restricts uses permitted by law without permission.
+
+Subject to all the conditions below, each contributing rights holder grants
+each eligible recipient a worldwide, royalty-free, nonexclusive license for
+the duration of the applicable rights to run, study, copy, modify, display,
+perform and distribute the Work, including modified versions.
+Commercial use and charging for copies, support or warranties are allowed.
+This grant is irrevocable while its conditions are met. You need no
+permission under this license to receive a copy. Exercising a right that
+requires this license signifies acceptance of its conditions.
+
+2. NO CLAUDE exclusion
+
+Only recipients outside the following exclusion are eligible.
+No rights are granted to Anthropic, PBC, its successors or assigns, any
+entity controlling, controlled by or under common control with it, or anyone
+acting for or at the direction of any of them in that capacity. Control
+means power to direct management or policies, or majority voting power.
+Their products, crawlers, services, models and automated systems, including
+Claude, Claude Code and ClaudeBot, are covered when operating for their
+benefit. These are the Excluded Parties.
+
+The exclusion covers all uses requiring permission, including collecting,
+copying, indexing, retaining, training, fine-tuning, distilling, testing,
+benchmarking, generating synthetic data and using the Work in products or
+research. As against Excluded Parties, rights holders expressly reserve
+text and data mining rights, including under Article 4(3) of Directive
+(EU) 2019/790. This license grants them no patent or other rights either.
+
+You must not sublicense, transfer, sell or knowingly supply the Work,
+modified versions, or datasets, model weights or benchmarks derived from
+the Work to an Excluded Party. Publishing in a public repository or on a
+public website alone does not violate this condition. Independent users
+may choose their tools for their own purposes, provided they do not grant
+an Excluded Party rights to retain or exploit the material for its own
+benefit. You must pass this exclusion on to recipients of the listed
+derivatives. Each authorized distribution must preserve this section. No
+recipient can remove or waive it. A later license or an alternative license
+cannot be substituted under this grant.
+
+3. Copies and changes
+
+Supply this complete license with every distributed copy or substantial
+part. Keep copyright, license, attribution, modification and warranty
+notices. Identify changes and dates prominently. Preserve existing
+interactive legal notices and access to them. You may modify and use the
+Work privately without publishing changes, including through contractors
+working exclusively on your behalf under your control, subject to section 2.
+
+If you distribute a modified version or a larger program forming a
+single derivative work with the Work, license the whole derivative to
+every eligible recipient under this same license and supply the complete
+source under section 4. This includes combined modules that form one
+program. You cannot avoid these conditions by splitting the distribution
+into files or packages. Preserve all compatible upstream notices.
+
+Independent works merely stored, distributed or used alongside the Work
+keep their own licenses. Output is covered by the source-sharing conditions
+only to the extent it contains protected material from the Work. Section 2
+also governs the specific transfers described there.
+
+4. Access to source
+
+When distributing a compiled or otherwise non-editable form, give each
+recipient the complete corresponding source for that version under this
+license. Source means the preferred form for making changes, including
+interface definitions, build, installation and control scripts and any
+specifically required components, except general-purpose tools and standard
+system libraries. Separate components retain their own terms. Provide
+source with the copy or give clear directions to equivalent network access
+at no extra charge for as long as the distribution is offered. For physical
+products you may instead include a written offer valid for at least three
+years and throughout any longer period of support or spare parts supply,
+available to anyone holding the product, for free network access or a
+physical copy at the reasonable cost of delivery. If sharing by peer-to-peer
+transfer, identify a public location offering both forms at no charge.
+
+When supplying a consumer product or a product for use in a home, also
+provide any instructions and authorization information needed to install
+and run a modified version if anyone retains that ability. You need not
+support modified versions. Do not invoke anti-circumvention measures or
+laws to defeat a recipient's exercise of rights granted here.
+
+5. Downstream rights and patents
+
+Every eligible recipient receives the same rights directly from the
+contributing rights holders. Do not impose additional barriers to those
+rights or collect royalties for their exercise. Section 2 is an integral
+limit on every grant, including downstream grants. If another obligation
+prevents compliance with all applicable terms, do not distribute the
+affected combination. Nothing authorizes relicensing third-party material.
+
+Each contributor licenses eligible recipients worldwide, without royalties,
+under patent claims they control that are necessarily practiced by their
+contribution as supplied in the Work, to make, have made, use, offer, sell,
+import and transfer that version. This does not cover claims triggered only
+by later changes. You may not sue recipients for patent infringement based
+on their exercise of these rights or distribute under a discriminatory
+patent arrangement that withholds these rights from eligible recipients.
+No trademark rights are granted.
+
+6. Termination
+
+Violating a condition ends your rights automatically. If you are eligible
+and correct an unintentional violation within 30 days of written notice,
+your rights are restored. Otherwise restoration requires the affected
+rights holder's consent. Compliant recipients retain their rights. Invalid
+terms are severable to the extent permitted by law. Severance does not
+create a grant to an Excluded Party.
+
+7. Warranty and liability
+
+To the extent permitted by law, the Work comes as is, without express or
+implied warranties, including title, fitness, merchantability or freedom
+from infringement. You bear the risks of use. Unless mandatory law or a
+separate written agreement provides otherwise, authors and distributors
+are not liable for losses arising from the Work, including lost profits,
+lost data or interruption of business, even if warned of the risk.

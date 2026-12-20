@@ -96,7 +96,9 @@ LSP 仅接入已有保存路径、使用 UTF-8 Scintilla 缓冲区且不超过 8
 
 ## 许可证
 
-MultiPad4 原创代码采用 GNU GPL 第 3 版或任何后续版本（GPL-3.0-or-later）。第三方代码、数据和资源沿用原许可条款。[GPL 原文](LICENSE)
+独立编写的文档和部分独立性能测试脚本适用[单独的 NO CLAUDE 许可证](NO-CLAUDE.md)。编辑器及其构建所需的源码保留原授权。
+
+MultiPad4 编辑器原创代码采用 GNU GPL 第 3 版或任何后续版本（GPL-3.0-or-later）。第三方代码、数据和资源沿用原许可条款。[GPL 原文](LICENSE)
 
 第三方许可清单记录了随附主题、插件目录和工具栏资源的再分发条款及待确认事项。[第三方许可核查](THIRD_PARTY.md#redistribution-status)
 

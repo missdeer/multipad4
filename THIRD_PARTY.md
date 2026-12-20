@@ -2,7 +2,7 @@
 
 ## Redistribution status
 
-MultiPad4's original code is licensed under GPL-3.0-or-later. Imported
+MultiPad4's original editor code is licensed under GPL-3.0-or-later. Imported
 material retains the terms documented below and in its upstream notices.
 The main executable compiles Notepad++ search and Plugins Admin code and
 resources. GPLv3 is a common version allowed by their GPL-3.0-or-later
