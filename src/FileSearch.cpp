@@ -2117,7 +2117,8 @@ void FileSearch::State::Run()
                     break;
                 }
                 std::shared_ptr<large::Document> document;
-                if (spool.file != INVALID_HANDLE_VALUE)
+                const bool spooled = spool.file != INVALID_HANDLE_VALUE;
+                if (spooled)
                 {
                     CloseHandle(spool.file);
                     spool.file = INVALID_HANDLE_VALUE;
@@ -2172,8 +2173,9 @@ void FileSearch::State::Run()
                     {
                         throw std::runtime_error("File changed while searching.");
                     }
-                    const size_t resultBytes = (spool.file != INVALID_HANDLE_VALUE ? size_t(64 * 1024) : text->size()) +
-                                               (std::min)(archive->Count(), size_t(4096)) * 32;
+                    // Disk-backed snapshots have a fixed queue charge independent of their resident size.
+                    const size_t resultBytes =
+                        (spooled ? size_t(64 * 1024) : text->size()) + (std::min)(archive->Count(), size_t(4096)) * 32;
                     Publish(std::move(result), resultBytes);
                 }
             }

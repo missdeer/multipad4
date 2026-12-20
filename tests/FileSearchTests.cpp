@@ -278,25 +278,38 @@ int main(int argc, char** argv) {
         {
             const auto memDir = root / L"bp_bytes";
             std::filesystem::create_directories(memDir);
-            const std::string payload = "needle\n" + std::string(100 * 1024, 'a');
-            for (int i = 0; i < 10; ++i)
-                files::WriteAtomic(memDir / (std::to_wstring(i) + L".txt"), {payload});
             files::DirectorySearchOptions memOpts{memDir, L"*.txt"};
             memOpts.workers = 4;
             memOpts.maxQueuedResults = 64;
             memOpts.maxQueuedBytes = 128 * 1024;
-            files::FileSearch memSearch(memOpts, {L"needle", false, true});
-            std::this_thread::sleep_for(std::chrono::milliseconds(40));
-            Check(memSearch.QueuedCount() <= 1 && memSearch.QueuedBytes() <= 128 * 1024);
-            size_t seen = 0;
-            const auto memDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-            while (!memSearch.Done()) {
-                files::FileSearchResult r;
-                while (memSearch.Poll(r)) ++seen;
-                Check(std::chrono::steady_clock::now() < memDeadline);
-                std::this_thread::yield();
-            }
-            Check(seen == 10 && memSearch.Errors() == 0);
+            const auto checkBudget = [&](const std::string& payload, size_t snapshotBytes)
+            {
+                for (int i = 0; i < 10; ++i)
+                {
+                    files::WriteAtomic(memDir / (std::to_wstring(i) + L".txt"), {payload});
+                }
+                files::FileSearch search(memOpts, {L"needle", false, true});
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                // Give producers time to fill the queue. Only one snapshot plus its hit fits.
+                std::this_thread::sleep_for(std::chrono::milliseconds(40));
+                size_t seen = 0;
+                while (!search.Done())
+                {
+                    if (search.HasQueuedResults())
+                    {
+                        Check(search.QueuedBytes() == snapshotBytes + 32);
+                        files::FileSearchResult item;
+                        Check(search.Poll(item));
+                        ++seen;
+                    }
+                    Check(std::chrono::steady_clock::now() < deadline);
+                    std::this_thread::yield();
+                }
+                Check(seen == 10 && search.Errors() == 0 && search.QueuedBytes() == 0);
+            };
+            checkBudget("needle\n" + std::string(1024 * 1024, 'a'), 64 * 1024);
+            const std::string payload = "needle\n" + std::string(100 * 1024, 'a');
+            checkBudget(payload, payload.size());
 
             // Single item larger than maxQueuedBytes must still publish when queue is empty, then Stop() unblocks waiters.
             memOpts.maxQueuedBytes = 1024;
