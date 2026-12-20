@@ -192,7 +192,7 @@ std::optional<std::wstring> AppSettings::TryReadRawString(const wchar_t* section
     if (!persistent)
     {
         auto it = strings.find(std::make_pair(std::wstring(section), std::wstring(key)));
-        if (it != strings.end())
+        if (it != strings.end() && !missingStrings.contains(it->first))
         {
             return it->second;
         }
@@ -302,6 +302,14 @@ bool AppSettings::HasSection(const wchar_t* section) const
     SyncStorePath();
     if (!persistent)
     {
+        for (auto it = strings.lower_bound({section, L""});
+             it != strings.end() && ini::EqualsIgnoreCase(it->first.first, section); ++it)
+        {
+            if (!missingStrings.contains(it->first))
+            {
+                return true;
+            }
+        }
         return false;
     }
     return store.HasSection(section);
@@ -312,7 +320,8 @@ bool AppSettings::HasKey(const wchar_t* section, const wchar_t* key) const
     SyncStorePath();
     if (!persistent)
     {
-        return strings.contains(std::make_pair(std::wstring(section), std::wstring(key)));
+        const auto name = std::make_pair(std::wstring(section), std::wstring(key));
+        return strings.contains(name) && !missingStrings.contains(name);
     }
     return store.HasKey(section, key);
 }

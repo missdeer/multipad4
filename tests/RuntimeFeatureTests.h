@@ -13,6 +13,24 @@ inline void RunSettingsProfileTests(const std::filesystem::path& root) {
     const auto directory=root/(L"profile-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
     require(std::filesystem::create_directory(directory));
     struct Cleanup {std::filesystem::path path;~Cleanup(){std::error_code error;std::filesystem::remove_all(path,error);}} cleanup{directory};
+    {
+        AppSettings memory;
+        memory.Initialize(true);
+        require(memory.ReadString(L"Test", L"Absent", L"42") == L"42");
+        require(!memory.HasKey(L"test", L"absent") && !memory.TryReadRawString(L"Test", L"Absent"));
+        require(!memory.HasSection(L"Test") && memory.ReadInt(L"Test", L"Absent", 7) == 7);
+        require(memory.ReadString(L"Test", L"Value", L"default") == L"default");
+        memory.WriteString(L"Test", L"Value", L"default");
+        require(memory.HasSection(L"TEST") && memory.HasKey(L"test", L"value"));
+        require(memory.TryReadRawString(L"Test", L"Value") == L"default");
+        memory.DeleteKey(L"TEST", L"Value");
+        require(!memory.HasSection(L"Test") && !memory.HasKey(L"Test", L"Value"));
+        memory.WriteString(L"Test", L"Empty", L"");
+        require(memory.HasSection(L"Test") && memory.HasKey(L"Test", L"Empty"));
+        require(memory.TryReadRawString(L"Test", L"Empty") == L"");
+        memory.DeleteSection(L"test");
+        require(!memory.HasSection(L"Test") && !memory.TryReadRawString(L"Test", L"Empty"));
+    }
         // INI keeps Unicode, booleans and independent caller sections across instances.
         AppSettings settings; settings.Initialize(true); settings.path = directory / L"Unicode.ini"; settings.persistent = true;
         settings.Set(IDM_VIEW_SHOWEOLS, 1); settings.WriteString(L"Font", L"Name", L"中文字体 😀");

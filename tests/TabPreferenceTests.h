@@ -119,6 +119,10 @@ inline void RunTabPreferenceTests(MainFrame& frame) {
             CheckDlgButton(dialog, IDC_SCHEME_TAB_AS_SPACE, BST_CHECKED);
             CheckDlgButton(dialog, IDC_FILE_USE_SCHEME_TAB, BST_CHECKED);
         });
+        AppSettings memory;
+        memory.Initialize(true);
+        require(SaveStylePreferences(memory));
+        LoadStylePreferences(memory);
         auto* sixth = frame.NewDocument(); require(sixth != nullptr);
         require(SelectDocumentScheme(*sixth, L"cpp"));
         require(sixth->Send(SCI_GETTABWIDTH) == 6 && sixth->Send(SCI_GETINDENT) == 3 && !sixth->Send(SCI_GETUSETABS));

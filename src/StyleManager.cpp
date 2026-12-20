@@ -3431,6 +3431,8 @@ bool SaveStylePreferences(AppSettings& settings, bool onlyIfDirty)
 {
     if (!settings.persistent)
     {
+        // Keep tab overrides in memory without acknowledging a disk save.
+        StageStyleDialogPreferences(settings, onlyIfDirty);
         return settings.Save();
     }
     StageThemePreferences(settings, onlyIfDirty);
