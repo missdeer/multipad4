@@ -2405,6 +2405,7 @@ bool WriteLinkedFile(const std::filesystem::path& path, const std::function<void
             validate();
         }
         bool saved = SetFilePointerEx(original, zero, nullptr, FILE_BEGIN) != FALSE;
+        std::exception_ptr producerError;
         try
         {
             produce(
@@ -2422,6 +2423,7 @@ bool WriteLinkedFile(const std::filesystem::path& path, const std::function<void
         }
         catch (...)
         {
+            producerError = std::current_exception();
             saved = false;
         }
         if (saved)
@@ -2443,6 +2445,10 @@ bool WriteLinkedFile(const std::filesystem::path& path, const std::function<void
             if (restored)
             {
                 DeleteFileW(backup.c_str());
+                if (producerError)
+                {
+                    std::rethrow_exception(producerError);
+                }
                 Fail("Hard-linked save failed; original restored from rollback copy.");
             }
             throw std::runtime_error("Save and rollback failed. Recover original bytes from: " +

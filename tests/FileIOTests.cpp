@@ -2,6 +2,7 @@
 #include "FileReadBenchmark.h"
 #include "SaveEncodingBenchmark.h"
 #include "EncodingAliasTests.h"
+#include "WinWindow.h"
 #include <windows.h>
 #include <fstream>
 #include <functional>
@@ -550,13 +551,58 @@ int wmain(int argc, wchar_t** argv) {
         files::WriteAtomic(alias,{sample});
         Require(files::Read(path).utf8==sample,"Hard-linked alias update did not reach original");
         files::WriteAtomic(path,{"short"});
+        const auto beforeRollback = files::MappedFile(path).Info();
+        const auto failProducer = [](const files::ChunkConsumer& consume)
+        {
+            consume("part");
+            throw std::logic_error("injected linked producer failure");
+        };
+        bool producerRethrown = false;
+        try
+        {
+            files::WriteAtomicChunks(alias, failProducer);
+        }
+        catch (const std::logic_error& error)
+        {
+            producerRethrown = std::string_view(error.what()) == "injected linked producer failure";
+        }
+        Require(producerRethrown, "Hard-link rollback lost the producer exception");
+        const auto afterRollback = files::MappedFile(alias).Info();
+        Require(std::filesystem::equivalent(path, alias) && beforeRollback.hasFileId == afterRollback.hasFileId &&
+                    beforeRollback.volume == afterRollback.volume && beforeRollback.high == afterRollback.high &&
+                    beforeRollback.low == afterRollback.low && beforeRollback.attributes == afterRollback.attributes &&
+                    beforeRollback.writeTime == afterRollback.writeTime && files::Read(path).utf8 == "short" &&
+                    files::Read(alias).utf8 == "short",
+                "Hard-link rollback changed identity, metadata or contents");
         HANDLE rangeLock=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
         Require(rangeLock!=INVALID_HANDLE_VALUE,"Cannot open hard-link rollback range fixture");
+        UniqueHandle lockOwner(rangeLock);
         OVERLAPPED lockRange{};lockRange.Offset=8;
         Require(LockFileEx(rangeLock,LOCKFILE_FAIL_IMMEDIATELY,0,1,0,&lockRange)!=FALSE,"Cannot acquire shared range lock");
         bool restoredFailure=false;try{files::WriteAtomic(alias,{"long replacement touches locked byte"});}catch(const std::exception& error){restoredFailure=std::string(error.what()).find("original restored")!=std::string::npos;}
-        UnlockFileEx(rangeLock,0,1,0,&lockRange);CloseHandle(rangeLock);
+        Require(UnlockFileEx(rangeLock, 0, 1, 0, &lockRange) != FALSE, "Cannot unlock write range");
         Require(restoredFailure&&files::Read(path).utf8=="short"&&files::Read(alias).utf8=="short","Hard-link failed write did not restore original bytes");
+        // A shared lock on the last byte permits backup and the four-byte write but blocks restoration.
+        lockRange.Offset = 4;
+        Require(LockFileEx(rangeLock, LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &lockRange) != FALSE,
+                "Cannot lock rollback destination");
+        std::string recovery;
+        try
+        {
+            files::WriteAtomicChunks(alias, failProducer);
+        }
+        catch (const std::runtime_error& error)
+        {
+            recovery = error.what();
+        }
+        Require(UnlockFileEx(rangeLock, 0, 1, 0, &lockRange) != FALSE, "Cannot unlock rollback destination");
+        lockOwner.reset();
+        constexpr std::string_view prefix = "Save and rollback failed. Recover original bytes from: ";
+        Require(recovery.starts_with(prefix), "Producer exception hid the rollback failure");
+        const std::filesystem::path backup = files::FromUtf8(recovery.substr(prefix.size()));
+        Require(backup.parent_path() == dir && files::Read(backup).utf8 == "short",
+                "Rollback failure did not identify a usable backup");
+        std::filesystem::remove(backup);
         files::WriteAtomic(path,{sample});
         HANDLE aliasLock=CreateFileW(alias.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
         Require(aliasLock!=INVALID_HANDLE_VALUE,"Cannot lock linked file");
