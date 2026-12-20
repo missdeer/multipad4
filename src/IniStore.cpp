@@ -1219,9 +1219,16 @@ void PendingChanges::SetRawIfMissing(std::wstring_view section, std::wstring_vie
     {
         sec.sectionName = std::wstring(section);
     }
-    if (!sec.keys.contains(key))
+    const auto it = sec.keys.find(key);
+    if (it == sec.keys.end())
     {
         sec.keys.emplace(std::wstring(key), KeyMutation{std::wstring(key), std::wstring(rawValue), true});
+    }
+    else if (!it->second.rawValue.has_value())
+    {
+        // The pending delete makes the key absent regardless of the value on disk.
+        it->second.rawValue = std::wstring(rawValue);
+        it->second.onlyIfMissing = false;
     }
 }
 

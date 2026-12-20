@@ -209,6 +209,7 @@ int main() try {
         store.DeleteKey(L"Test", L"Remove");
         store.DeleteSection(L"Obsolete");
         store.SetRawIfMissing(L"Test", L"New", L"default");
+        store.SetRawIfMissing(L"Test", L"New", L"ignored");
         require(!store.IsLoaded() && store.HasPendingChanges());
     }
     const auto checkPending = [&](const auto& view)
@@ -227,6 +228,32 @@ int main() try {
     require(!store.HasPendingChanges());
     require(ini::IniDocument::LoadFromFile(ordinary, result) == ini::IniDocument::LoadStatus::Loaded);
     checkPending(result);
+
+    for (const auto* key : {L"First", L"Missing"})
+    {
+        store.DeleteKey(L"Test", key);
+        store.SetRawIfMissing(L"Test", key, L"replacement");
+        store.SetRawIfMissing(L"Test", key, L"ignored");
+        require(store.GetRaw(L"Test", key) == L"replacement");
+    }
+    store.SetRawIfMissing(L"Test", L"New", L"ignored");
+    store.SetRawIfMissing(L"Test", L"Concurrent", L"default");
+    store.DeleteSection(L"Other");
+    store.SetRawIfMissing(L"Other", L"First", L"rebuilt");
+
+    ini::PendingChanges concurrent;
+    concurrent.SetRaw(L"Test", L"Concurrent", L"external");
+    concurrent.SetRaw(L"Other", L"Old", L"external");
+    require(ini::IniStore::CommitMutations(ordinary, concurrent));
+    require(store.Commit() && !store.HasPendingChanges());
+    ini::IniStore reopened;
+    reopened.SetPath(ordinary);
+    require(reopened.GetRaw(L"Test", L"First") == L"replacement");
+    require(reopened.GetRaw(L"Test", L"Missing") == L"replacement");
+    require(reopened.GetRaw(L"Test", L"New") == L"default");
+    require(reopened.GetRaw(L"Test", L"Concurrent") == L"external");
+    require(reopened.GetRaw(L"Other", L"First") == L"rebuilt");
+    require(!reopened.HasKey(L"Other", L"Old"));
 
     ini::IniStore memory;
     memory.SetRaw(L"Test", L"First", L"pending");
