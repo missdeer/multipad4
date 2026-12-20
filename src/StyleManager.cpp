@@ -3421,10 +3421,22 @@ void LoadStylePreferences(const std::filesystem::path& path)
     settings.persistent = true;
     LoadStylePreferences(settings);
 }
-void StageStyleDialogPreferences(AppSettings&, bool onlyIfDirty);
-void SaveStylePreferences(AppSettings& settings, bool onlyIfDirty)
+#ifdef MULTIPAD4_TESTING
+void SetCustomColorForTest(COLORREF color)
 {
-    SaveThemePreferences(settings, onlyIfDirty);
+    customColors[0] = color;
+    customColorsDirty = true;
+}
+#endif
+void StageStyleDialogPreferences(AppSettings&, bool onlyIfDirty);
+void MarkStyleDialogPreferencesSaved();
+bool SaveStylePreferences(AppSettings& settings, bool onlyIfDirty)
+{
+    if (!settings.persistent)
+    {
+        return settings.Save();
+    }
+    StageThemePreferences(settings, onlyIfDirty);
     if (!onlyIfDirty || customColorsDirty)
     {
         for (unsigned i = 0; i < 16; ++i)
@@ -3436,7 +3448,6 @@ void SaveStylePreferences(AppSettings& settings, bool onlyIfDirty)
                        GetBValue(customColors[i]));
             settings.WriteRawString(L"Custom Colors", key, color);
         }
-        customColorsDirty = false;
     }
     if (!onlyIfDirty || stylePreferencesDirty)
     {
@@ -3457,9 +3468,17 @@ void SaveStylePreferences(AppSettings& settings, bool onlyIfDirty)
             stableFavorites += ConfigurationWide(lexerCatalog[index]->id) + L" ";
         }
         settings.WriteRawString(L"Language Preferences", L"Favorites", stableFavorites);
-        stylePreferencesDirty = false;
     }
     StageStyleDialogPreferences(settings, onlyIfDirty);
+    if (!settings.Save())
+    {
+        return false;
+    }
+    MarkThemePreferencesSaved();
+    customColorsDirty = false;
+    stylePreferencesDirty = false;
+    MarkStyleDialogPreferencesSaved();
+    return true;
 }
 void SaveStylePreferences(const std::filesystem::path& path)
 {
@@ -3467,8 +3486,7 @@ void SaveStylePreferences(const std::filesystem::path& path)
     settings.Initialize(true);
     settings.path = path;
     settings.persistent = true;
-    SaveStylePreferences(settings, false);
-    if (!settings.Save())
+    if (!SaveStylePreferences(settings, false))
     {
         throw std::runtime_error("Cannot write style settings.");
     }

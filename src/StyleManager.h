@@ -30,4 +30,7 @@ class AppSettings;
 void LoadStylePreferences(const std::filesystem::path& path);
 void SaveStylePreferences(const std::filesystem::path& path);
 void LoadStylePreferences(const AppSettings& settings);
-void SaveStylePreferences(AppSettings& settings, bool onlyIfDirty = true);
+bool SaveStylePreferences(AppSettings& settings, bool onlyIfDirty = true);
+#ifdef MULTIPAD4_TESTING
+void SetCustomColorForTest(COLORREF color);
+#endif

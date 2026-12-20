@@ -478,6 +478,9 @@ void StageStyleDialogPreferences(AppSettings& settings, bool onlyIfDirty)
         settings.WriteRawString(section.c_str(), L"Indent", std::to_wstring(values[1]));
         settings.WriteRawString(section.c_str(), L"Spaces", values[2] ? L"1" : L"0");
     }
+}
+void MarkStyleDialogPreferencesSaved()
+{
     removedSchemeTabs.clear();
     tabsDirty = false;
 }
@@ -492,6 +495,7 @@ void WriteStyleDialogPreferencesChecked(const std::filesystem::path& path)
     {
         throw std::runtime_error("Cannot write tab settings.");
     }
+    MarkStyleDialogPreferencesSaved();
 }
 
 // Original EditSetWrapStartIndent/Mode and Notepad4::SetWrapVisualFlags mappings.

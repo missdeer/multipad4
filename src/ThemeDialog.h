@@ -8,4 +8,5 @@ void ApplyThemeEditorElements(EditorDocument& document);
 void LoadThemePreferences(const std::filesystem::path& path);
 void SaveThemePreferences(const std::filesystem::path& path);
 void LoadThemePreferences(const AppSettings& settings);
-void SaveThemePreferences(AppSettings& settings, bool onlyIfDirty = true);
+void StageThemePreferences(AppSettings& settings, bool onlyIfDirty);
+void MarkThemePreferencesSaved();

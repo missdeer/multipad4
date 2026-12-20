@@ -7,6 +7,7 @@ void InitializeFramePreferences(MainFrame& frame);
 void ApplyDocumentPreferences(MainFrame& frame, EditorDocument& document, bool configure = true);
 void RememberDocumentPreferences(MainFrame& frame, EditorDocument& document, UINT command);
 void SaveFramePreferences(MainFrame& frame);
+void CommitFramePreferences(MainFrame& frame, bool reportFailure = false);
 void UpdateToolbarImages(MainFrame& frame);
 void TickBackgroundWork(MainFrame& frame);
 void CheckExternalChanges(MainFrame& frame, bool retryPendingChanges = true);

@@ -476,7 +476,7 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id)
             return true;
         }
         frame.settings.Set(IDM_LANG_USER_DEFAULT, id);
-        frame.settings.Save();
+        frame.settings.SaveOption(IDM_LANG_USER_DEFAULT);
         if (result == IDYES)
         {
             frame.PostMessage(WM_COMMAND, IDM_FILE_RESTART);
@@ -490,7 +490,7 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id)
             if (id == IDM_VIEW_STICKY_WINDOW_POSITION && !frame.settings.Get(id, option.initial))
             {
                 SaveFramePreferences(frame);
-                frame.settings.Save();
+                CommitFramePreferences(frame);
             }
             frame.settings.Set(id, !frame.settings.Get(id, option.initial));
             if (id == IDM_VIEW_REUSEWINDOW || id == IDM_VIEW_SINGLEFILEINSTANCE ||
@@ -693,10 +693,7 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id)
         break;
     case IDM_VIEW_SAVESETTINGSNOW:
         SaveFramePreferences(frame);
-        if (!frame.settings.Save())
-        {
-            frame.MessageBox(L"Cannot save settings.", L"MultiPad4", MB_ICONERROR);
-        }
+        CommitFramePreferences(frame, true);
         break;
     case IDM_VIEW_CLEARWINPOS:
         frame.settings.WriteString(L"Window", L"Placement", L"");
@@ -718,7 +715,7 @@ bool ExecuteFrameCommand(MainFrame& frame, UINT id)
     }
     case CMD_OPENINIFILE:
         SaveFramePreferences(frame);
-        frame.settings.Save();
+        CommitFramePreferences(frame);
         frame.Open(frame.settings.path);
         break;
     case CMD_ESCAPE:
@@ -1304,7 +1301,6 @@ void SaveFramePreferences(MainFrame& frame)
     {
         try
         {
-            SaveStylePreferences(frame.settings);
             SaveEditPreferences(frame.settings);
         }
         catch (const std::exception& error)
@@ -1347,4 +1343,19 @@ void SaveFramePreferences(MainFrame& frame)
         }
     }
     frame.settings.WriteString(L"Toolbar", L"Buttons", buttons);
+}
+void CommitFramePreferences(MainFrame& frame, bool reportFailure)
+{
+    // Closing tabs can cancel the save or change the preferences after the frame was staged.
+    try
+    {
+        if (!SaveStylePreferences(frame.settings) && reportFailure)
+        {
+            frame.MessageBox(L"Cannot save settings.", L"MultiPad4", MB_ICONERROR);
+        }
+    }
+    catch (const std::exception& error)
+    {
+        frame.Error(error);
+    }
 }

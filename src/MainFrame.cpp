@@ -847,7 +847,7 @@ bool MainFrame::Relaunch(bool elevated, bool empty, bool closeCurrent)
         if (settings.Get(IDM_VIEW_SAVESETTINGS, 1))
         {
             SaveFramePreferences(*this);
-            settings.Save();
+            CommitFramePreferences(*this);
         }
     }
     auto result =
@@ -1372,7 +1372,7 @@ LRESULT MainFrame::OnClose(UINT, WPARAM, LPARAM, BOOL&)
     }
     if (settings.Get(IDM_VIEW_SAVESETTINGS, 1))
     {
-        settings.Save();
+        CommitFramePreferences(*this);
     }
     else
     {
