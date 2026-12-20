@@ -656,19 +656,18 @@ std::wstring ExtractProfileValue(std::wstring_view rawValue)
 
 int ParseProfileInt(std::wstring_view extractedValue, int fallback)
 {
-    auto digits = extractedValue;
-    while (!digits.empty() && std::iswspace(digits.front()))
-    {
-        digits.remove_prefix(1);
-    }
+    // GetPrivateProfileIntW counts whitespace inside quotes toward its 255-character limit.
+    auto digits = extractedValue.substr(0, 255);
     if (digits.empty() || digits.front() == L'\0')
     {
         return fallback;
     }
-    // GetPrivateProfileIntW reads at most 255 characters, including the sign and prefix.
-    digits = digits.substr(0, 255);
-    const bool negative = digits.front() == L'-';
-    if (negative || digits.front() == L'+')
+    while (!digits.empty() && std::iswspace(digits.front()))
+    {
+        digits.remove_prefix(1);
+    }
+    const bool negative = digits.starts_with(L'-');
+    if (negative || digits.starts_with(L'+'))
     {
         digits.remove_prefix(1);
     }

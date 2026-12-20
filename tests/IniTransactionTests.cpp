@@ -51,6 +51,9 @@ int main() try {
     const auto numbers = directory / L"Integers.ini";
     constexpr int fallback = 77;
     const auto overlong = std::wstring(251, L'0') + L"12345";
+    const auto padded = std::wstring(255, L' ') + L"1";
+    const auto quoted = L'"' + padded + L'"';
+    const auto clipped = L'"' + std::wstring(251, L' ') + L"12345\"";
     for (const auto* text : {L"0x7FFFFFFF",  L"0x80000000",
                              L"0xFFFFFFFF",  L"0x10000000f",
                              L"-0xff",       L"+0x80",
@@ -63,11 +66,13 @@ int main() try {
                              L"0xG",         L"invalid",
                              L"+",           L"",
                              L"   ",         L"\t -12",
-                             L"\v42",        overlong.c_str()})
+                             L"\v42",        overlong.c_str(),
+                             padded.c_str(), quoted.c_str(),
+                             clipped.c_str()})
     {
         require(WritePrivateProfileStringW(L"Test", L"Value", text, numbers.c_str()) != FALSE);
         const auto expected = GetPrivateProfileIntW(L"Test", L"Value", fallback, numbers.c_str());
-        const auto actual = static_cast<UINT>(ini::ParseProfileInt(text, fallback));
+        const auto actual = static_cast<UINT>(ini::ParseProfileInt(ini::ExtractProfileValue(text), fallback));
         if (actual != expected)
         {
             fprintf(stderr, "INI integer '%ls': expected %#x, got %#x\n", text, expected, actual);
