@@ -504,23 +504,37 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
     check(openDoc->Text().find("REPLACED") == std::string::npos);
     openDoc->Send(SCI_SETSAVEPOINT);
 
-    // Revision mismatch mid-capture/mid-prepare aborts openDoc replacement while disk files proceed.
+    // Edit after capture, before the worker prepares the stale snapshot.
     openDoc->Load({std::string(12 * 1024 * 1024, 'c') + "REPLACED"});
     openDoc->Send(SCI_SETSAVEPOINT);
     SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"REPLACED");
     SetDlgItemTextW(dialog.hwnd, IDC_REPLACETEXT, L"AGAIN");
     results.Clear();
-    confirmAndStart(dialog);
-    until([&] {
-        return !dialog.fileRunning ||
-               std::any_of(dialog.replaceTasks.begin(), dialog.replaceTasks.end(),
-                           [&](const auto& t) { return t && t->identity == openDoc->searchIdentity; });
-    });
-    openDoc->Send(SCI_INSERTTEXT, 0, reinterpret_cast<LPARAM>("edited "));
-    ++openDoc->style.revision;
-    until([&] { return !dialog.fileRunning; });
+    {
+        int editsBeforePrepare = 0;
+        ScopedTestHook hook(dialog.beforeReplacePrepare,
+                            [&](const std::filesystem::path& path)
+                            {
+                                if (path == openPath)
+                                {
+                                    // Keep the length unchanged so size validation cannot mask a missing revision check.
+                                    openDoc->Send(SCI_SETTARGETRANGE, 0, 1);
+                                    openDoc->Send(SCI_REPLACETARGET, 1, reinterpret_cast<LPARAM>("X"));
+                                    ++openDoc->style.revision;
+                                    ++editsBeforePrepare;
+                                }
+                            });
+        confirmAndStart(dialog);
+        until(
+            [&]
+            {
+                return !dialog.fileRunning;
+            });
+        check(editsBeforePrepare == 1);
+        const auto edited = openDoc->Text();
+        check(edited.starts_with('X') && edited.ends_with("REPLACED") && edited.find("AGAIN") == std::string::npos);
+    }
     check(dialog.fileErrors == 1 && dialog.foundFiles == 16 && dialog.fileHits == 16);
-    check(openDoc->Text().starts_with("edited ") && openDoc->Text().find("AGAIN") == std::string::npos);
     openDoc->Send(SCI_SETSAVEPOINT);
     check(frame.Close(frame.tabs.GetActivePage()));
 
