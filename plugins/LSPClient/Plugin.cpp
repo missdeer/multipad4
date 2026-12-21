@@ -391,7 +391,7 @@ size_t signatureIndex = 0;
 UINT_PTR signatureBuffer = 0;
 LRESULT signatureAnchor = 0;
 
-void PostTransportWake()
+void PostTransportWake() noexcept
 {
     if (timerWindow && !transportWakePending.exchange(true, std::memory_order_acq_rel))
     {
@@ -2379,7 +2379,19 @@ bool Available(UINT id)
 }
 void FormatBeforeSave(Document& d)
 {
-    if (!d.session->Supports("documentFormattingProvider") || Sci(d.editor, SCI_GETREADONLY))
+    auto& s = *d.session;
+    struct WakeDeferred
+    {
+        const Session& session;
+        ~WakeDeferred()
+        {
+            if (!session.deferred.empty())
+            {
+                PostTransportWake();
+            }
+        }
+    } wake{s};
+    if (!s.Supports("documentFormattingProvider") || Sci(d.editor, SCI_GETREADONLY))
     {
         return;
     }
@@ -2388,7 +2400,6 @@ void FormatBeforeSave(Document& d)
     {
         return;
     }
-    auto& s = *d.session;
     const int id = nextRequest++;
     s.transport->Send({{"jsonrpc", "2.0"},
                        {"id", id},
@@ -2421,10 +2432,6 @@ void FormatBeforeSave(Document& d)
             {
                 FormatResult(d.editor, response.at("result"), s.encoding);
             }
-            if (!s.deferred.empty())
-            {
-                PostTransportWake();
-            }
             return;
         }
         if (!s.transport->Error().empty())
@@ -2454,10 +2461,6 @@ void FormatBeforeSave(Document& d)
         {
             break;
         }
-    }
-    if (!s.deferred.empty())
-    {
-        PostTransportWake();
     }
     Log("Format on save timed out; saving current text");
 }
