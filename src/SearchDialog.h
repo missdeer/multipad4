@@ -146,6 +146,8 @@ class SearchDialog
     std::shared_ptr<OpenSearch> openSearch;
     struct FileWakeup;
     std::shared_ptr<FileWakeup> fileWakeup;
+    static constexpr UINT FileSearchNotifyMessage = WM_APP + 0x211;
+    static constexpr UINT_PTR FilePollTimer = 1;
     void UpdateFilePollTimer();
     void ReplaceFileStep();
     void StartFiles(bool replace);
