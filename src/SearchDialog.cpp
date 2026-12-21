@@ -14,6 +14,7 @@ namespace
 {
 constexpr UINT ContinueOrdinarySearch = WM_APP + 0x210;
 constexpr UINT FileSearchNotifyMessage = WM_APP + 0x211;
+constexpr int CollapsedHeight = 153;
 std::wstring Field(HWND window, int id)
 {
     HWND control = GetDlgItem(window, id);
@@ -401,14 +402,14 @@ void SearchDialog::Layout()
         }
         if (id == IDC_SEARCH_STATUS && !expanded)
         {
-            RECT units{8, 138, 388, 146};
+            RECT units{8, 144, 388, 152};
             MapDialogRect(hwnd, &units);
             r = units;
             r.right += dx;
         }
         if (id == IDC_SEARCH_EXPAND && !expanded)
         {
-            RECT units{393, 122, 409, 136};
+            RECT units{393, 128, 409, 142};
             MapDialogRect(hwnd, &units);
             r = units;
             OffsetRect(&r, dx, 0);
@@ -419,7 +420,7 @@ void SearchDialog::Layout()
 }
 void SearchDialog::ResizeHeight()
 {
-    RECT client{}, rectangle{}, units{0, 0, 0, 147};
+    RECT client{}, rectangle{}, units{0, 0, 0, CollapsedHeight};
     GetClientRect(hwnd, &client);
     GetWindowRect(hwnd, &rectangle);
     MapDialogRect(hwnd, &units);
@@ -2474,7 +2475,7 @@ INT_PTR CALLBACK SearchDialog::Procedure(HWND window, UINT message, WPARAM w, LP
         }
         if (message == WM_GETMINMAXINFO && dialog->layoutWidth)
         {
-            RECT r{}, c{}, units{0, 0, 0, 147};
+            RECT r{}, c{}, units{0, 0, 0, CollapsedHeight};
             GetWindowRect(window, &r);
             GetClientRect(window, &c);
             MapDialogRect(window, &units);

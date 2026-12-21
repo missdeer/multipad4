@@ -243,11 +243,13 @@ void MainFrame::CreateUpstreamUI()
     ::SendMessageW(toolbar, TB_SETBITMAPSIZE, 0, MAKELPARAM(size, size));
     ResetToolbar(toolbar);
     HMENU file = GetSubMenu(GetMenu(), 0);
-    InsertMenuW(file, 4, MF_BYPOSITION | MF_STRING, ID_SAVEALL, L"Save All\tCtrl+Alt+S");
+    InsertMenuW(file, 4, MF_BYPOSITION | MF_STRING, ID_SAVEALL, UiText(IDS_UI_MENU_SAVE_ALL));
     InsertMenuW(file, GetMenuItemCount(file) - 1, MF_BYPOSITION | MF_STRING, ID_LOAD_FOR_EDITING,
-                L"Open in full editor...");
-    InsertMenuW(file, GetMenuItemCount(file) - 1, MF_BYPOSITION | MF_STRING, ID_CLOSE, L"Close Document\tCtrl+W");
-    InsertMenuW(file, GetMenuItemCount(file) - 1, MF_BYPOSITION | MF_STRING, ID_CLOSEALL, L"Close All Documents");
+                UiText(IDS_UI_MENU_OPEN_FULL_EDITOR));
+    InsertMenuW(file, GetMenuItemCount(file) - 1, MF_BYPOSITION | MF_STRING, ID_CLOSE,
+                UiText(IDS_UI_MENU_CLOSE_DOCUMENT));
+    InsertMenuW(file, GetMenuItemCount(file) - 1, MF_BYPOSITION | MF_STRING, ID_CLOSEALL,
+                UiText(IDS_UI_MENU_CLOSE_ALL_DOCUMENTS));
     const bool chinese = PRIMARYLANGID(GetThreadUILanguage()) == LANG_CHINESE;
     if (appUpdater.enabled)
     {

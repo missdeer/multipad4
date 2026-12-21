@@ -228,11 +228,24 @@ inline void RunSearchDialogFeatureTests(MainFrame& frame) {
     CheckDlgButton(dialog.hwnd, IDC_SEARCH_TRANSPARENT, BST_UNCHECKED);
     SendMessageW(dialog.hwnd, WM_COMMAND, IDC_SEARCH_TRANSPARENT, 0);
     require(!(GetWindowLongPtrW(dialog.hwnd, GWL_EXSTYLE) & WS_EX_LAYERED));
-    SendMessageW(dialog.hwnd, WM_COMMAND, IDC_SEARCH_EXPAND, 0);
-    require(!IsWindowVisible(GetDlgItem(dialog.hwnd, IDC_SEARCH_MODE_GROUP)));
-    require(rectangle(dialog.hwnd).bottom - rectangle(dialog.hwnd).top < clientSize.bottom - clientSize.top);
-    SendMessageW(dialog.hwnd, WM_COMMAND, IDC_SEARCH_EXPAND, 0);
-    require(IsWindowVisible(GetDlgItem(dialog.hwnd, IDC_SEARCH_MODE_GROUP)));
+    for (int page = 0; page < 4; ++page)
+    {
+        dialog.SetPage(page);
+        const auto close = rectangle(GetDlgItem(dialog.hwnd, IDCANCEL));
+        const auto transparency = rectangle(GetDlgItem(dialog.hwnd, IDC_SEARCH_TRANSPARENT));
+        require(close.bottom < transparency.top);
+        const auto group = rectangle(GetDlgItem(dialog.hwnd, IDC_SEARCH_TRANSPARENT_GROUP));
+        require(transparency.left > group.left);
+        require(group.bottom <= rectangle(GetDlgItem(dialog.hwnd, IDC_SEARCH_STATUS)).top);
+        SendMessageW(dialog.hwnd, WM_COMMAND, IDC_SEARCH_EXPAND, 0);
+        require(!IsWindowVisible(GetDlgItem(dialog.hwnd, IDC_SEARCH_MODE_GROUP)));
+        require(rectangle(dialog.hwnd).bottom - rectangle(dialog.hwnd).top < clientSize.bottom - clientSize.top);
+        require(rectangle(GetDlgItem(dialog.hwnd, IDCANCEL)).bottom <
+                rectangle(GetDlgItem(dialog.hwnd, IDC_SEARCH_STATUS)).top);
+        SendMessageW(dialog.hwnd, WM_COMMAND, IDC_SEARCH_EXPAND, 0);
+        require(IsWindowVisible(GetDlgItem(dialog.hwnd, IDC_SEARCH_MODE_GROUP)));
+    }
+    dialog.SetPage(2);
     require(results.Navigate(2));
     require(frame.Active()->path.extension() == L".txt");
     require(dialog.document == frame.Active());
