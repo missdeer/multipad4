@@ -31,7 +31,8 @@ bool ExecuteWhitespaceEdit(EditorDocument& d, UINT id)
     }
     if (id == IDM_EDIT_TRIMLINES || id == IDM_EDIT_TRIMLEAD)
     {
-        const bool selection = !d.Send(SCI_GETSELECTIONEMPTY) && !d.Send(SCI_SELECTIONISRECTANGLE);
+        const bool rectangle = d.Send(SCI_SELECTIONISRECTANGLE) != 0;
+        const bool selection = !rectangle && !d.Send(SCI_GETSELECTIONEMPTY);
         if (!d.FastView() && d.Send(SCI_GETSELECTIONS) <= 1)
         {
             d.search.lastMatchStart = d.search.lastMatchEnd = -1;
@@ -47,7 +48,8 @@ bool ExecuteWhitespaceEdit(EditorDocument& d, UINT id)
             const auto nextMarked = d.Send(SCI_MARKERNEXT, (std::max)(LRESULT(0), firstLine - 1), -1);
             const bool hasMarkers = nextMarked >= 0 && nextMarked <= lastLine + 1;
             const auto input = d.Range(static_cast<size_t>(start), static_cast<size_t>(end - start));
-            const auto oldCaret = d.Send(SCI_GETCURRENTPOS), oldAnchor = d.Send(SCI_GETANCHOR);
+            const auto oldCaret = d.Send(rectangle ? SCI_GETRECTANGULARSELECTIONCARET : SCI_GETCURRENTPOS);
+            const auto oldAnchor = d.Send(rectangle ? SCI_GETRECTANGULARSELECTIONANCHOR : SCI_GETANCHOR);
             LRESULT caretDelta = 0, anchorDelta = 0;
             std::string output;
             struct DelSpan
@@ -164,28 +166,55 @@ bool ExecuteWhitespaceEdit(EditorDocument& d, UINT id)
                     atLineStart = true;
                 }
             }
-            if (hasMarkers)
+            if (deletions.empty() && copied == 0)
             {
-                if (!deletions.empty())
-                {
-                    d.Send(SCI_BEGINUNDOACTION);
-                    for (auto it = deletions.rbegin(); it != deletions.rend(); ++it)
-                    {
-                        d.Send(SCI_DELETERANGE, it->start, it->len);
-                    }
-                    d.Send(SCI_ENDUNDOACTION);
-                }
                 return true;
             }
-            if (copied > 0)
+            if (!hasMarkers)
             {
                 output.append(input.data() + copied, input.size() - copied);
-                d.Send(SCI_BEGINUNDOACTION);
+            }
+            // Scintilla clears virtual space when a deletion reaches the endpoint.
+            const auto caretSpace = rectangle ? d.Send(SCI_GETRECTANGULARSELECTIONCARETVIRTUALSPACE) : 0;
+            const auto anchorSpace = rectangle ? d.Send(SCI_GETRECTANGULARSELECTIONANCHORVIRTUALSPACE) : 0;
+            d.Send(SCI_BEGINUNDOACTION);
+            if (hasMarkers)
+            {
+                for (auto it = deletions.rbegin(); it != deletions.rend(); ++it)
+                {
+                    d.Send(SCI_DELETERANGE, it->start, it->len);
+                }
+            }
+            else
+            {
                 d.Send(SCI_SETTARGETRANGE, start, end);
                 d.Send(SCI_REPLACETARGET, output.size(), reinterpret_cast<LPARAM>(output.data()));
-                d.Send(SCI_SETSEL, oldAnchor - anchorDelta, oldCaret - caretDelta);
-                d.Send(SCI_ENDUNDOACTION);
+                if (rectangle)
+                {
+                    // SCI_SETSELECTION does not clamp positions if the replacement failed.
+                    if (d.Send(SCI_GETLENGTH) != static_cast<LRESULT>(output.size()))
+                    {
+                        d.Send(SCI_ENDUNDOACTION);
+                        return true;
+                    }
+                    // Set both endpoints together to avoid building a temporary rectangle from line zero.
+                    d.Send(SCI_SETSELECTION, oldCaret - caretDelta, oldAnchor - anchorDelta);
+                    d.Send(SCI_CHANGESELECTIONMODE, SC_SEL_RECTANGLE);
+                }
+                else
+                {
+                    d.Send(SCI_SETSEL, oldAnchor - anchorDelta, oldCaret - caretDelta);
+                }
             }
+            if (caretSpace)
+            {
+                d.Send(SCI_SETRECTANGULARSELECTIONCARETVIRTUALSPACE, caretSpace);
+            }
+            if (anchorSpace)
+            {
+                d.Send(SCI_SETRECTANGULARSELECTIONANCHORVIRTUALSPACE, anchorSpace);
+            }
+            d.Send(SCI_ENDUNDOACTION);
             return true;
         }
         struct Restore
