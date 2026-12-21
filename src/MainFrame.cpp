@@ -322,12 +322,12 @@ LRESULT MainFrame::OnCreate(UINT, WPARAM, LPARAM, BOOL&)
     editorAccelerators = LoadAcceleratorsW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDR_MAINWND));
     HMENU searchMenu = GetSubMenu(GetMenu(), 2);
     AppendMenuW(searchMenu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(searchMenu, MF_STRING, ID_SEARCH_FILES, L"Find in Files...\tCtrl+Shift+F");
-    AppendMenuW(searchMenu, MF_STRING, ID_SEARCH_MARK, L"Mark...\tCtrl+M");
-    AppendMenuW(searchMenu, MF_STRING, ID_SEARCH_RESULTS, L"Search results\tF7");
+    AppendMenuW(searchMenu, MF_STRING, ID_SEARCH_FILES, UiText(IDS_UI_MENU_FIND_IN_FILES));
+    AppendMenuW(searchMenu, MF_STRING, ID_SEARCH_MARK, UiText(IDS_UI_MENU_MARK));
+    AppendMenuW(searchMenu, MF_STRING, ID_SEARCH_RESULTS, UiText(IDS_UI_MENU_SEARCH_RESULTS));
     auto schemeMenu = GetSubMenu(GetMenu(), 3);
     AppendMenuW(schemeMenu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(schemeMenu, MF_STRING, ID_RELOAD_CONFIGURATION, L"Reload language configuration");
+    AppendMenuW(schemeMenu, MF_STRING, ID_RELOAD_CONFIGURATION, UiText(IDS_UI_MENU_RELOAD_CONFIGURATION));
     // The localized main menu places Window immediately before Help.
     windowMenu = GetSubMenu(GetMenu(), GetMenuItemCount(GetMenu()) - 2);
     InsertMenuW(windowMenu, 0, MF_BYPOSITION | MF_STRING, ID_FILE_WINDOWS, UiText(IDS_UI_FILE_WINDOWS));
