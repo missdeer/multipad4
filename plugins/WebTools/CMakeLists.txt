@@ -10,6 +10,7 @@ set_target_properties(WebTools PROPERTIES PREFIX "" RUNTIME_OUTPUT_DIRECTORY "${
 configure_file("${PROJECT_SOURCE_DIR}/3rdparty/notepad4/License.txt" Notepad4.License.txt COPYONLY)
 add_dependencies(multipad4 WebTools)
 if(BUILD_TESTING)
+  cmake_language(DEFER CALL multipad4_set_test_path)
   target_compile_definitions(multipad4-tests PRIVATE MULTIPAD4_TEST_WEB_TOOLS)
   add_dependencies(multipad4-tests WebTools)
   add_test(NAME web_tools COMMAND multipad4-tests --web-tools-test)

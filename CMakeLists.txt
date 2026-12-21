@@ -523,12 +523,17 @@ if(BUILD_TESTING)
     add_test(NAME notepadpp_plugins COMMAND multipad4-tests --plugin-test)
     set_tests_properties(notepadpp_plugins PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
   endif()
-  if(MINGW)
-    get_filename_component(mingw_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    get_property(multipad4_tests DIRECTORY PROPERTY TESTS)
-    set_tests_properties(${multipad4_tests} PROPERTIES
-      ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${mingw_bin}")
-  endif()
+
+  # TESTS is directory-scoped. Collect it after all add_test calls in each directory.
+  function(multipad4_set_test_path)
+    if(MINGW)
+      get_filename_component(mingw_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+      get_property(multipad4_tests DIRECTORY PROPERTY TESTS)
+      set_property(TEST ${multipad4_tests} APPEND PROPERTY
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${mingw_bin}")
+    endif()
+  endfunction()
+  cmake_language(DEFER CALL multipad4_set_test_path)
 endif()
 
 option(MULTIPAD4_BUILD_MATEPATH "Build the optional Matepath browser plugin" ON)
