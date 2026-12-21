@@ -43,6 +43,59 @@ inline void RunEditScopeTests(EditorDocument &d) {
     require(d.Text() == "a\t \r\nb  \rc\t");
     d.Send(SCI_UNDO);
     require(d.Text() == "  a\t \r\n\t b  \r\tc\t" && !d.Send(SCI_CANUNDO));
+    const auto virtualSpace = d.Send(SCI_GETVIRTUALSPACEOPTIONS);
+    d.Send(SCI_SETVIRTUALSPACEOPTIONS, SCVS_RECTANGULARSELECTION);
+    for (const UINT command : {IDM_EDIT_TRIMLINES, IDM_EDIT_TRIMLEAD})
+    {
+        const bool trailing = command == IDM_EDIT_TRIMLINES;
+        const auto input = trailing ? "ab  \ncd  " : "  ab\n  cd";
+        for (const int lineCount : {1, 2})
+        {
+            const bool multiline = lineCount == 2;
+            const auto rectangleInput = multiline ? (trailing ? "ab  \ncd" : "  ab\ncd") : input;
+            load(rectangleInput);
+            const int start = multiline ? 0 : 5;
+            const auto end = d.Send(SCI_GETLENGTH);
+            d.Send(SCI_SETSELECTIONMODE, SC_SEL_RECTANGLE);
+            d.Send(SCI_SETRECTANGULARSELECTIONANCHOR, trailing ? start : end);
+            d.Send(SCI_SETRECTANGULARSELECTIONCARET, trailing ? end : start);
+            d.Send(trailing ? SCI_SETRECTANGULARSELECTIONCARETVIRTUALSPACE
+                            : SCI_SETRECTANGULARSELECTIONANCHORVIRTUALSPACE,
+                   3);
+            require(d.Send(SCI_GETSELECTIONS) == lineCount);
+            ExecuteEditorCommand(d, command);
+            require(d.Text() == "ab\ncd");
+            require(d.Send(SCI_GETSELECTIONMODE) == SC_SEL_RECTANGLE);
+            require(d.Send(SCI_GETSELECTIONS) == lineCount);
+            const int trimmedStart = multiline ? 0 : 3;
+            require(d.Send(SCI_GETRECTANGULARSELECTIONANCHOR) == (trailing ? trimmedStart : 5));
+            require(d.Send(SCI_GETRECTANGULARSELECTIONCARET) == (trailing ? 5 : trimmedStart));
+            require(d.Send(SCI_GETRECTANGULARSELECTIONANCHORVIRTUALSPACE) == (trailing ? 0 : 3));
+            require(d.Send(SCI_GETRECTANGULARSELECTIONCARETVIRTUALSPACE) == (trailing ? 3 : 0));
+            d.Send(SCI_UNDO);
+            require(d.Text() == rectangleInput);
+        }
+        load(input);
+        d.Send(SCI_SETSEL, 4, 0);
+        ExecuteEditorCommand(d, command);
+        require(d.Text() == (trailing ? "ab\ncd  " : "ab\n  cd"));
+        require(d.Send(SCI_GETSELECTIONMODE) == SC_SEL_STREAM);
+        require(d.Send(SCI_GETANCHOR) == 2 && d.Send(SCI_GETCURRENTPOS) == 0);
+    }
+    load("ab  ");
+    d.Send(SCI_MARKERADD, 0, 0);
+    d.Send(SCI_SETSELECTIONMODE, SC_SEL_RECTANGLE);
+    d.Send(SCI_SETRECTANGULARSELECTIONANCHOR, 4);
+    d.Send(SCI_SETRECTANGULARSELECTIONCARET, 4);
+    d.Send(SCI_SETRECTANGULARSELECTIONANCHORVIRTUALSPACE, 3);
+    d.Send(SCI_SETRECTANGULARSELECTIONCARETVIRTUALSPACE, 1);
+    ExecuteEditorCommand(d, IDM_EDIT_TRIMLINES);
+    require(d.Text() == "ab" && (d.Send(SCI_MARKERGET, 0) & 1) != 0);
+    require(d.Send(SCI_GETSELECTIONMODE) == SC_SEL_RECTANGLE);
+    require(d.Send(SCI_GETRECTANGULARSELECTIONANCHORVIRTUALSPACE) == 3);
+    require(d.Send(SCI_GETRECTANGULARSELECTIONCARETVIRTUALSPACE) == 1);
+    d.Send(SCI_MARKERDELETEALL, 0);
+    d.Send(SCI_SETVIRTUALSPACEOPTIONS, virtualSpace);
     // Multi-selection trim fallback (main selection [6, 11] only)
     load("  a  \n  b  ");
     d.Send(SCI_SETMULTIPLESELECTION, TRUE);
