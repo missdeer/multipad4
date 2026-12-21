@@ -53,8 +53,25 @@ inline void RunGitBlamePluginTests(MainFrame& frame, EditorDocument& original) {
         }
         require(predicate(), where);
     };
+    const auto hasBlame = [&]
+    {
+        return document->Send(SCI_EOLANNOTATIONGETTEXT, 0) > 0;
+    };
     document->Send(SCI_GOTOPOS, 0);
-    wait([&] { return document->Send(SCI_EOLANNOTATIONGETTEXT, 0) > 0; });
+    wait(hasBlame);
+    // Keep the clean editor unchanged while the file is replaced externally.
+    document->runtime.directoryWatch.reset();
+    files::WriteAtomic(source, {"// replaced outside the editor\n"});
+    require(frame.plugins.Execute(plugin->items[2]._cmdID));
+    wait(hasBlame);
+    std::string refreshed(document->Send(SCI_EOLANNOTATIONGETTEXT, 0), '\0');
+    document->Send(SCI_EOLANNOTATIONGETTEXT, 0, reinterpret_cast<LPARAM>(refreshed.data()));
+    require(refreshed.find("BlameTest: ") != std::string::npos);
+    require(document->Text() == text && !document->Modified());
+    frame.plugins.Notify(NPPN_FILEOPENED, frame.plugins.Buffer(&original));
+    require(hasBlame());
+    require(frame.Save(*document));
+    wait(hasBlame);
     const auto style = document->Send(SCI_EOLANNOTATIONGETSTYLEOFFSET);
     require(style >= 256 && document->Send(SCI_STYLEGETFORE, style) == RGB(120, 125, 180));
     require(document->Send(SCI_STYLEGETSIZEFRACTIONAL, style) ==
