@@ -66,6 +66,8 @@ RTT是每会话20次值的中位数，再跨会话统计，不是全请求尾分
 working set、线程及上下文切换观测均保留。
 
 实际 `multipad4-tests --async-ui-baseline` 加载 LSPClient DLL，使用已有P108 mock协议服务端。
+文档初始大小为 672,920 字节（约 657 KiB）。归档 `plugin.txt` 中的 `_2mib` 标签有误，
+其中 `bytes=672940` 是 20 次编辑后的大小。原始记录和统计结果均保留。
 它测尾部真实编辑→增量同步→hover请求→插件应用Scintilla calltip，以及格式化保存（含服务端
 配置请求、编辑应用、原子保存和内容校验）。会话内20次hover和15次save，各自先聚合；
 20会话中位分别 **7.605 ms / 34.540 ms**。这补齐真实插件UI应用端点；它与纯Transport RTT

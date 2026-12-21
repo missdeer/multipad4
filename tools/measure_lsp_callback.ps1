@@ -24,6 +24,11 @@ for ($session = 0; $session -lt $Sessions; ++$session) {
         if (!$RefreshTransport) {
             $process = Start-Process -FilePath $editor -ArgumentList @('--async-ui-baseline', ('"' + $destination + '"')) -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput (Join-Path $destination 'ui-stdout.txt') -RedirectStandardError (Join-Path $destination 'ui-stderr.txt')
             if ($process.ExitCode -ne 0) { throw "UI failed $session/$backend exit $($process.ExitCode)" }
+            $plugin = Get-Content (Join-Path $destination 'plugin.txt')
+            if (!($plugin -match '^lsp_sync_hover_657kib bytes=672940 iters=20 ') -or
+                !($plugin -match '^lsp_format_on_save_657kib bytes=672955 iters=15 ')) {
+                throw "Unexpected LSP workload in $session/$backend/plugin.txt"
+            }
         }
         Write-Output "Completed $session/$backend"
     }
