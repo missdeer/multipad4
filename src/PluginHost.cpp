@@ -452,8 +452,16 @@ void PluginHost::Shutdown()
     {
         return;
     }
-    Notify(NPPN_SHUTDOWN);
     stopped = true;
+    // A plugin may synchronously reenter Shutdown. Only this final notification bypasses Notify's stop guard.
+    const HWND owner = frame->m_hWnd;
+    for (const auto& plugin : plugins)
+    {
+        SCNotification notification{};
+        notification.nmhdr.hwndFrom = owner;
+        notification.nmhdr.code = NPPN_SHUTDOWN;
+        plugin.notify(&notification);
+    }
     for (auto& pane : panes)
     {
         if (pane->IsWindow())
@@ -466,14 +474,16 @@ void PluginHost::Shutdown()
         }
     }
     panes.clear();
-    for (HWND dialog : modeless)
+    while (!modeless.empty())
     {
+        // WM_DESTROY can unregister a dialog through NPPM_MODELESSDIALOG.
+        const HWND dialog = modeless.back();
+        modeless.pop_back();
         if (::IsWindow(dialog))
         {
             ::DestroyWindow(dialog);
         }
     }
-    modeless.clear();
     commands.clear();
     modules.clear();
     pretranslators.clear();
@@ -629,7 +639,8 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l)
     }
     case MPM_OPENFOLDER:
     case MPM_RUNCOMMAND:
-        if (!l || frame->runtime.operationDepth || frame->runtime.inBackgroundWork || !frame->IsWindowEnabled())
+        if (stopped || !l || frame->runtime.operationDepth || frame->runtime.inBackgroundWork ||
+            !frame->IsWindowEnabled())
         {
             return FALSE;
         }
@@ -835,8 +846,8 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l)
         return TRUE;
     case NPPM_DOOPEN:
     case NPPM_SWITCHTOFILE:
-        return l && !frame->runtime.operationDepth && !frame->runtime.inBackgroundWork && frame->IsWindowEnabled() &&
-               frame->Open(reinterpret_cast<const wchar_t*>(l));
+        return !stopped && l && !frame->runtime.operationDepth && !frame->runtime.inBackgroundWork &&
+               frame->IsWindowEnabled() && frame->Open(reinterpret_cast<const wchar_t*>(l));
     case NPPM_SAVECURRENTFILE:
         return d && frame->Save(*d);
     case NPPM_SAVECURRENTFILEAS:
@@ -983,7 +994,7 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l)
                        : l == 41007 ? ID_SAVEAS
                        : l == 41008 ? ID_SAVEALL
                                     : 0;
-        if (!command)
+        if (stopped || !command)
         {
             return FALSE;
         }
@@ -993,7 +1004,7 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l)
     case NPPM_MODELESSDIALOG:
     {
         auto window = reinterpret_cast<HWND>(l);
-        if (!::IsWindow(window))
+        if ((stopped && w == MODELESSDIALOGADD) || !::IsWindow(window))
         {
             return 0;
         }
@@ -1007,7 +1018,7 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l)
     case NPPM_DMMREGASDCKDLG:
     {
         auto* data = reinterpret_cast<tTbData*>(l);
-        if (!data || !::IsWindow(data->hClient))
+        if (stopped || !data || !::IsWindow(data->hClient))
         {
             return FALSE;
         }
@@ -1095,7 +1106,7 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l)
         *reinterpret_cast<int*>(l) = 0;
         int start = msg == NPPM_ALLOCATECMDID ? nextCommand : msg == NPPM_ALLOCATEMARKER ? nextMarker : nextIndicator;
         int limit = msg == NPPM_ALLOCATECMDID ? 56000 : msg == NPPM_ALLOCATEMARKER ? 24 : 32;
-        if (!w || w > static_cast<WPARAM>(limit - start))
+        if (stopped || !w || w > static_cast<WPARAM>(limit - start))
         {
             return FALSE;
         }
@@ -1163,6 +1174,10 @@ LRESULT PluginHost::Message(UINT msg, WPARAM w, LPARAM l)
         }
         return TRUE;
     case NPPM_CREATESCINTILLAHANDLE:
+        if (stopped)
+        {
+            return 0;
+        }
         return reinterpret_cast<LRESULT>(CreateWindowW(L"Scintilla", L"", WS_CHILD, 0, 0, 0, 0,
                                                        w ? reinterpret_cast<HWND>(w) : *frame, nullptr,
                                                        GetModuleHandleW(nullptr), nullptr));

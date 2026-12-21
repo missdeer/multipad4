@@ -26,6 +26,23 @@ the host's dispatch tables and PluginAdmin consumers were traced. PluginAdmin
 closes before Shutdown. No queued unload message or HWND reuse dependency was
 introduced. Module order remains the reverse of successful load order.
 
+## Reentrant shutdown and resource requests (#259)
+
+The host marks itself stopped before the first shutdown callback. It sends
+`NPPN_SHUTDOWN` directly to each plugin once. Nested calls to `Shutdown`
+return immediately, leaving cleanup to the outer call after all callbacks
+return. A dialog may unregister itself while handling `WM_DESTROY`.
+
+From shutdown entry onward, the host rejects new dock registrations,
+modeless additions, Scintilla window creation and command, marker or
+indicator ID allocations. It also rejects file open/switch requests,
+menu commands, folder opens and external commands. These messages return
+zero. ID allocation clears the output just as for an invalid count.
+Queries and cleanup requests, including modeless removal and Scintilla
+window destruction, remain available while their targets are valid.
+
+## Regression coverage
+
 The plugin_shutdown CTest builds a test-only DLL with a main-window subclass.
 After forwarding WM_CLOSE it writes volatile shared state, so optimization
 cannot replace the call with a tail jump. The test checks synchronous, exactly
@@ -34,6 +51,12 @@ residence until frame destruction. The existing beforeOleShutdown hook checks
 the fixture's eventual unload. Bundled Matepath/OpenDocuments unload assertions
 also run at this safe boundary; their window-cleanup assertions still run
 immediately after Shutdown.
+
+The fixture reenters shutdown from the first plugin callback. A second
+listener verifies delivery continues. The test checks resource requests
+inside the callback and counts destruction of the pane, three modeless
+dialogs and both proxies before frame destruction starts. Each dialog
+unregisters itself during `WM_DESTROY`.
 
 The primary #182 experiment independently applied the four production source
 changes to its instrumented build: a 22 KiB C++ production probe then exited

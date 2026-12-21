@@ -187,7 +187,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     ApplicationStartup startup;
     startup.isolated = fileWindowsTest || largeTest || p203Benchmark || smoke || report || render || pluginTest;
     startup.pluginsEnabled =
-        !fileWindowsTest && !pluginShutdownTest &&
+        !fileWindowsTest &&
         !(themeEnumerationTest || autosaveCaptureTest || sessionCaptureTest || saveWhitespaceTest || richTextTest ||
           richTextBenchmark || modelineTest || modelineBenchmark || tabStripTest || transformTest ||
           transformBenchmark || searchRetirementTest || fileSearchWakeupTest || fileSearchBenchmark ||
@@ -196,7 +196,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
           largeTest || p203Benchmark || report || lexerBaseline || configurationMode);
     if (statusPresentation || statusPresentationBenchmark) startup.pluginsEnabled = false;
     if (smoke || render) {
-        startup.onlyPlugin = noPluginsTest ? L"__no_plugins__.dll" : L"__bundled__";
+        startup.onlyPlugin = noPluginsTest || pluginShutdownTest ? L"__no_plugins__.dll" : L"__bundled__";
         startup.bundledModules = bundledTestModules;
     }
     if (lspTest) startup.onlyPlugin = L"LSPClient.dll";
