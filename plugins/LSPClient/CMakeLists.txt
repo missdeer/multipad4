@@ -24,6 +24,8 @@ if(BUILD_TESTING)
   add_executable(lsp_transport_benchmark ../../tests/LSPTransportBenchmark.cpp Transport.cpp)
   target_compile_options(lsp_transport_benchmark PRIVATE ${MULTIPAD4_WARNINGS})
   target_link_libraries(lsp_transport_benchmark PRIVATE psapi advapi32)
+  add_test(NAME lsp_benchmark_failures COMMAND lsp_transport_benchmark --test-failures)
+  set_tests_properties(lsp_benchmark_failures PROPERTIES TIMEOUT 30)
 endif()
 
 if(BUILD_TESTING)

@@ -1,4 +1,5 @@
 #include "../plugins/LSPClient/Transport.h"
+#include "../src/WinWindow.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -32,8 +33,14 @@ template <class Fn> AllocStats MeasureAllocs(Fn&& fn) {
     gAllocCount.store(0, std::memory_order_relaxed);
     gAllocBytes.store(0, std::memory_order_relaxed);
     gTrackAllocs.store(true, std::memory_order_seq_cst);
+    struct StopTracking
+    {
+        ~StopTracking()
+        {
+            gTrackAllocs.store(false, std::memory_order_seq_cst);
+        }
+    } stop;
     fn();
-    gTrackAllocs.store(false, std::memory_order_seq_cst);
     return {gAllocCount.load(std::memory_order_relaxed), gAllocBytes.load(std::memory_order_relaxed)};
 }
 } // namespace
@@ -199,35 +206,38 @@ int RunBenchServer() {
     return 0;
 }
 
-template <class Callback>
-Summary RunDecoderScenario(const std::string& wire, size_t chunkSize, int iterations, Callback&& makeCallback,
-                           uint64_t& outHash, size_t& outMsgs, size_t& outQueueBytes, AllocStats& outAllocs) {
+template <class Run> std::vector<double> MeasureSamples(int iterations, Run run, AllocStats& allocs)
+{
     std::vector<double> samples;
     samples.reserve(iterations);
+    run(); // Warmup
     for (int it = 0; it < iterations; ++it) {
-        uint64_t hash = 14695981039346656037ULL;
-        size_t msgs = 0;
-        size_t qBytes = 0;
-        auto runOnce = [&] {
-            lsp::Decoder decoder;
-            auto cb = makeCallback(hash, msgs, qBytes);
-            for (size_t off = 0; off < wire.size(); off += chunkSize) {
-                const size_t len = (std::min)(chunkSize, wire.size() - off);
-                decoder.Feed(std::string_view(wire).substr(off, len), cb);
-            }
-        };
         const auto start = Clock::now();
-        if (it == 1) {
-            outAllocs = MeasureAllocs(runOnce);
-        } else {
-            runOnce();
-        }
+        run();
         samples.push_back(ElapsedMs(start));
-        outHash = hash;
-        outMsgs = msgs;
-        outQueueBytes = qBytes;
     }
-    return Summarize(samples, wire.size());
+    allocs = MeasureAllocs(run);
+    return samples;
+}
+
+template <class Callback>
+Summary RunDecoderScenario(const std::string& wire, size_t chunkSize, int iterations, Callback&& makeCallback,
+                           uint64_t& outHash, size_t& outMsgs, size_t& outQueueBytes, AllocStats& outAllocs)
+{
+    auto runOnce = [&]
+    {
+        outHash = 14695981039346656037ULL;
+        outMsgs = 0;
+        outQueueBytes = 0;
+        lsp::Decoder decoder;
+        auto cb = makeCallback(outHash, outMsgs, outQueueBytes);
+        for (size_t off = 0; off < wire.size(); off += chunkSize)
+        {
+            const size_t len = (std::min)(chunkSize, wire.size() - off);
+            decoder.Feed(std::string_view(wire).substr(off, len), cb);
+        }
+    };
+    return Summarize(MeasureSamples(iterations, runOnce, outAllocs), wire.size());
 }
 
 template <class D> constexpr bool kHasKnownLengthCallback = requires { D::HasKnownLengthCallback; };
@@ -244,8 +254,11 @@ template <class DecoderT, class Receive> void FeedSweepDecoder(DecoderT& decoder
 }
 
 void RunLegacyDumpSection(const std::string& largeWire, const std::string& burstWire, int iterations) {
-    auto makeCb = [](uint64_t& hash, size_t& msgs, size_t& qBytes) {
-        return [&](lsp::Json value) {
+    auto makeCb = [](uint64_t& hash, size_t& msgs, size_t& qBytes)
+    {
+        // NOLINTNEXTLINE(performance-unnecessary-value-param) Keep the baseline decoder-to-callback move.
+        return [&](lsp::Json value)
+        {
             const auto size = value.dump().size();
             ++msgs;
             qBytes += size;
@@ -271,8 +284,11 @@ void RunLegacyDumpSection(const std::string& largeWire, const std::string& burst
 template <class DecoderT>
 void RunKnownLengthSection(const std::string& largeWire, const std::string& burstWire, int iterations) {
     if constexpr (kHasKnownLengthCallback<DecoderT>) {
-        auto makeCb = [](uint64_t& hash, size_t& msgs, size_t& qBytes) {
-            return [&](lsp::Json value, size_t size) {
+        auto makeCb = [](uint64_t& hash, size_t& msgs, size_t& qBytes)
+        {
+            // NOLINTNEXTLINE(performance-unnecessary-value-param) Keep the baseline decoder-to-callback move.
+            return [&](lsp::Json value, size_t size)
+            {
                 ++msgs;
                 qBytes += size;
                 hash = Fnv1a64(hash, size);
@@ -303,40 +319,52 @@ void RunPipeSweep(const std::string& name, const std::string& wire, size_t write
     for (size_t bufSize : kBufSizes) {
         std::vector<double> samples;
         std::vector<size_t> readCalls;
-        for (int it = 0; it < iterations; ++it) {
+        for (int it = -1; it < iterations; ++it)
+        {
             HANDLE readPipe = nullptr;
             HANDLE writePipe = nullptr;
             SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, FALSE};
             if (!CreatePipe(&readPipe, &writePipe, &sa, 0)) throw std::runtime_error("CreatePipe failed");
 
-            std::thread writer([&] {
-                for (size_t off = 0; off < wire.size(); off += writeChunkSize) {
-                    const size_t len = (std::min)(writeChunkSize, wire.size() - off);
-                    size_t done = 0;
-                    while (done < len) {
-                        DWORD written = 0;
-                        if (!WriteFile(writePipe, wire.data() + off + done, static_cast<DWORD>(len - done), &written,
-                                       nullptr) ||
-                            !written) {
-                            break;
+            // Destroy the read end before joining, even if decoding throws while WriteFile is blocked.
+            std::jthread writer;
+            UniqueHandle reader(readPipe);
+            writer = std::jthread(
+                [&](UniqueHandle pipe)
+                {
+                    for (size_t off = 0; off < wire.size(); off += writeChunkSize)
+                    {
+                        const size_t len = (std::min)(writeChunkSize, wire.size() - off);
+                        size_t done = 0;
+                        while (done < len)
+                        {
+                            DWORD written = 0;
+                            if (!WriteFile(pipe.get(), wire.data() + off + done, static_cast<DWORD>(len - done),
+                                           &written, nullptr) ||
+                                !written)
+                            {
+                                return;
+                            }
+                            done += written;
                         }
-                        done += written;
                     }
-                }
-                CloseHandle(writePipe);
-            });
+                },
+                UniqueHandle(writePipe));
 
             std::vector<char> buf(bufSize);
             lsp::Decoder decoder;
             std::deque<lsp::Json> queue;
             size_t received = 0;
             size_t calls = 0;
+            size_t bytesRead = 0;
             std::mutex mtx;
 
             const auto start = Clock::now();
             DWORD count = 0;
-            while (ReadFile(readPipe, buf.data(), static_cast<DWORD>(buf.size()), &count, nullptr) && count) {
+            while (ReadFile(reader.get(), buf.data(), static_cast<DWORD>(buf.size()), &count, nullptr) && count)
+            {
                 ++calls;
+                bytesRead += count;
                 auto onMsg = [&](lsp::Json value, size_t size) {
                     std::lock_guard lock(mtx);
                     if (queue.size() >= 1024 || size > lsp::MaxMessage - received) throw std::runtime_error("overflow");
@@ -346,10 +374,15 @@ void RunPipeSweep(const std::string& name, const std::string& wire, size_t write
                 FeedSweepDecoder(decoder, {buf.data(), count}, onMsg);
             }
             const double ms = ElapsedMs(start);
-            writer.join();
-            CloseHandle(readPipe);
-            samples.push_back(ms);
-            readCalls.push_back(calls);
+            if (bytesRead != wire.size())
+            {
+                throw std::runtime_error("Incomplete pipe sweep");
+            }
+            if (it >= 0)
+            {
+                samples.push_back(ms);
+                readCalls.push_back(calls);
+            }
         }
         const auto s = Summarize(samples, wire.size());
         std::sort(readCalls.begin(), readCalls.end());
@@ -357,15 +390,154 @@ void RunPipeSweep(const std::string& name, const std::string& wire, size_t write
                   << s.maxMs << "," << s.throughputMiBs << "," << readCalls[readCalls.size() / 2] << "\n";
     }
 }
+
+void WaitForMessages(lsp::Transport& transport, size_t expected,
+                     std::chrono::milliseconds timeout = std::chrono::seconds(10))
+{
+    const auto deadline = Clock::now() + timeout;
+    size_t got = 0;
+    while (got < expected)
+    {
+        got += transport.Poll().size();
+        if (const auto error = transport.Error(); !error.empty())
+        {
+            throw std::runtime_error(error);
+        }
+        if (got >= expected)
+        {
+            return;
+        }
+        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
+        if (remaining.count() <= 0)
+        {
+            throw std::runtime_error("Benchmark response timeout");
+        }
+        const auto result = WaitForSingleObject(transport.EventHandle(), static_cast<DWORD>(remaining.count()));
+        if (result == WAIT_TIMEOUT)
+        {
+            throw std::runtime_error("Benchmark response timeout");
+        }
+        if (result != WAIT_OBJECT_0)
+        {
+            throw std::runtime_error("Benchmark event wait failed");
+        }
+    }
+}
+
+void TestFailures(const std::wstring& exe, const std::filesystem::path& cwd)
+{
+    AllocStats allocs;
+    std::vector<bool> tracking;
+    const auto samples = MeasureSamples(2,
+                                        [&]
+                                        {
+                                            tracking.push_back(gTrackAllocs.load());
+                                        },
+                                        allocs);
+    if (samples.size() != 2 || tracking != std::vector<bool>{false, false, false, true} || gTrackAllocs.load())
+    {
+        throw std::runtime_error("Unexpected benchmark passes");
+    }
+    auto expectFailure = [](std::string_view expected, auto run)
+    {
+        try
+        {
+            run();
+        }
+        catch (const std::runtime_error& error)
+        {
+            if (std::string_view(error.what()).starts_with(expected))
+            {
+                return;
+            }
+            throw;
+        }
+        throw std::runtime_error("Missing benchmark failure");
+    };
+    auto handleCount = []
+    {
+        DWORD count = 0;
+        if (!GetProcessHandleCount(GetCurrentProcess(), &count))
+        {
+            throw std::runtime_error("Cannot count handles");
+        }
+        return count;
+    };
+    // A single write larger than the pipe capacity must still be pending when the reader throws.
+    auto failSweep = [&](std::string wire, std::string_view error)
+    {
+        wire.resize(4 * 1024 * 1024, 'x');
+        expectFailure(error,
+                      [&]
+                      {
+                          RunPipeSweep("failure", wire, wire.size(), 1);
+                      });
+    };
+    const auto message = lsp::Frame({{"jsonrpc", "2.0"}});
+    std::string overflow;
+    for (int i = 0; i < 1025; ++i)
+    {
+        overflow += message;
+    }
+    failSweep(overflow, "overflow");
+    const auto before = handleCount();
+    failSweep(lsp::Frame(lsp::Json::object()), "Invalid JSON-RPC message");
+    failSweep(overflow, "overflow");
+    if (handleCount() > before)
+    {
+        throw std::runtime_error("Pipe sweep leaked handles");
+    }
+
+    lsp::Transport exited(exe + L" --bench-exit", cwd);
+    expectFailure("Language server disconnected",
+                  [&]
+                  {
+                      WaitForMessages(exited, 1);
+                  });
+    lsp::Transport silent(exe + L" --bench-silent", cwd);
+    silent.Send({{"jsonrpc", "2.0"}, {"method", "bench/ping"}});
+    expectFailure("Benchmark response timeout",
+                  [&]
+                  {
+                      WaitForMessages(silent, 1, std::chrono::milliseconds(100));
+                  });
+}
 } // namespace
 
 int main(int argc, char** argv) {
     try {
         bool doSweep = false;
+        bool testFailures = false;
         for (int i = 1; i < argc; ++i) {
             const std::string_view arg(argv[i]);
             if (arg == "--bench-server") return RunBenchServer();
+            if (arg == "--bench-exit")
+            {
+                return 37;
+            }
+            if (arg == "--bench-silent")
+            {
+                Sleep(60000);
+                return 0;
+            }
+            if (arg == "--test-failures")
+            {
+                testFailures = true;
+            }
             if (arg == "--sweep") doSweep = true;
+        }
+
+        wchar_t exe[32768];
+        const DWORD length = GetModuleFileNameW(nullptr, exe, _countof(exe));
+        if (length == 0 || length >= _countof(exe))
+        {
+            throw std::runtime_error("Cannot get benchmark executable path");
+        }
+        const auto cwd = std::filesystem::path(exe).parent_path();
+        if (testFailures)
+        {
+            TestFailures(lsp::Quote(exe), cwd);
+            return 0;
         }
 
         constexpr int kIters = 9;
@@ -379,25 +551,18 @@ int main(int argc, char** argv) {
 
         // 1. Frame benchmark
         {
-            std::vector<double> samples;
             AllocStats allocs{};
             size_t totalFramedBytes = 0;
-            for (int it = 0; it < kIters; ++it) {
-                size_t bytes = 0;
-                auto runOnce = [&] {
-                    bytes += lsp::Frame(largeMsg).size();
-                    for (const auto& m : burstMsgs)
-                        bytes += lsp::Frame(m).size();
-                };
-                const auto start = Clock::now();
-                if (it == 1)
-                    allocs = MeasureAllocs(runOnce);
-                else
-                    runOnce();
-                samples.push_back(ElapsedMs(start));
-                totalFramedBytes = bytes;
-            }
-            const auto s = Summarize(samples, totalFramedBytes);
+            auto runOnce = [&]
+            {
+                totalFramedBytes = lsp::Frame(largeMsg).size();
+                for (const auto& m : burstMsgs)
+                {
+                    totalFramedBytes += lsp::Frame(m).size();
+                }
+            };
+            auto samples = MeasureSamples(kIters, runOnce, allocs);
+            const auto s = Summarize(std::move(samples), totalFramedBytes);
             std::cout << "frame_mixed bytes=" << totalFramedBytes << " median_ms=" << std::fixed << std::setprecision(3)
                       << s.medianMs << " p95_ms=" << s.p95Ms << " mib_s=" << s.throughputMiBs
                       << " allocs=" << allocs.count << " alloc_bytes=" << allocs.bytes << "\n";
@@ -408,37 +573,29 @@ int main(int argc, char** argv) {
         RunKnownLengthSection<lsp::Decoder>(largeWire, burstWire, kIters);
 
         // 3. End-to-end Transport over Windows pipes
-        wchar_t exe[32768];
-        GetModuleFileNameW(nullptr, exe, _countof(exe));
         const std::wstring cmd = lsp::Quote(exe) + L" --bench-server";
-        const auto cwd = std::filesystem::path(exe).parent_path();
 
         {
             lsp::Transport transport(cmd, cwd);
             // Warmup ping
             transport.Send({{"jsonrpc", "2.0"}, {"id", 0}, {"method", "bench/ping"}, {"params", {{"ok", true}}}});
-            for (;;) {
-                auto polled = transport.Poll();
-                if (!polled.empty()) break;
-                SwitchToThread();
-            }
+            WaitForMessages(transport, 1);
 
             std::vector<double> largeSamples;
             std::vector<double> burstSamples;
-            for (int it = 0; it < kIters; ++it) {
+            for (int it = -1; it < kIters; ++it)
+            {
                 {
                     const auto start = Clock::now();
                     transport.Send({{"jsonrpc", "2.0"},
                                     {"id", 100 + it},
                                     {"method", "bench/large"},
                                     {"params", {{"chunkSize", 4096}}}});
-                    size_t got = 0;
-                    while (!got) {
-                        auto polled = transport.Poll();
-                        got += polled.size();
-                        if (!got) SwitchToThread();
+                    WaitForMessages(transport, 1);
+                    if (it >= 0)
+                    {
+                        largeSamples.push_back(ElapsedMs(start));
                     }
-                    largeSamples.push_back(ElapsedMs(start));
                 }
                 {
                     const auto start = Clock::now();
@@ -446,13 +603,11 @@ int main(int argc, char** argv) {
                                     {"id", 200 + it},
                                     {"method", "bench/burst"},
                                     {"params", lsp::Json::object()}});
-                    size_t got = 0;
-                    while (got < 501) {
-                        auto polled = transport.Poll();
-                        got += polled.size();
-                        if (got < 501) SwitchToThread();
+                    WaitForMessages(transport, 501);
+                    if (it >= 0)
+                    {
+                        burstSamples.push_back(ElapsedMs(start));
                     }
-                    burstSamples.push_back(ElapsedMs(start));
                 }
             }
             const auto sl = Summarize(largeSamples, largeWire.size());
@@ -468,14 +623,17 @@ int main(int argc, char** argv) {
         // 4. Exit wakeup latency
         {
             std::vector<double> exitSamples;
-            for (int it = 0; it < 5; ++it) {
+            for (int it = -1; it < 5; ++it)
+            {
                 auto t = std::make_unique<lsp::Transport>(cmd, cwd);
                 t->Send({{"jsonrpc", "2.0"}, {"id", 1}, {"method", "bench/ping"}, {"params", {{"ok", true}}}});
-                while (t->Poll().empty())
-                    SwitchToThread();
+                WaitForMessages(*t, 1);
                 const auto start = Clock::now();
                 t.reset();
-                exitSamples.push_back(ElapsedMs(start));
+                if (it >= 0)
+                {
+                    exitSamples.push_back(ElapsedMs(start));
+                }
             }
             const auto se = Summarize(exitSamples, 0);
             std::cout << "transport_exit median_ms=" << std::fixed << std::setprecision(3) << se.medianMs
