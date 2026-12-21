@@ -31,8 +31,14 @@ template <class Fn> AllocStats MeasureAllocs(Fn&& fn) {
     gAllocCount.store(0, std::memory_order_relaxed);
     gAllocBytes.store(0, std::memory_order_relaxed);
     gTrackAllocs.store(true, std::memory_order_seq_cst);
+    struct StopTracking
+    {
+        ~StopTracking()
+        {
+            gTrackAllocs.store(false, std::memory_order_seq_cst);
+        }
+    } stop;
     fn();
-    gTrackAllocs.store(false, std::memory_order_seq_cst);
     return {gAllocCount.load(std::memory_order_relaxed), gAllocBytes.load(std::memory_order_relaxed)};
 }
 } // namespace
@@ -151,6 +157,7 @@ void RunBenchmark(MainFrame& frame, const std::filesystem::path& reportPath) {
     auto benchCorpus = [&](const char* corpusName, const std::filesystem::path& filePath,
                            std::optional<files::Encoding> forced, bool withPaint) {
         constexpr int seekCount = 200;
+        // NOLINTNEXTLINE(bugprone-random-generator-seed) All passes must use the original seek sequence.
         std::mt19937_64 rng(20261203ULL);
         const auto fileSize = std::filesystem::file_size(filePath);
         std::vector<large::Position> offsets;
@@ -162,43 +169,82 @@ void RunBenchmark(MainFrame& frame, const std::filesystem::path& reportPath) {
                 offsets.push_back(rng() % fileSize);
         }
 
-        for (int round = -1; round < 5; ++round) {
-            for (int idx = 0; idx < 3; ++idx) {
+        auto openView = [&]
+        {
+            EditorDocument::LoadTestHooks::ResetCounters();
+            FastFileView::SeekTestHooks::ResetCounters();
+
+            if (!frame.Open(filePath, forced))
+            {
+                throw std::runtime_error("Failed to open benchmark file.");
+            }
+            auto* doc = frame.Active();
+            if (!doc || !doc->FastView())
+            {
+                throw std::runtime_error("Expected FastView for benchmark file.");
+            }
+            auto& view = *doc->fastView;
+            frame.MDIMaximize(frame.tabs.GetPageHWND(frame.tabs.GetActivePage()));
+            frame.UpdateLayout();
+            RedrawWindow(frame, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+
+            // Warm the page cache and dual buffers on initial seeks, then reset counters.
+            view.Seek(0);
+            view.Seek(fileSize / 2);
+            UpdateWindow(doc->hwnd);
+            EditorDocument::LoadTestHooks::ResetCounters();
+            FastFileView::SeekTestHooks::ResetCounters();
+            return doc;
+        };
+        auto closeView = [&]
+        {
+            if (!frame.Close(frame.tabs.GetActivePage(), false))
+            {
+                throw std::runtime_error("Failed to close benchmark document.");
+            }
+        };
+        auto seek = [&](EditorDocument& doc, large::Position offset)
+        {
+            doc.fastView->Seek(offset);
+            if (withPaint)
+            {
+                UpdateWindow(doc.hwnd);
+            }
+        };
+
+        for (int round = -1; round < 5; ++round)
+        {
+            for (int idx = 0; idx < 3; ++idx)
+            {
                 const auto strategy = strategies[(round >= 0 && round % 2) ? (2 - idx) : idx];
                 FastFileView::SeekTestHooks::strategy = strategy;
-                EditorDocument::LoadTestHooks::ResetCounters();
-                FastFileView::SeekTestHooks::ResetCounters();
-
-                if (!frame.Open(filePath, forced))
-                    throw std::runtime_error("Failed to open benchmark file.");
-                auto* doc = frame.Active();
-                if (!doc || !doc->FastView())
-                    throw std::runtime_error("Expected FastView for benchmark file.");
-                auto& view = *doc->fastView;
-                frame.MDIMaximize(frame.tabs.GetPageHWND(frame.tabs.GetActivePage()));
-                frame.UpdateLayout();
-                RedrawWindow(frame, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
-
-                // Warm the page cache and dual buffers on initial seeks, then reset counters.
-                view.Seek(0);
-                view.Seek(fileSize / 2);
-                UpdateWindow(doc->hwnd);
-                EditorDocument::LoadTestHooks::ResetCounters();
-                FastFileView::SeekTestHooks::ResetCounters();
-
+                // Replay the same offsets from a freshly opened, equally warmed document for each pass.
+                AllocStats allocs;
+                if (round >= 0)
+                {
+                    auto* probe = openView();
+                    allocs = MeasureAllocs(
+                        [&]
+                        {
+                            for (const auto offset : offsets)
+                            {
+                                seek(*probe, offset);
+                            }
+                        });
+                    closeView();
+                }
+                auto* doc = openView();
                 std::vector<double> samples;
                 samples.reserve(seekCount);
                 const auto startAll = std::chrono::steady_clock::now();
-                const auto allocs = MeasureAllocs([&] {
-                    for (int i = 0; i < seekCount; ++i) {
-                        const auto t0 = std::chrono::steady_clock::now();
-                        view.Seek(offsets[i]);
-                        if (withPaint) UpdateWindow(doc->hwnd);
-                        const double ms =
-                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-                        samples.push_back(ms);
-                    }
-                });
+                for (const auto offset : offsets)
+                {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    seek(*doc, offset);
+                    const double ms =
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                    samples.push_back(ms);
+                }
                 const double totalMs =
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - startAll).count();
 
@@ -231,8 +277,7 @@ void RunBenchmark(MainFrame& frame, const std::filesystem::path& reportPath) {
                                   r.documentAllocations, r.privateKiB, r.peakWorkingKiB);
                     emit(buf);
                 }
-                if (!frame.Close(frame.tabs.GetActivePage(), false))
-                    throw std::runtime_error("Failed to close benchmark document.");
+                closeView();
             }
         }
     };
@@ -244,17 +289,53 @@ void RunBenchmark(MainFrame& frame, const std::filesystem::path& reportPath) {
 
     // Measure EditorDocument::LoadFile with transactional ILoader on 320 MiB UTF-8.
     const auto utf8Size = std::filesystem::file_size(utf8Path);
-    for (int round = -1; round < 5; ++round) {
+    auto newDocument = [&]
+    {
         auto* doc = frame.NewDocument();
-        if (!doc) throw std::runtime_error("Failed to create document for LoadFile benchmark.");
+        if (!doc)
+        {
+            throw std::runtime_error("Failed to create document for LoadFile benchmark.");
+        }
         doc->path = utf8Path;
         EditorDocument::LoadTestHooks::ResetCounters();
+        return doc;
+    };
+    auto validateLength = [&](EditorDocument& doc)
+    {
+        if (doc.Send(SCI_GETLENGTH) != static_cast<LRESULT>(utf8Size))
+        {
+            throw std::runtime_error("LoadFile benchmark length mismatch.");
+        }
+    };
+    auto closeDocument = [&](EditorDocument& doc)
+    {
+        doc.Send(SCI_SETSAVEPOINT);
+        doc.encodingDirty = false;
+        if (!frame.Close(frame.tabs.GetActivePage(), false))
+        {
+            throw std::runtime_error("Failed to close LoadFile benchmark document.");
+        }
+    };
+    for (int round = -1; round < 5; ++round)
+    {
+        AllocStats allocs;
+        if (round >= 0)
+        {
+            auto* probe = newDocument();
+            allocs = MeasureAllocs(
+                [&]
+                {
+                    probe->LoadFile(utf8Path, {}, files::Encoding::Utf8);
+                });
+            validateLength(*probe);
+            closeDocument(*probe);
+        }
+        auto* doc = newDocument();
         const auto t0 = std::chrono::steady_clock::now();
-        const auto allocs = MeasureAllocs([&] { doc->LoadFile(utf8Path, {}, files::Encoding::Utf8); });
+        doc->LoadFile(utf8Path, {}, files::Encoding::Utf8);
         const double totalMs =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        if (doc->Send(SCI_GETLENGTH) != static_cast<LRESULT>(utf8Size))
-            throw std::runtime_error("LoadFile benchmark length mismatch.");
+        validateLength(*doc);
         PROCESS_MEMORY_COUNTERS_EX mem{};
         mem.cb = sizeof(mem);
         GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&mem), sizeof(mem));
@@ -271,10 +352,7 @@ void RunBenchmark(MainFrame& frame, const std::filesystem::path& reportPath) {
                           mem.PeakWorkingSetSize / 1024);
             emit(buf);
         }
-        doc->Send(SCI_SETSAVEPOINT);
-        doc->encodingDirty = false;
-        if (!frame.Close(frame.tabs.GetActivePage(), false))
-            throw std::runtime_error("Failed to close LoadFile benchmark document.");
+        closeDocument(*doc);
     }
 }
 } // namespace
