@@ -1296,6 +1296,12 @@ void SearchDialog::FileStep()
                     if (task->offset < task->length)
                     {
                         CaptureDocumentSlice(target, *task->text, task->offset, task->length, SnapshotSliceBytes);
+#ifdef MULTIPAD4_TESTING
+                        if (afterOpenSearchSlice && task->offset < task->length)
+                        {
+                            afterOpenSearchSlice();
+                        }
+#endif
                         madeProgress = true;
                         continue;
                     }

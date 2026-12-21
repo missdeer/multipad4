@@ -6,6 +6,7 @@
     bool HasPendingReplacement() const {
         return replaceWalk != nullptr || !replaceTasks.empty() || !deferredOpens.empty();
     }
+    std::function<void()> afterOpenSearchSlice;
     std::function<void()> beforeOpenSearchLaunch;
     std::function<void(const std::filesystem::path&)> beforeReplacePrepare;
     std::function<void(const std::filesystem::path&)> onReplaceCommitLaunch;

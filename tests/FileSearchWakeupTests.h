@@ -383,14 +383,30 @@ inline void RunFileSearchWakeupTests(MainFrame& frame) {
     openDoc->Load({std::string(8 * 1024 * 1024, 'c') + "needle"});
     openDoc->Send(SCI_SETSAVEPOINT);
     results.Clear();
-    dialog.Execute(IDC_SEARCH_FILES);
-    // Wait until openSearch starts capturing or finishes, or force yield by invalidating before capture completes.
-    until([&] { return dialog.openSearch != nullptr || !dialog.fileRunning; });
-    if (dialog.openSearch) {
-        openDoc->Send(SCI_INSERTTEXT, 0, reinterpret_cast<LPARAM>("mutated "));
-        ++openDoc->style.revision;
-        until([&] { return !dialog.fileRunning; });
-        check(dialog.fileErrors >= 1 && dialog.foundFiles == 16 && dialog.fileHits == 16);
+    {
+        int editsDuringCapture = 0;
+        ScopedTestHook hook(dialog.afterOpenSearchSlice,
+                            [&]
+                            {
+                                const auto& task = dialog.openSearch;
+                                if (task->identity == openDoc->searchIdentity &&
+                                    task->revision == openDoc->style.revision && task->offset > 0 &&
+                                    task->offset < task->length && !task->search.Valid())
+                                {
+                                    openDoc->Send(SCI_SETTARGETRANGE, 0, 1);
+                                    openDoc->Send(SCI_REPLACETARGET, 1, reinterpret_cast<LPARAM>("X"));
+                                    ++openDoc->style.revision;
+                                    ++editsDuringCapture;
+                                }
+                            });
+        dialog.Execute(IDC_SEARCH_FILES);
+        until(
+            [&]
+            {
+                return !dialog.fileRunning;
+            });
+        check(editsDuringCapture == 1 && openDoc->Send(SCI_GETCHARAT, 0) == 'X');
+        check(dialog.fileErrors == 1 && dialog.foundFiles == 16 && dialog.fileHits == 16);
     }
 
     // 5. Mapped FastFileView open document completes via event wakeup without WM_TIMER polling.
