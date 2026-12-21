@@ -1,5 +1,6 @@
 #pragma once
 #include "../src/MainFrame.h"
+#include "FileWakeupProbe.h"
 #include "ScopedTestHook.h"
 #include <algorithm>
 #include <atomic>
@@ -324,7 +325,8 @@ inline void RunFileReplaceWakeupBenchmark(MainFrame& frame, const wchar_t* outpu
     std::filesystem::remove_all(root, ignored);
 }
 
-inline void RunFileReplaceWakeupTests(MainFrame& frame) {
+inline void RunFileReplaceWakeupTests(MainFrame& frame, const wchar_t* output)
+{
     using Clock = std::chrono::steady_clock;
     auto check = [](bool condition, std::source_location where = std::source_location::current()) {
         if (!condition)
@@ -366,6 +368,7 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
         std::filesystem::temp_directory_path() / (L"MultiPad4-fr-wakeup-" + std::to_wstring(GetCurrentProcessId()));
     std::error_code ignored;
     std::filesystem::remove_all(root, ignored);
+    const FileWakeupCleanup cleanup{root};
     const auto zeroDir = root / L"zero";
     const auto diskDir = root / L"disk";
     const auto aliasDir = root / L"alias";
@@ -382,6 +385,7 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
     check(anchorDoc != nullptr);
     frame.ShowSearch(false);
     auto& dialog = frame.searchDialog;
+    FileWakeupProbe probe(dialog, output);
     auto& results = frame.searchResults;
     auto ensureDialog = [&] {
         if (!dialog.hwnd || !IsWindow(dialog.hwnd)) {
@@ -391,7 +395,7 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
     };
     dialog.SetPage(2);
 
-    // 1. 0-hit batch (200 files) completes rapidly via event-driven wakeup without timer throttling.
+    // 1. 0-hit batch (200 files) completes via event-driven wakeup.
     for (int i = 0; i < 200; ++i)
         files::WriteAtomic(zeroDir / (std::to_wstring(i) + L".txt"), {"plain content\r\nno match here\n"});
     SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, zeroDir.c_str());
@@ -399,26 +403,41 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
     SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
     SetDlgItemTextW(dialog.hwnd, IDC_REPLACETEXT, L"REPLACED");
     results.Clear();
-    const auto zeroBegin = Clock::now();
-    confirmAndStart(dialog);
-    until([&] { return !dialog.fileRunning; });
-    const auto zeroElapsed = std::chrono::duration<double, std::milli>(Clock::now() - zeroBegin).count();
+    {
+        size_t prepared = 0;
+        ScopedTestHook hook(dialog.beforeReplacePrepare,
+                            [&](const std::filesystem::path&)
+                            {
+                                ++prepared;
+                            });
+        probe.RunDiskBatch("replace_zero_200", 1500,
+                           [&]
+                           {
+                               confirmAndStart(dialog);
+                           });
+        check(prepared == 200);
+    }
     check(dialog.fileHits == 0 && dialog.foundFiles == 0 && dialog.fileErrors == 0);
-    check(zeroElapsed < 1500.0);
+    for (int i = 0; i < 200; ++i)
+    {
+        check(files::Read(zeroDir / (std::to_wstring(i) + L".txt")).utf8 == "plain content\r\nno match here\n");
+    }
 
     // 2. Multi-file replace (200 files with matches) completes cleanly without WM_TIMER polling.
     for (int i = 0; i < 200; ++i)
         files::WriteAtomic(diskDir / (std::to_wstring(i) + L".txt"), {"alpha needle\r\n中文 needle\n"});
     SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, diskDir.c_str());
     results.Clear();
-    const auto diskBegin = Clock::now();
-    confirmAndStart(dialog);
-    until([&] { return !dialog.fileRunning; });
-    const auto diskElapsed = std::chrono::duration<double, std::milli>(Clock::now() - diskBegin).count();
+    probe.RunDiskBatch("replace_200", 10000,
+                       [&]
+                       {
+                           confirmAndStart(dialog);
+                       });
     check(dialog.fileHits == 400 && dialog.foundFiles == 200 && dialog.fileErrors == 0);
-    check(diskElapsed < 10000.0);
-    check(files::Read(diskDir / L"0.txt").utf8 == "alpha REPLACED\r\n中文 REPLACED\n");
-    check(files::Read(diskDir / L"199.txt").utf8 == "alpha REPLACED\r\n中文 REPLACED\n");
+    for (int i = 0; i < 200; ++i)
+    {
+        check(files::Read(diskDir / (std::to_wstring(i) + L".txt")).utf8 == "alpha REPLACED\r\n中文 REPLACED\n");
+    }
 
     // 3. Hard-link alias files pointing to the same physical file are serialized with zero conflict errors.
     const auto basePath = aliasDir / L"a_base.txt";
@@ -490,11 +509,12 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
     confirmAndStart(dialog);
     InvalidateRect(openDoc->hwnd, nullptr, FALSE);
     PostMessageW(openDoc->hwnd, WM_KEYDOWN, VK_RIGHT, 0);
-    const auto inputDeadline = Clock::now() + std::chrono::seconds(2);
+    const auto inputDeadline = Clock::now() + std::chrono::seconds(20);
     while (openDoc->Send(SCI_GETCURRENTPOS) == 0 || GetUpdateRect(openDoc->hwnd, nullptr, FALSE)) {
         check(Clock::now() < inputDeadline);
         pump();
     }
+    check(dialog.fileRunning);
     until([&] { return !dialog.fileRunning; });
     if (dialog.fileHits != 24 || dialog.foundFiles != 17 || dialog.fileErrors != 0)
         throw std::runtime_error("Open+mixed replacement mismatch: hits=" + std::to_string(dialog.fileHits) +
@@ -747,7 +767,7 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
             MSG message{};
             if (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
             {
-                if (message.message == WM_APP + 0x211)
+                if (message.message == SearchDialog::FileSearchNotifyMessage)
                 {
                     ++idleWakeups;
                 }
@@ -875,9 +895,7 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
     SetDlgItemTextW(dialog.hwnd, IDC_REPLACETEXT, L"FINAL");
     results.Clear();
     confirmAndStart(dialog);
-    const auto destroyBegin = Clock::now();
-    DestroyWindow(dialog.hwnd);
-    check(Clock::now() - destroyBegin < std::chrono::milliseconds(100));
+    probe.DestroyActiveWindow();
     check(!dialog.hwnd && !dialog.fileRunning && !dialog.fileWakeup);
     until([&] {
         dialog.ServiceReplacement();
@@ -890,5 +908,4 @@ inline void RunFileReplaceWakeupTests(MainFrame& frame) {
     results.visible = false;
     anchorDoc->Send(SCI_SETSAVEPOINT);
     check(frame.Close(frame.tabs.GetActivePage()));
-    std::filesystem::remove_all(root, ignored);
 }

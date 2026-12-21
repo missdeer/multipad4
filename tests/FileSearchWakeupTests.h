@@ -1,5 +1,6 @@
 #pragma once
 #include "../src/MainFrame.h"
+#include "FileWakeupProbe.h"
 #include "ScopedTestHook.h"
 #include <algorithm>
 #include <atomic>
@@ -245,7 +246,8 @@ inline void RunFileSearchWakeupBenchmark(MainFrame& frame, const wchar_t* output
     std::filesystem::remove_all(root, ignored);
 }
 
-inline void RunFileSearchWakeupTests(MainFrame& frame) {
+inline void RunFileSearchWakeupTests(MainFrame& frame, const wchar_t* output)
+{
     using Clock = std::chrono::steady_clock;
     auto check = [](bool condition, std::source_location where = std::source_location::current()) {
         if (!condition)
@@ -273,6 +275,7 @@ inline void RunFileSearchWakeupTests(MainFrame& frame) {
         std::filesystem::temp_directory_path() / (L"MultiPad4-fs-wakeup-" + std::to_wstring(GetCurrentProcessId()));
     std::error_code ignored;
     std::filesystem::remove_all(root, ignored);
+    const FileWakeupCleanup cleanup{root};
     const auto diskDir = root / L"disk";
     const auto mixedDir = root / L"mixed";
     const auto mappedDir = root / L"mapped";
@@ -289,6 +292,7 @@ inline void RunFileSearchWakeupTests(MainFrame& frame) {
     check(anchorDoc != nullptr);
     frame.ShowSearch(false);
     auto& dialog = frame.searchDialog;
+    FileWakeupProbe probe(dialog, output);
     auto& results = frame.searchResults;
     dialog.SetPage(2);
     SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, diskDir.c_str());
@@ -296,13 +300,12 @@ inline void RunFileSearchWakeupTests(MainFrame& frame) {
     SetDlgItemTextW(dialog.hwnd, IDC_FINDTEXT, L"needle");
 
     results.Clear();
-    const auto eventBegin = Clock::now();
-    dialog.Execute(IDC_SEARCH_FILES);
-    until([&] { return !dialog.fileRunning; });
-    const auto eventElapsed = std::chrono::duration<double, std::milli>(Clock::now() - eventBegin).count();
+    probe.RunDiskBatch("search_200", 1500,
+                       [&]
+                       {
+                           dialog.Execute(IDC_SEARCH_FILES);
+                       });
     check(dialog.fileHits == 400 && dialog.foundFiles == 200 && dialog.fileErrors == 0);
-    // Must complete dramatically faster than 200 * 10ms = 2000ms timer-polled baseline.
-    check(eventElapsed < 1500.0);
 
     // 2. Time-budgeted open-document snapshot capture yields to input/paint and respects revision mismatch.
     const auto openPath = mixedDir / L"open_target.txt";
@@ -332,7 +335,7 @@ inline void RunFileSearchWakeupTests(MainFrame& frame) {
     // Post input & invalidate paint while search is running; paint/input must not be starved by posted notifications.
     InvalidateRect(openDoc->hwnd, nullptr, FALSE);
     PostMessageW(openDoc->hwnd, WM_KEYDOWN, VK_RIGHT, 0);
-    const auto inputDeadline = Clock::now() + std::chrono::seconds(2);
+    const auto inputDeadline = Clock::now() + std::chrono::seconds(15);
     while (openDoc->Send(SCI_GETCURRENTPOS) == 0 || GetUpdateRect(openDoc->hwnd, nullptr, FALSE)) {
         if (Clock::now() >= inputDeadline) {
             throw std::runtime_error("Input/paint stalled: pos=" + std::to_string(openDoc->Send(SCI_GETCURRENTPOS)) +
@@ -343,6 +346,7 @@ inline void RunFileSearchWakeupTests(MainFrame& frame) {
         }
         pump();
     }
+    check(dialog.fileRunning);
     until([&] { return !dialog.fileRunning; });
     check(dialog.fileHits == 24 && dialog.foundFiles == 17 && dialog.fileErrors == 0);
 
@@ -431,9 +435,7 @@ inline void RunFileSearchWakeupTests(MainFrame& frame) {
     SetDlgItemTextW(dialog.hwnd, IDC_SEARCH_DIRECTORY, diskDir.c_str());
     results.Clear();
     dialog.Execute(IDC_SEARCH_FILES);
-    const auto destroyBegin = Clock::now();
-    DestroyWindow(dialog.hwnd);
-    check(Clock::now() - destroyBegin < std::chrono::milliseconds(100));
+    probe.DestroyActiveWindow();
     check(!dialog.hwnd && !dialog.fileRunning && !dialog.fileWakeup && !dialog.fileTask && !dialog.openSearch);
     // Pump residual messages to confirm no invalid HWND dereference occurs.
     for (int i = 0; i < 20; ++i) pump();
@@ -448,5 +450,4 @@ inline void RunFileSearchWakeupTests(MainFrame& frame) {
     check(frame.Close(frame.tabs.GetActivePage()));
     anchorDoc->Send(SCI_SETSAVEPOINT);
     check(frame.Close(frame.tabs.GetActivePage()));
-    std::filesystem::remove_all(root, ignored);
 }

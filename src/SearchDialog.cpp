@@ -13,7 +13,6 @@
 namespace
 {
 constexpr UINT ContinueOrdinarySearch = WM_APP + 0x210;
-constexpr UINT FileSearchNotifyMessage = WM_APP + 0x211;
 constexpr int CollapsedHeight = 153;
 std::wstring Field(HWND window, int id)
 {
@@ -1068,11 +1067,11 @@ void SearchDialog::UpdateFilePollTimer()
         const bool needsFallbackTimer = fileYielding || hasOpenCopyWork;
         if (needsFallbackTimer)
         {
-            SetTimer(hwnd, 1, fileYielding ? USER_TIMER_MINIMUM : 20, nullptr);
+            SetTimer(hwnd, FilePollTimer, fileYielding ? USER_TIMER_MINIMUM : 20, nullptr);
         }
         else
         {
-            KillTimer(hwnd, 1);
+            KillTimer(hwnd, FilePollTimer);
         }
         return;
     }
@@ -1084,11 +1083,11 @@ void SearchDialog::UpdateFilePollTimer()
              (openSearch->mapped || (!openSearch->search.Valid() && openSearch->offset >= openSearch->length)));
         if (needsFallbackTimer)
         {
-            SetTimer(hwnd, 1, fileYielding ? USER_TIMER_MINIMUM : 20, nullptr);
+            SetTimer(hwnd, FilePollTimer, fileYielding ? USER_TIMER_MINIMUM : 20, nullptr);
         }
         else
         {
-            KillTimer(hwnd, 1);
+            KillTimer(hwnd, FilePollTimer);
         }
     }
 }
@@ -1096,7 +1095,7 @@ void SearchDialog::FinishFiles(bool cancelled, bool publish)
 {
     if (hwnd && IsWindow(hwnd))
     {
-        KillTimer(hwnd, 1);
+        KillTimer(hwnd, FilePollTimer);
     }
     if (fileWakeup)
     {
@@ -2463,7 +2462,7 @@ INT_PTR CALLBACK SearchDialog::Procedure(HWND window, UINT message, WPARAM w, LP
             }
             return TRUE;
         }
-        if (message == WM_TIMER && w == 1)
+        if (message == WM_TIMER && w == FilePollTimer)
         {
             dialog->FileStep();
             return TRUE;

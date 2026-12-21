@@ -110,9 +110,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     bool tabStripTest = (count == 3 && wcscmp(args[1], L"--tab-strip-test") == 0) ||
                         (count == 2 && wcscmp(args[1], L"--tab-strip-layout-test") == 0);
     bool searchRetirementTest = count == 2 && wcscmp(args[1], L"--search-retirement-test") == 0;
-    bool fileSearchWakeupTest = count == 2 && wcscmp(args[1], L"--file-search-wakeup-test") == 0;
+    bool fileSearchWakeupTest = (count == 2 && wcscmp(args[1], L"--file-search-wakeup-test") == 0) ||
+                                (count == 3 && wcscmp(args[1], L"--file-search-wakeup-benchmark") == 0);
     bool fileSearchBenchmark = count == 3 && wcscmp(args[1], L"--file-search-benchmark") == 0;
-    bool fileReplaceWakeupTest = count == 2 && wcscmp(args[1], L"--file-replace-wakeup-test") == 0;
+    bool fileReplaceWakeupTest = (count == 2 && wcscmp(args[1], L"--file-replace-wakeup-test") == 0) ||
+                                 (count == 3 && wcscmp(args[1], L"--file-replace-wakeup-benchmark") == 0);
     bool fileReplaceBenchmark = count == 3 && wcscmp(args[1], L"--file-replace-benchmark") == 0;
     bool statusTest = count == 2 && wcscmp(args[1], L"--status-statistics-test") == 0;
     bool statusBenchmark = count == 3 && wcscmp(args[1], L"--status-statistics-benchmark") == 0;
@@ -258,11 +260,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 } else if (searchRetirementTest) {
                     RunSearchRetirementTests(frame);
                 } else if (fileSearchWakeupTest) {
-                    RunFileSearchWakeupTests(frame);
+                    RunFileSearchWakeupTests(frame, count == 3 ? args[2] : nullptr);
                 } else if (fileSearchBenchmark) {
                     RunFileSearchWakeupBenchmark(frame, args[2]);
                 } else if (fileReplaceWakeupTest) {
-                    RunFileReplaceWakeupTests(frame);
+                    RunFileReplaceWakeupTests(frame, count == 3 ? args[2] : nullptr);
                 } else if (fileReplaceBenchmark) {
                     RunFileReplaceWakeupBenchmark(frame, args[2]);
                 } else if (modelineTest || modelineBenchmark) {

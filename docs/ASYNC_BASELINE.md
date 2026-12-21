@@ -166,6 +166,18 @@ B/C尚未测，先冻结本轮范围再做候选。延迟/资源更小好、吞�
 分母0或量化主导的CPU等指标改用更长窗口/绝对计数，不算百分比。次指标不落出冻结范围。
 这些是实验选择规则，不是CTest耗时assert；正确性测试只检查状态、内容和资源生命周期。
 
+文件搜索和替换的唤醒测试保留 CTest 总超时。200 个磁盘文件的用例要求收到当前任务的通知，
+仅允许为输入、绘制让路或等待工作许可时使用回退定时器。可用以下命令在相同用例上单独记录耗时。
+
+```powershell
+.\cmake-msvc-build\multipad4-tests.exe --file-search-wakeup-benchmark search-wakeup.csv
+.\cmake-msvc-build\multipad4-tests.exe --file-replace-wakeup-benchmark replace-wakeup.csv
+```
+
+CSV 的 `below_target` 记录单次耗时是否低于原目标。搜索及零命中替换为 1500 ms，全部命中的替换为
+10000 ms，两种操作中销毁窗口为 100 ms。超过目标不改变退出状态。替换耗时包含自动确认，
+销毁窗口只测 `DestroyWindow` 调用，后续后台任务退役另行检查。
+
 | 后续任务 | 推进/暂缓 | 预先约定的主目标与限制 |
 |---|---|---|
 | #221 LSP callback | 推进有界实验，生产采用待对照 | 1/3/8实测总资源改善；RTT、批量、退出和真实插件端点不退化；不能仅数专用线程 |
