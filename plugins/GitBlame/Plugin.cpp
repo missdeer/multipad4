@@ -861,7 +861,7 @@ void Toggle();
 void Refresh()
 {
     blame::InvalidateGitCache();
-    Attach(true);
+    Attach(false);
     due = 0;
     ArmLaunchTimer(0);
 }
@@ -1073,7 +1073,6 @@ extern "C" __declspec(dllexport) void beNotified(SCNotification* n)
             Stop();
             break;
         case NPPN_READY:
-        case NPPN_FILEOPENED:
             if (enabled)
             {
                 Attach(true);
@@ -1085,8 +1084,10 @@ extern "C" __declspec(dllexport) void beNotified(SCNotification* n)
                 Attach(false);
             }
             break;
+        case NPPN_FILEOPENED:
         case NPPN_FILESAVED:
-            if (enabled && n->nmhdr.idFrom == bufferId)
+            // FILEOPENED can precede BUFFERACTIVATED, so the cached ID may still belong to the previous tab.
+            if (enabled && n->nmhdr.idFrom == static_cast<UINT_PTR>(Host(NPPM_GETCURRENTBUFFERID)))
             {
                 Attach(true);
             }
