@@ -65,9 +65,15 @@ Each paired session launches independent A and B processes, alternating AB/BA
 order. Transport warms each 1/3/8-server case, samples one second idle, checks 20
 single replies and 20 rounds of 500 replies/server, then times destruction plus actual server-process exit. Real UI
 sessions load the actual LSPClient DLL and check 20 edit/sync/hover/calltip endpoints
-and 15 2 MiB format/save operations. Message identities, counts and saved content
+and 15 format/save operations on the same ~657 KiB document. Message identities, counts and saved content
 are asserted. These deterministic mock servers exercise protocol and delivery,
 not a real language server's computation.
+
+The UTF-8 document starts at 672,920 bytes. Each operation adds one byte,
+so the hover and format/save phases end at 672,940 and 672,955 bytes respectively.
+The archived `plugin.txt` files retain the erroneous `_2mib` suffix. New reports
+use `_657kib` and show the final byte count for each phase. Both versions use
+the same sample rows for aggregation. The timings below are the original measurements.
 
 After reviewing the first campaign, only Transport samples were recollected with
 an equal actual-process-exit endpoint. `pre-exit-endpoint/` preserves every old
@@ -126,8 +132,8 @@ facts are retained; the historical-band rule does not establish its formal
 latency/throughput regression trigger, and the fresh comparison does not support
 a performance gain.
 
-Actual DLL UI hover medians A/B are **7.270 / 7.111 ms**;
-2 MiB format/save medians are **34.189 / 34.800 ms**.
+On the ~657 KiB document, actual DLL UI hover medians A/B are **7.270 / 7.111 ms**
+and format/save medians are **34.189 / 34.800 ms**.
 Their bootstrap intervals overlap and B remains inside the frozen latency bands.
 
 Actual child-process exit is approximately unchanged for one server (overlapping

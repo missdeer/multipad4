@@ -97,7 +97,7 @@ inline void RunP108Benchmark(MainFrame& frame, const std::filesystem::path& outP
                                 {"command", lsp::Json::array({files::ToUtf8(server.wstring()), "--bench-lsp"})}}})}};
         files::WriteAtomic(lspDir / L"LSPClient.json", {settings.dump()});
 
-        // Build ~660 KiB document with ASCII, Chinese, emoji, and CRLF.
+        // Build a ~657 KiB UTF-8 document with ASCII, Chinese, emoji, and CRLF.
         std::string docText = "// fmtA\r\n";
         docText.reserve(700 * 1024);
         for (int i = 0; i < 18000; ++i) {
@@ -106,6 +106,7 @@ inline void RunP108Benchmark(MainFrame& frame, const std::filesystem::path& outP
             docText += " = 42; // 中文 😀\r\n";
         }
         docText += "int tailSymbol = 1;\r\n";
+        require(docText.size() == 672920);
         const auto srcFile = lspDir / L"bench.lsptest";
         files::WriteAtomic(srcFile, {docText});
 
@@ -142,8 +143,7 @@ inline void RunP108Benchmark(MainFrame& frame, const std::filesystem::path& outP
             } while (GetTickCount64() < end);
             return false;
         };
-        require(pump([&] { return doc->externalCompletion || true; }));
-        // Wait for initialize + didOpen to settle via first hover probe.
+        // The mock server can answer hover only after didOpen. Exclude this probe from timing.
         {
             const auto pos = doc->Send(SCI_GETLENGTH) - 5;
             doc->Send(SCI_GOTOPOS, pos);
@@ -165,7 +165,7 @@ inline void RunP108Benchmark(MainFrame& frame, const std::filesystem::path& outP
         if (lspOnly)
             resourceCounter = std::make_unique<baseline::ResourceCounter>();
         const auto resourceBefore = lspOnly ? resourceCounter->Sample(true) : baseline::Resources{};
-        // Benchmark 1: Incremental edit near end of 2 MiB doc + hover roundtrip (verifies sync parity hash).
+        // Benchmark 1: Incremental edit near the end of the document + hover roundtrip.
         std::vector<double> syncHoverMs;
         uint64_t lastHash = 0;
         for (int it = 0; it < 20; ++it) {
@@ -189,7 +189,7 @@ inline void RunP108Benchmark(MainFrame& frame, const std::filesystem::path& outP
         const auto [shMed, shP95, shMax] = summarize(syncHoverMs);
         for (size_t i = 0; i < syncHoverMs.size(); ++i)
             report << "sample,hover," << i << "," << syncHoverMs[i] << "\n";
-        report << "lsp_sync_hover_2mib bytes=" << doc->Send(SCI_GETLENGTH) << " iters=" << syncHoverMs.size()
+        report << "lsp_sync_hover_657kib bytes=" << doc->Send(SCI_GETLENGTH) << " iters=" << syncHoverMs.size()
                << " median_ms=" << std::fixed << std::setprecision(3) << shMed
                << (lspOnly ? std::string{} : " p95_ms=" + std::to_string(shP95)) << " max_ms=" << shMax
                << " hash=" << std::hex << lastHash << std::dec << " private_bytes=" << peakPrivate() << "\n";
@@ -209,10 +209,10 @@ inline void RunP108Benchmark(MainFrame& frame, const std::filesystem::path& outP
         const auto savedHash = fnv(doc->Text());
         for (size_t i = 0; i < fmtSaveMs.size(); ++i)
             report << "sample,format_save," << i << "," << fmtSaveMs[i] << "\n";
-        report << "lsp_format_on_save_2mib iters=" << fmtSaveMs.size() << " median_ms=" << std::fixed
-               << std::setprecision(3) << fsMed << (lspOnly ? std::string{} : " p95_ms=" + std::to_string(fsP95))
-               << " max_ms=" << fsMax << " hash=" << std::hex << savedHash << std::dec
-               << " private_bytes=" << peakPrivate() << "\n";
+        report << "lsp_format_on_save_657kib bytes=" << doc->Send(SCI_GETLENGTH) << " iters=" << fmtSaveMs.size()
+               << " median_ms=" << std::fixed << std::setprecision(3) << fsMed
+               << (lspOnly ? std::string{} : " p95_ms=" + std::to_string(fsP95)) << " max_ms=" << fsMax
+               << " hash=" << std::hex << savedHash << std::dec << " private_bytes=" << peakPrivate() << "\n";
 
         if (lspOnly) {
             const auto after = resourceCounter->Sample(true);

@@ -87,8 +87,10 @@ python tools/summarize_lsp_callback.py docs/performance/lsp-coroutine-2026-12-06
 
 The runner reuses #221's 20 alternating independent process pairs, 1/3/8 servers,
 normal event waits, 20 RTT deliveries and 20 batches of 500 messages/server,
-actual server-process exit, and actual LSPClient DLL UI hover plus 2 MiB
-format/save assertions. B and C use the same binaries and mock datasets.
+actual server-process exit, and actual LSPClient DLL UI hover and format/save
+assertions on the [same ~657 KiB document](LSP_CALLBACK_COMPARISON.md).
+The archived `_2mib` label was incorrect. The original timings are unchanged.
+B and C use the same binaries and mock datasets.
 Statistics reuse #220's frozen median/MAD/bootstrap implementation and bands;
 session medians are independent units, not individual request samples.
 
@@ -141,7 +143,7 @@ changes are below 0.4%, far below the frozen minimum 5% benefit requirement;
 there is no total-thread reduction. After actual server exit the B/C thread
 medians are identically 11/13/17: retained default-pool workers remain.
 
-Actual DLL UI hover is **6.613 / 6.960 ms** and 2 MiB format/save is
+On the ~657 KiB document, actual DLL UI hover is **6.613 / 6.960 ms** and format/save is
 **33.978 / 34.619 ms**. Their B/C median intervals overlap: hover
 6.434-6.859 / 6.705-7.500 ms; format/save 33.639-34.768 / 33.934-35.691 ms.
 C has no demonstrated UI benefit. Those latency intervals stay inside #220's
