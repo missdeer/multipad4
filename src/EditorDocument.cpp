@@ -270,6 +270,7 @@ bool EditorDocument::Create(HWND parent, bool configure)
     editorThread = GetCurrentThreadId();
     Send(SCI_SETCODEPAGE, SC_CP_UTF8);
     Send(SCI_SETADDITIONALSELECTIONTYPING, TRUE);
+    Send(SCI_SETMULTIPASTE, SC_MULTIPASTE_EACH);
     Send(SCI_SETVIRTUALSPACEOPTIONS, SCVS_RECTANGULARSELECTION);
     Send(SCI_STYLESETFONT, STYLE_DEFAULT, reinterpret_cast<LPARAM>("Consolas"));
     Send(SCI_STYLESETSIZE, STYLE_DEFAULT, 11);

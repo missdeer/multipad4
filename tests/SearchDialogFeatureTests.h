@@ -239,11 +239,13 @@ inline void RunSearchDialogFeatureTests(MainFrame& frame) {
         require(group.bottom <= rectangle(GetDlgItem(dialog.hwnd, IDC_SEARCH_STATUS)).top);
         SendMessageW(dialog.hwnd, WM_COMMAND, IDC_SEARCH_EXPAND, 0);
         require(!IsWindowVisible(GetDlgItem(dialog.hwnd, IDC_SEARCH_MODE_GROUP)));
+        require(!IsWindowVisible(GetDlgItem(dialog.hwnd, IDC_REGEXPHELP)));
         require(rectangle(dialog.hwnd).bottom - rectangle(dialog.hwnd).top < clientSize.bottom - clientSize.top);
         require(rectangle(GetDlgItem(dialog.hwnd, IDCANCEL)).bottom <
                 rectangle(GetDlgItem(dialog.hwnd, IDC_SEARCH_STATUS)).top);
         SendMessageW(dialog.hwnd, WM_COMMAND, IDC_SEARCH_EXPAND, 0);
         require(IsWindowVisible(GetDlgItem(dialog.hwnd, IDC_SEARCH_MODE_GROUP)));
+        require(IsWindowVisible(GetDlgItem(dialog.hwnd, IDC_REGEXPHELP)));
     }
     dialog.SetPage(2);
     require(results.Navigate(2));

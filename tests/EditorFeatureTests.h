@@ -87,14 +87,21 @@ inline void RunEditorFeatureTests(EditorDocument &document) {
     for (int i = 1; i < 100; ++i) document.Send(SCI_ADDSELECTION, i * 4 + 2, i * 4 + 2);
     document.Send(SCI_DELETEBACK);
     require(document.Text() == manyLines);
-    const auto multiPaste = document.Send(SCI_GETMULTIPASTE);
-    document.Send(SCI_SETMULTIPASTE, SC_MULTIPASTE_EACH);
     document.Send(SCI_COPYTEXT, 1, reinterpret_cast<LPARAM>("x"));
     document.Send(SCI_PASTE);
     require(document.Text() == insertedLines);
-    document.Send(SCI_SETMULTIPASTE, multiPaste);
     document.Send(SCI_SETMULTIPLESELECTION, multiple);
     document.Send(SCI_SETADDITIONALSELECTIONTYPING, additional);
+    load("公司\r\n财务\r\n\r\naa");
+    document.Send(SCI_COPYTEXT, 2, reinterpret_cast<LPARAM>("aa"));
+    document.Send(SCI_SETSELECTIONMODE, SC_SEL_RECTANGLE);
+    document.Send(SCI_SETRECTANGULARSELECTIONANCHOR, 0);
+    document.Send(SCI_SETRECTANGULARSELECTIONCARET, document.Send(SCI_POSITIONFROMLINE, 2));
+    ExecuteEditorCommand(document, IDM_EDIT_PASTE);
+    require(document.Text() == "aa公司\r\naa财务\r\naa\r\naa");
+    document.Send(SCI_UNDO);
+    require(document.Text() == "公司\r\n财务\r\n\r\naa");
+    document.Send(SCI_SETSELECTIONMODE, SC_SEL_STREAM);
     // Exercise the upstream backspace/virtual-space refactor through the host.
     const auto backspaceUnindents = document.Send(SCI_GETBACKSPACEUNINDENTS);
     const auto indent = document.Send(SCI_GETINDENT);

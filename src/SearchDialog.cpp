@@ -507,8 +507,8 @@ void SearchDialog::SetPage(int value)
     show(IDC_SEARCH_SELECTION, page != 2);
     SendMessageW(hwnd, DM_SETDEFID, page == 2 ? IDC_SEARCH_FILES : page == 3 ? IDC_SEARCH_MARK : IDOK, 0);
     Status(L"");
-    for (int id : {IDC_SEARCH_MODE_GROUP, IDC_SEARCH_NORMAL, IDC_SEARCH_EXTENDED, IDC_SEARCH_REGEX, IDC_FIND_DOTALL,
-                   IDC_SEARCH_TRANSPARENT, IDC_SEARCH_TRANSPARENT_GROUP, IDC_SEARCH_TRANSPARENT_LOST,
+    for (int id : {IDC_SEARCH_MODE_GROUP, IDC_SEARCH_NORMAL, IDC_SEARCH_EXTENDED, IDC_SEARCH_REGEX, IDC_REGEXPHELP,
+                   IDC_FIND_DOTALL, IDC_SEARCH_TRANSPARENT, IDC_SEARCH_TRANSPARENT_GROUP, IDC_SEARCH_TRANSPARENT_LOST,
                    IDC_SEARCH_TRANSPARENT_ALWAYS, IDC_SEARCH_OPACITY})
     {
         show(id, expanded);
@@ -2499,6 +2499,11 @@ INT_PTR CALLBACK SearchDialog::Procedure(HWND window, UINT message, WPARAM w, LP
         if (message == WM_NOTIFY)
         {
             const auto* n = reinterpret_cast<NMHDR*>(l);
+            if (n->idFrom == IDC_REGEXPHELP && (n->code == NM_CLICK || n->code == NM_RETURN))
+            {
+                MessageBoxW(window, UiText(IDS_REGEXPHELP), UiText(IDS_APPTITLE), MB_OK | MB_ICONINFORMATION);
+                return TRUE;
+            }
             if (n->idFrom == IDC_SEARCH_SWAP && n->code == BCN_DROPDOWN)
             {
                 HMENU menu = CreatePopupMenu();
