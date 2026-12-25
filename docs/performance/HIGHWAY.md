@@ -57,6 +57,46 @@ runtime DLLs alongside the executables. Run
 `python tools/isa-benchmark/highway/Measure.py tmp/results tmp` once on
 an idle machine. The output directory must be new.
 
+## Hosted AMD and dedicated AVX-512 comparison
+
+The optional `highway` input on Windows Build requests only the clang-cl
+and Intel oneAPI SSE4.2 and AVX512 builds. From a branch containing this
+workflow run the following command, substituting its name for `BRANCH`.
+
+```powershell
+gh workflow run msvc-build.yml --ref BRANCH -f highway=true
+```
+
+The four build jobs package the editor separately from its probes. Both
+baseline jobs also build the former storage fixture at `ea5d10f`, the
+same-process kernel comparison and an editor that can switch one public
+entry point. [Prepare.py](../../tools/isa-benchmark/highway/Prepare.py)
+checks compiler identity, version and Release flags. The second build of
+the reader happens after the unmodified binaries have been saved.
+
+[Hosted.py](../../tools/isa-benchmark/highway/Hosted.py) runs all four
+archives on **one** AMD host. The workflow fails on missing CPU or OS
+state. Only a successful native job counts. It verifies the exact package
+members, starts each packaged editor with a restricted PATH, checks nine
+plugins and edits and saves a Unicode-path file with CRLF. The dedicated
+executables must pass SIMD, literal and line-index checks and report an
+AVX-512 target. An SSE4.2 binary that dispatches to a wide target is still
+a baseline build.
+
+Download `highway-measurements` with
+`gh run download RUN_ID -n highway-measurements -D tmp/amd`. The raw CSV,
+compiler settings, image hashes and target logs identify the run.
+[Summary.py](../../tools/isa-benchmark/highway/Summary.py) regenerates
+`summary.csv` and `channel-summary.csv`. The first compares individual
+operations using 11 paired scan batches, 24 paired storage rounds and
+30 observations per editor stage. The second compares the four complete
+builds using six rotated startup and storage rounds and 30 observations
+per file type and loader. Preserve the distinction when interpreting
+differences. On a hosted machine, review paired wins and p95 alongside
+medians. Do not call a direction change or noisy result a stable exception.
+See [the tracking record](https://github.com/missdeer/multipad4/issues/315)
+for the dated run, results and remaining hardware checks.
+
 ## Local observations
 
 Windows 11, Core i9-12900HK, clang-cl 24.0.0git and IntelLLVM 2026.2.0,

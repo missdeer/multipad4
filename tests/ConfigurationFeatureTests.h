@@ -817,13 +817,13 @@ inline void RunConfigurationFeatureTests(MainFrame& frame, const std::filesystem
             GetWindowRect(dialog, &compact);
             SendMessageW(dialog, WM_COMMAND, IDC_THEME_ADVANCED, 0);
             GetWindowRect(dialog, &expanded);
-            require(expanded.bottom - expanded.top > compact.bottom - compact.top &&
-                    IsWindowVisible(GetDlgItem(dialog, IDC_THEME_KEYWORDS)));
+            require(expanded.bottom - expanded.top > compact.bottom - compact.top);
+            require(IsWindowVisible(GetDlgItem(dialog, IDC_THEME_KEYWORDS)));
             CaptureQAWindow(dialog, L"language-style-advanced");
             SendMessageW(dialog, WM_COMMAND, IDC_THEME_ADVANCED, 0);
             GetWindowRect(dialog, &expanded);
-            require(expanded.bottom - expanded.top == compact.bottom - compact.top &&
-                    !IsWindowVisible(GetDlgItem(dialog, IDC_THEME_KEYWORDS)));
+            require(expanded.bottom - expanded.top == compact.bottom - compact.top);
+            require(!IsWindowVisible(GetDlgItem(dialog, IDC_THEME_KEYWORDS)));
         },
         IDCANCEL);
     {

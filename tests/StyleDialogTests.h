@@ -15,13 +15,45 @@ inline thread_local bool activated=false;
 inline thread_local unsigned ticks=0;
 inline thread_local UINT finishCommand=IDOK;
 inline thread_local std::exception_ptr callbackError;
-inline void CALLBACK Timer(HWND,UINT,UINT_PTR id,DWORD){
-    HWND dialog=GetLastActivePopup(owner);wchar_t name[32]{};GetClassNameW(dialog,name,32);
-    if(dialog && dialog!=owner && wcscmp(name,L"#32770")==0){
-        KillTimer(nullptr,id);activated=true;
-        try{if(fill)fill(dialog);CaptureQAWindow(dialog,L"style-dialog");PostMessageW(dialog,WM_COMMAND,finishCommand,0);}
-        catch(...){callbackError=std::current_exception();PostMessageW(dialog,WM_COMMAND,IDCANCEL,0);}
-    }else if(++ticks>100){KillTimer(nullptr,id);PostMessageW(owner,WM_CANCELMODE,0,0);}
+inline void CALLBACK Timer(HWND, UINT, UINT_PTR id, DWORD)
+{
+    HWND dialog = GetLastActivePopup(owner);
+    wchar_t name[32]{};
+    GetClassNameW(dialog, name, 32);
+    const bool modal = dialog && dialog != owner && wcscmp(name, L"#32770") == 0 &&
+                       GetWindowThreadProcessId(dialog, nullptr) == GetCurrentThreadId();
+    // The theme tests inspect child visibility. Clipboard tests also drive dialogs on an invisible station.
+    if (modal && (!GetDlgItem(dialog, IDC_THEME_ADVANCED) || IsWindowVisible(dialog)))
+    {
+        KillTimer(nullptr, id);
+        activated = true;
+        try
+        {
+            if (fill)
+            {
+                fill(dialog);
+            }
+            CaptureQAWindow(dialog, L"style-dialog");
+            PostMessageW(dialog, WM_COMMAND, finishCommand, 0);
+        }
+        catch (...)
+        {
+            callbackError = std::current_exception();
+            PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
+        }
+    }
+    else if (++ticks > 100)
+    {
+        KillTimer(nullptr, id);
+        if (modal)
+        {
+            PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
+        }
+        else
+        {
+            PostMessageW(owner, WM_CANCELMODE, 0, 0);
+        }
+    }
 }
 inline void Run(HWND frame,EditorDocument& d,UINT resource,std::function<void(HWND)> callback){
     owner=frame;fill=std::move(callback);activated=false;ticks=0;callbackError=nullptr;
