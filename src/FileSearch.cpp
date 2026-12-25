@@ -2,7 +2,7 @@
 #include "SimdText.h"
 #include <windows.h>
 #include <shlwapi.h>
-#include <emmintrin.h>
+#include "highway/Storage.h"
 #define BOOST_REGEX_STANDALONE
 #include <boost/regex.hpp>
 #include <algorithm>
@@ -104,22 +104,7 @@ size_t AlignUtf8BoundaryBack(std::string_view sv, size_t offset) noexcept
 void FoldAsciiInto(std::string_view src, std::string& dst)
 {
     dst.assign(src);
-    size_t at = 0;
-    const auto lower = _mm_set1_epi8('A' - 1), upper = _mm_set1_epi8('Z' + 1), bit = _mm_set1_epi8(32);
-    for (; at + 16 <= dst.size(); at += 16)
-    {
-        const auto value = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst.data() + at));
-        const auto letters = _mm_and_si128(_mm_cmpgt_epi8(value, lower), _mm_cmpgt_epi8(upper, value));
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst.data() + at), _mm_or_si128(value, _mm_and_si128(letters, bit)));
-    }
-    for (; at < dst.size(); ++at)
-    {
-        auto& c = dst[at];
-        if (c >= 'A' && c <= 'Z')
-        {
-            c += 'a' - 'A';
-        }
-    }
+    simd::FoldAscii(dst.data(), dst.size());
 }
 
 void Utf8ToWide(std::string_view sv, std::wstring& wideBuf, bool& isAscii)

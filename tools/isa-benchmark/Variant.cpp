@@ -1,5 +1,6 @@
 #include "Benchmark.h"
 #include "SimdText.h"
+#include "highway/Storage.h"
 #include "SimdUtf8.h"
 #include "SimdGraphics.h"
 #include "Scintilla.h"

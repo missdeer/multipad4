@@ -1,4 +1,5 @@
 /cmake-*-build/
+/tools/isa-benchmark/**/cmake-*-build/
 /out/
 /tmp/
 /.vs/

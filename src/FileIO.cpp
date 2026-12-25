@@ -4,8 +4,7 @@
 #include <windows.h>
 #include <psapi.h>
 #include <atomic>
-#include <bit>
-#include <emmintrin.h>
+#include "highway/Storage.h"
 #include "ThreadPool.h"
 #include <fstream>
 #include <limits>
@@ -1782,40 +1781,6 @@ Text ReadForReload(const std::filesystem::path& path, Encoding current, const Re
 }
 namespace
 {
-size_t CountUtf16CodeUnits(std::string_view utf8) noexcept
-{
-    size_t units = 0;
-    const auto* ptr = reinterpret_cast<const unsigned char*>(utf8.data());
-    size_t remaining = utf8.size();
-    const __m128i contMask = _mm_set1_epi8(static_cast<char>(0xC0));
-    const __m128i contValue = _mm_set1_epi8(static_cast<char>(0x80));
-    const __m128i fourByteMin = _mm_set1_epi8(static_cast<char>(0xF0));
-    while (remaining >= 16)
-    {
-        const __m128i chunk = _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr));
-        const unsigned cont =
-            static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(chunk, contMask), contValue)));
-        const unsigned nonCont = cont ^ 0xFFFFu;
-        const unsigned fourByte =
-            static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_max_epu8(chunk, fourByteMin), chunk)));
-        units += static_cast<size_t>(std::popcount(nonCont)) + static_cast<size_t>(std::popcount(fourByte));
-        ptr += 16;
-        remaining -= 16;
-    }
-    for (size_t i = 0; i < remaining; ++i)
-    {
-        const unsigned char b = ptr[i];
-        if ((b & 0xC0) != 0x80)
-        {
-            ++units;
-        }
-        if (b >= 0xF0)
-        {
-            ++units;
-        }
-    }
-    return units;
-}
 std::string EncodeFullBuffer(std::string_view utf8, Encoding encoding, bool allowLoss)
 {
     std::string bytes;
@@ -1934,7 +1899,7 @@ size_t EncodedByteLength(std::string_view utf8, Encoding encoding, bool includeB
     if (utf16)
     {
         const size_t bom = (includeBom && (encoding == Encoding::Utf16LE || encoding == Encoding::Utf16BE)) ? 2 : 0;
-        const size_t units = CountUtf16CodeUnits(utf8);
+        const size_t units = simd::CountUtf16CodeUnits(utf8);
         if (units > ((std::numeric_limits<size_t>::max)() - bom) / 2)
         {
             Fail("Encoded length exceeds address space.");
@@ -2112,19 +2077,7 @@ void EncodeChunks(std::string_view utf8, Encoding encoding, const ChunkConsumer&
             }
             if (!le)
             {
-                auto* words = reinterpret_cast<uint16_t*>(wideBuf);
-                size_t i = 0;
-                const size_t totalWords = static_cast<size_t>(wideLen);
-                for (; i + 8 <= totalWords; i += 8)
-                {
-                    const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(words + i));
-                    const __m128i swapped = _mm_or_si128(_mm_slli_epi16(v, 8), _mm_srli_epi16(v, 8));
-                    _mm_storeu_si128(reinterpret_cast<__m128i*>(words + i), swapped);
-                }
-                for (; i < totalWords; ++i)
-                {
-                    words[i] = static_cast<uint16_t>((words[i] >> 8) | (words[i] << 8));
-                }
+                simd::SwapUtf16(wideBuf, static_cast<size_t>(wideLen));
             }
             consume(std::string_view(reinterpret_cast<const char*>(wideBuf), static_cast<size_t>(wideLen) * 2));
             offset = end;

@@ -1,3 +1,4 @@
+#include "highway/Storage.h"
 #include "LazyDocument.h"
 #include <windows.h>
 #include <algorithm>
@@ -287,72 +288,7 @@ class Source
             block.summary.first = Unit(bytes, 0, width, little);
             block.summary.last = Unit(bytes, bytes.size() - width, width, little);
         }
-        auto addBreak = [&](size_t offset)
-        {
-            auto c = Unit(bytes, offset, width, little);
-            if (c == '\n' && offset && Unit(bytes, offset - width, width, little) == '\r')
-            {
-                block.ends.back() = static_cast<uint32_t>(offset + width);
-            }
-            else
-            {
-                block.ends.push_back(static_cast<uint32_t>(offset + width));
-            }
-        };
-        if (width == 1)
-        {
-            const auto cr = _mm_set1_epi8('\r'), lf = _mm_set1_epi8('\n');
-            size_t offset = 0;
-            for (; offset + 16 <= bytes.size(); offset += 16)
-            {
-                const auto blockBytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes.data() + offset));
-                unsigned mask = static_cast<unsigned>(
-                    _mm_movemask_epi8(_mm_or_si128(_mm_cmpeq_epi8(blockBytes, cr), _mm_cmpeq_epi8(blockBytes, lf))));
-                while (mask)
-                {
-                    unsigned long bit;
-                    _BitScanForward(&bit, mask);
-                    addBreak(offset + bit);
-                    mask &= mask - 1;
-                }
-            }
-            for (; offset < bytes.size(); ++offset)
-            {
-                if (bytes[offset] == '\r' || bytes[offset] == '\n')
-                {
-                    addBreak(offset);
-                }
-            }
-        }
-        else
-        {
-            const auto cr = _mm_set1_epi16(little ? '\r' : ('\r' << 8)), lf = _mm_set1_epi16(little ? '\n'
-                                                                                                    : ('\n'
-                                                                                                       << 8));
-            size_t offset = 0;
-            for (; offset + 16 <= bytes.size(); offset += 16)
-            {
-                auto value = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes.data() + offset));
-                unsigned mask = static_cast<unsigned>(_mm_movemask_epi8(
-                                    _mm_or_si128(_mm_cmpeq_epi16(value, cr), _mm_cmpeq_epi16(value, lf)))) &
-                                0x5555u;
-                while (mask)
-                {
-                    unsigned long bit;
-                    _BitScanForward(&bit, mask);
-                    addBreak(offset + bit);
-                    mask &= mask - 1;
-                }
-            }
-            for (; offset < bytes.size(); offset += 2)
-            {
-                auto c = Unit(bytes, offset, width, little);
-                if (c == '\r' || c == '\n')
-                {
-                    addBreak(offset);
-                }
-            }
-        }
+        simd::IndexLines(bytes, width, little, block.ends);
         block.summary.breaks = block.ends.size();
         ++counters->blocks;
         return block;

@@ -1,3 +1,18 @@
+# Only replace anchored ranges in generated copies. Preserve scalar Unicode and styling logic.
+function(scintilla_range start stop replacement)
+  string(FIND "${text}" "${start}" first)
+  if(first LESS 0)
+    message(FATAL_ERROR "Missing ${name} anchor: ${start}")
+  endif()
+  string(SUBSTRING "${text}" ${first} -1 tail)
+  string(FIND "${tail}" "${stop}" length)
+  if(length LESS 1)
+    message(FATAL_ERROR "Missing ${name} boundary: ${stop}")
+  endif()
+  string(SUBSTRING "${text}" 0 ${first} head)
+  string(SUBSTRING "${tail}" ${length} -1 tail)
+  set(text "${head}${replacement}${tail}" PARENT_SCOPE)
+endfunction()
 # Keep upstream pristine; adapt build copies for document batching and selection tracking.
 set(SCI_INSTRUMENTED_DIR "${PROJECT_BINARY_DIR}/framework-compat/${SCI_VARIANT}/ScintillaCore")
 file(GLOB SCI_CORE_FILES CONFIGURE_DEPENDS "${SCI_ROOT}/src/*.h" "${SCI_ROOT}/src/*.cxx")
@@ -7,8 +22,11 @@ foreach(name PlatWin.h PlatWin.cxx ScintillaWin.cxx SurfaceD2D.cxx SurfaceGDI.cx
 endforeach()
 foreach(source IN LISTS SCI_CORE_FILES)
   get_filename_component(name "${source}" NAME)
-  if(name MATCHES "^(CellBuffer\\.cxx|XPM\\.cxx|PlatWin\\.h|Surface(D2D|GDI)\\.cxx)$")
+  if(name MATCHES "^(ViewStyle\\.cxx|ScintillaWin\\.cxx|CellBuffer\\.cxx|XPM\\.cxx|PlatWin\\.h|Surface(D2D|GDI)\\.cxx)$")
     include("${CMAKE_CURRENT_LIST_DIR}/ScintillaStorage.cmake")
+    if(name MATCHES "^(ViewStyle|ScintillaWin|PlatWin|SurfaceD2D|SurfaceGDI)\\.")
+      include("${CMAKE_CURRENT_LIST_DIR}/ScintillaHighway.cmake")
+    endif()
     file(CONFIGURE OUTPUT "${SCI_INSTRUMENTED_DIR}/${name}" CONTENT "${text}" @ONLY)
   elseif(name STREQUAL "Document.cxx" OR name STREQUAL "Document.h" OR name STREQUAL "Editor.cxx" OR name STREQUAL "Editor.h")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
@@ -24,13 +42,9 @@ foreach(source IN LISTS SCI_CORE_FILES)
     elseif(name STREQUAL "Editor.h")
       string(REPLACE "Scintilla::Update needUpdateUI;" "uint64_t selectionGeneration = 0;\n\tScintilla::Update needUpdateUI;" text "${text}")
     elseif(name STREQUAL "Document.cxx")
-      if(MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|IntelLLVM)$" AND MULTIPAD4_SIMD STREQUAL "SSE4.2")
-        string(PREPEND text "#include \"SimdUtf8.h\"\n#include <immintrin.h>\n")
-        string(REPLACE "if (!cbView.provider && IsValidIndex(position + 64*direction, length)) {"
-          "if (!cbView.provider && IsValidIndex(position + 64*direction, length)) {\n#include \"ScintillaBraceAvx2.inc\"" text "${text}")
-      endif()
-      # After many empty vectors index may still precede the gap by more than 32 bytes.
-      string(REPLACE "mask = bit_zero_high_u32(mask, offset);" "if (mask) mask = bit_zero_high_u32(mask, offset);" text "${text}")
+      string(PREPEND text "#include \"highway/Storage.h\"\n")
+      scintilla_range("int depth = 1;\n\tif (cbView.provider && direction >= 0) {" "\n}\n\nnamespace {"
+        "Sci::Position depth = 1;\n#include \"ScintillaBrace.inc\"")
       if(SCI_TEST_METRICS AND MULTIPAD4_LITERAL_SEARCH_METRICS)
         string(PREPEND text "#include \"LiteralSearchMetrics.h\"\n")
         string(REPLACE "const unsigned char * const searchData = reinterpret_cast<const unsigned char *>(search);" "++literalSearchMetrics::calls;\n\t\tconst unsigned char * const searchData = reinterpret_cast<const unsigned char *>(search);" text "${text}")
@@ -51,6 +65,14 @@ foreach(source IN LISTS SCI_CORE_FILES)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
     file(READ "${source}" text)
     if(name STREQUAL "ScintillaBase.cxx")
+      string(PREPEND text "#include \"highway/Storage.h\"\n")
+      scintilla_range("AutoLink result = AutoLink::None;" "do {"
+        "AutoLink result = AutoLink::None;\n\tconst auto skip = simd::GetScanners().link;\n\t")
+      scintilla_range("bool find = false;\n\t\t\t\tdo {\n#if NP2_USE_AVX2" "ch = ptr[startPos++ - segmentStart];" [=[
+bool find = false;
+                do {
+                    startPos += skip(ptr + (startPos - segmentStart), maxPos - startPos);
+                    ]=])
       # All lexer-owned URLs use the same indicator and Ctrl+click path.
       foreach(link_style SCE_MARKDOWN_PLAIN_LINK SCE_MARKDOWN_PAREN_LINK SCE_MARKDOWN_ANGLE_LINK SCE_REBOL_URL SCE_REBOL_EMAIL)
         string(REPLACE "urlIgnoreStyle[${link_style} >> 5] |= (1U << (${link_style} & 31));" "" text "${text}")
@@ -59,6 +81,7 @@ foreach(source IN LISTS SCI_CORE_FILES)
       # A www-like suffix must not reintroduce an email rejected by the email pass.
       string(REPLACE "DecorationFillRange(backPos, 1, linkLen);" "if (webLinkAllowed(backPos, backPos + linkLen)) DecorationFillRange(backPos, 1, linkLen);" text "${text}")
     else()
+      include("${CMAKE_CURRENT_LIST_DIR}/ScintillaHighway.cmake")
       string(REPLACE "if (indicator.sacNormal.style == IndicatorStyle::TextFore) {" "if (indicator.sacNormal.style == IndicatorStyle::TextFore) {\n\t\t\t\t\t\t\t\thoverUnderline |= (deco->Indicator() == static_cast<int>(IndicatorNumbers::Link) && vsDraw.styles[static_cast<int>(StylesCommon::Link)].underline);" text "${text}")
       if(SCI_TEST_METRICS)
         string(PREPEND text "#include \"LayoutMetrics.h\"\n")
@@ -78,6 +101,14 @@ foreach(source IN LISTS SCI_CORE_FILES)
   elseif(name STREQUAL "PositionCache.cxx")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
     file(READ "${source}" text)
+    string(PREPEND text "#include \"SimdText.h\"\n#include \"highway/Storage.h\"\n")
+    scintilla_range("#if 1\n// test for ASCII only" "\n}\n\nvoid LineLayoutCache::AllocateForLevel" "")
+    scintilla_range("if (style.monospaceASCII && AllGraphicASCII(sv)) {" "#ifdef MeasureWidthsUseEastAsianWidth" [=[
+if (style.monospaceASCII && simd::IsAscii(sv)) {
+        simd::MeasurePositions(positions, sv.size(), style.aveCharWidth);
+        return;
+    }
+]=])
     # Representation keys can be unpadded string views, including the empty key for NUL.
     string(REPLACE "unsigned int k = loadbe_u32(charBytes.data());"
       "unsigned int k = 0;\n\tif (charBytes.empty() || charBytes.size() > sizeof(k)) return 0;\n\tmemcpy(&k, charBytes.data(), charBytes.size());\n\tk = bswap32(k);" text "${text}")
@@ -118,4 +149,11 @@ foreach(source IN LISTS SCI_LEXLIB_FILES)
     list(REMOVE_ITEM SCI_SOURCES "${source}")
     list(APPEND SCI_SOURCES "${SCI_LEXLIB_DIR}/${name}")
   endif()
+endforeach()
+
+foreach(name ViewStyle EditView PlatWin ScintillaWin SurfaceD2D SurfaceGDI ListBox)
+  set_property(SOURCE "${SCI_INSTRUMENTED_DIR}/${name}.cxx" APPEND PROPERTY
+    INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:hwy,INTERFACE_INCLUDE_DIRECTORIES>")
+  set_property(SOURCE "${SCI_INSTRUMENTED_DIR}/${name}.cxx" APPEND PROPERTY
+    COMPILE_DEFINITIONS "$<TARGET_PROPERTY:hwy,INTERFACE_COMPILE_DEFINITIONS>")
 endforeach()

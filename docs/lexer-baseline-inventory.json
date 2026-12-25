@@ -3751,121 +3751,121 @@
       "path": "src/EditIndent.cpp",
       "references": [
         {
-          "line": 122,
+          "line": 101,
           "symbols": [
             "LanguageDefinition"
           ]
         },
         {
-          "line": 147,
+          "line": 126,
           "symbols": [
             "NP2LEX_AUTOIT3"
           ]
         },
         {
-          "line": 148,
+          "line": 127,
           "symbols": [
             "NP2LEX_BASH"
           ]
         },
         {
-          "line": 187,
+          "line": 166,
           "symbols": [
             "NP2LEX_CMAKE"
           ]
         },
         {
-          "line": 214,
+          "line": 193,
           "symbols": [
             "NP2LEX_CPP"
           ]
         },
         {
-          "line": 215,
+          "line": 194,
           "symbols": [
             "NP2LEX_RESOURCESCRIPT"
           ]
         },
         {
-          "line": 217,
+          "line": 196,
           "symbols": [
             "NP2LEX_INNOSETUP"
           ]
         },
         {
-          "line": 219,
+          "line": 198,
           "symbols": [
             "NP2LEX_JULIA"
           ]
         },
         {
-          "line": 231,
+          "line": 210,
           "symbols": [
             "NP2LEX_LUA"
           ]
         },
         {
-          "line": 239,
+          "line": 218,
           "symbols": [
             "NP2LEX_MAKEFILE"
           ]
         },
         {
-          "line": 256,
+          "line": 235,
           "symbols": [
             "NP2LEX_MATLAB"
           ]
         },
         {
-          "line": 296,
+          "line": 275,
           "symbols": [
             "NP2LEX_NSIS"
           ]
         },
         {
-          "line": 297,
+          "line": 276,
           "symbols": [
             "NP2LEX_PASCAL"
           ]
         },
         {
-          "line": 298,
+          "line": 277,
           "symbols": [
             "NP2LEX_RUBY"
           ]
         },
         {
-          "line": 306,
+          "line": 285,
           "symbols": [
             "NP2LEX_SQL"
           ]
         },
         {
-          "line": 354,
+          "line": 333,
           "symbols": [
             "NP2LEX_VISUALBASIC"
           ]
         },
         {
-          "line": 355,
+          "line": 334,
           "symbols": [
             "NP2LEX_VBSCRIPT"
           ]
         },
         {
-          "line": 356,
+          "line": 335,
           "symbols": [
             "NP2LEX_VERILOG"
           ]
         },
         {
-          "line": 357,
+          "line": 336,
           "symbols": [
             "NP2LEX_VHDL"
           ]
         },
         {
-          "line": 364,
+          "line": 343,
           "symbols": [
             "GetDocumentLexer"
           ]

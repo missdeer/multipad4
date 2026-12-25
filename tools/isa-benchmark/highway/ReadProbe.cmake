@@ -1,0 +1,15 @@
+# Opt-in comparison for local experiments in a disposable build tree.
+function(enable_read_probe)
+  set(probe "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+  get_filename_component(name "${CMAKE_BINARY_DIR}" NAME)
+  set(comparison "${probe}/${name}")
+  if(NOT EXISTS "${comparison}/before.lib")
+    message(FATAL_ERROR "Build the comparison for ${name} first")
+  endif()
+  set_source_files_properties(src/highway/Text.cpp PROPERTIES COMPILE_DEFINITIONS
+    "IsAscii=HighwayAscii;IsValidUtf8=HighwayUtf8;AnalyzeLineEndings=HighwayEol;DetectIndentation=HighwayIndentation;DetectUtf16=HighwayUtf16")
+  target_sources(multipad_simd PRIVATE "${probe}/ReadProbe.cpp")
+  target_include_directories(multipad_simd PRIVATE "${comparison}")
+  target_link_libraries(multipad_simd PRIVATE "${comparison}/before.lib")
+endfunction()
+cmake_language(DEFER CALL enable_read_probe)
