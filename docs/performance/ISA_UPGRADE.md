@@ -1,0 +1,113 @@
+# Rehearsing the two update channels (#310)
+
+Keep the [release switch](ISA_CHANNELS.md) off until the remaining release
+checks pass. The default tag workflow still builds all 24 specialized ZIPs.
+Setting the repository variable `MULTIPAD4_RELEASE_MODE` to `channels` selects
+two baseline builds. During migration each latest stable release must carry
+**26 ZIPs**. A single bridge release cannot help someone who skips it.
+
+| Installed channel | New asset | Legacy copies with identical bytes and SHA-256 |
+| --- | --- | --- |
+| oneAPI | `multipad4-x64-intel.zip` | 3 oneAPI names |
+| MSVC, clang-cl, MINGW64 GCC/Clang, UCRT64 GCC/Clang, CLANG64 | `multipad4-x64.zip` | 21 names |
+
+For each old toolchain keep the exact `SSE4.2`, `AVX2` and `AVX512` names.
+The old updater selects one exact name from `releases/latest`. The installed
+replacement follows its own new channel from then on. It requires an uploaded
+asset at the expected release URL, a SHA-256 digest and a newer tag matching
+the executable's numeric file version. The v0.6 worker only allows the two
+executables, DLLs and `Miniz.License.txt` at the root, plus files under
+`config/` and plugin subdirectories. A new root license would break migration.
+
+## Repeat locally
+
+Run on Windows x64 from the repository root, with PowerShell 7.4+, `gh`, a
+current `multipad4-tests.exe`, a scratch directory supporting hard links and
+the trusted 26-file output from
+[`release_packages.py`](../../tools/release_packages.py). Close other MultiPad4
+windows before starting. Use a dedicated desktop and avoid typing into the
+restarted windows. The test starts actual worker processes and editors.
+Keep the generated `tmp/upgrade/` directory for inspection if a check fails.
+
+```powershell
+ctest --test-dir cmake-msvc-build -R '^app_update$' --output-on-failure
+pwsh -NoProfile -File tools/rehearse_upgrade.ps1 -Tests cmake-msvc-build/multipad4-tests.exe -Packages tmp/assets
+```
+
+[`rehearse_upgrade.ps1`](../../tools/rehearse_upgrade.ps1) queries GitHub via
+`gh api`, falling back to the v0.6 tag if latest has advanced. It downloads or
+reuses the two original v0.6 SSE4.2 ZIPs. The test host selects each asset
+from GitHub metadata, verifies SHA-256, extracts and checks the numeric version.
+The same host replays local v0.7 and v0.8 responses through the product's
+`SelectRelease` and `StageUpdate`. The updater source and ZIP verification
+code are unchanged since v0.6. Only the staged installed executable runs
+`--apply-update`. Each restart uses its own portable profile with automatic
+checks disabled.
+
+For the second hop the tool copies each v0.7 ZIP and changes only the numeric
+file version in the executable's `VS_FIXEDFILEINFO` to 0.8.0.0. Product version
+and display strings remain unchanged. These are disposable fixtures. They
+must never be published. Both new responses are local. This exercise does
+not test the editor's live WinHTTP requests, GitHub redirects, a real v0.8
+build or the interactive update prompt.
+
+## Checks at each stage
+
+- Compare the 24 exact v0.6 names against the 26 candidate files and match
+  every alias to its corresponding channel digest.
+- Reject the v0.6 ZIP with the v0.7 digest and the valid v0.7 ZIP with a
+  v0.8 tag. Check the precise errors and require clean staging directories.
+- Hold `WebTools.dll` open during replacement. Require a worker failure,
+  restart, removal of the staging directory and an exact match against
+  every original ZIP member. Repeat without the lock and verify the
+  replacement files. Also run v0.6 directly to v0.8 from a separate copy.
+- After each restart verify both update commands, the embedded package
+  name and every installed member's SHA-256. Verify the disabled Base64
+  folder receives the replacement DLL and only the other eight plugin
+  DLLs are loaded. Recheck the portable marker, custom INI key, plugin
+  preferences, user documents, extra configuration, third-party plugin
+  directory marker and old MinGW runtime DLLs. The `app_update` test also
+  checks preservation of a third-party DLL fixture. Neither test establishes
+  binary compatibility with arbitrary external plugins.
+
+## Local results, 2026-12-25
+
+On Windows x64, from `5d25047` plus the channel changes, the clang-cl test
+host passed `app_update` and the [complete rehearsal](isa-upgrade/rehearsal.txt)
+on a private desktop. GitHub latest was v0.6. All 24 aliases matched. The
+original MinGW64 and oneAPI workers both rolled back the locked plugin,
+then installed v0.7 and the simulated v0.8 in sequence. Both also installed
+the simulated v0.8 directly. All eight restarts passed the checks above.
+A separate MSVC build with an empty channel omitted both update commands.
+The supplied release candidates used Release and SSE4.2.
+
+| Local v0.7 ZIP | SHA-256 |
+| --- | --- |
+| `multipad4-x64.zip` | `8f53d4caae9c4fb4e436e1d29dc78641992f5e0d21d306ec3d0ac1776fa8556c` |
+| `multipad4-x64-intel.zip` | `1cf333a918693d14684fb39ef28b08c04b1d860bcf4c72c87037ddc35449a5f5` |
+
+## Recovery and retirement
+
+1. Preserve the last known good release, tag, workflow and matching ZIPs before
+   switching. If a regression appears before publishing any new channels,
+   leave the switch unset. Once a channel has shipped, its name must remain
+   available too. Rebuild the last working sources with the correction,
+   a **higher** file version and matching tag. Rehearse both hops again and
+   publish both channels and all 24 aliases together. An older tag cannot
+   auto-repair newer clients.
+2. For a failed install, retain any reported backup directory. Close all
+   windows and back up the installation and settings. For manual recovery
+   extract the appropriate known-good channel into a fresh writable folder.
+   Keep its executables and runtime DLLs together. Restore `.portable` and
+   `data/` for a portable install, or preserve `%APPDATA%\MultiPad4` for a
+   regular install. Copy plugin settings from `plugins/Config/`, restore
+   third-party plugins and check disabled folders before opening documents.
+   Use this route for v0.6 clang-cl startup error 14001, skipped releases
+   after alias retirement or a manual downgrade. Keep the previous folder
+   until launch, plugins and saved documents have been verified.
+3. Keep aliases on every stable release until a separate retirement decision.
+   Review changes in per-alias GitHub download counts over multiple releases,
+   known migration failures, and successful tests of both manual recovery
+   paths. Download counts cannot identify dormant installations. Announce
+   the last compatible release in advance and keep manual instructions
+   available after retirement.

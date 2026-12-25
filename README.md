@@ -6,7 +6,7 @@ English | [简体中文](README_zh.md)
 
 Builds from the current source show `v0.7` in the About dialog and report `0.7.0.0` in Windows executable metadata.
 
-Official release builds check for updates automatically. Use **Help → Check for Updates** to check on demand or **Help → Check for Updates Automatically** to change the preference. If you accept an update, MultiPad4 verifies the matching compiler and SIMD package against the SHA-256 published by GitHub, then closes and restarts. The installation directory must be writable.
+Official release builds check for updates automatically. Use **Help → Check for Updates** to check on demand or **Help → Check for Updates Automatically** to change the preference. If you accept an update, MultiPad4 verifies the package for the installed channel against the SHA-256 published by GitHub, then closes and restarts. The installation directory must be writable.
 
 **Recovering from a v0.6 clang-cl startup error.** If Windows reports an incorrect side-by-side configuration (error 14001), the editor cannot run its updater. Keep the original folder and back up your settings. Extract a working [release](https://github.com/missdeer/multipad4/releases) into a new writable folder, for example the v0.6 MSVC SSE4.2 package. For portable installations, copy `.portable` and `data/` before starting. Restore plugin settings from `plugins/Config/` and check disabled plugins. Keep the new package's executables and DLLs together.
 
@@ -127,7 +127,9 @@ ctest --preset msvc-x64
 
 The `msvc-release` preset enables link-time optimization in Release builds. The local development wrappers and their setup are documented in [AGENTS.md](AGENTS.md).
 
-The Windows Build workflow runs on pushes, pull requests, and manual dispatch. It builds 24 x64 Release variants on Windows Server 2022 across eight toolchains (MSVC, Clang-CL, Intel oneAPI, MINGW64 GCC/Clang, UCRT64 GCC/Clang, and CLANG64) and three SIMD targets (SSE4.2, AVX2, and AVX512). Each artifact contains `multipad4.exe`, its `multipad4-registry.exe` helper, `config/`, all nine bundled plugin DLLs, the LSP server configuration example, license notices, and toolchain runtime DLLs where needed. On a tag push, the workflow publishes `multipad4-<toolchain>-x64-<SIMD>.zip` packages and generates release notes from commit messages. [Windows Build workflow](.github/workflows/msvc-build.yml)
+[Windows Build](.github/workflows/msvc-build.yml) normally builds x64 Release at SSE4.2 with MSVC, clang-cl, Intel oneAPI, MINGW64 GCC/Clang, UCRT64 GCC/Clang and CLANG64. The first three run CTest. The five MSYS2 jobs start the packaged editor, check all nine plugins and edit and save a file. Ordinary CI builds have no update channel. Manual dispatch with `specialized` also builds AVX2 and AVX512 for comparisons.
+
+Tag builds still publish the 24 dedicated `multipad4-<toolchain>-x64-<SIMD>.zip` files until the [release gates](docs/performance/ISA_CHANNELS.md) pass. In a release offering the new names, choose **multipad4-x64.zip** (clang-cl) or optionally **multipad4-x64-intel.zip** (oneAPI). Both target SSE4.2. Older package names then point to identical copies of one of those two builds. Keep the bundled helper, plugins, configuration, runtimes and notices alongside the editor.
 
 ### MinGW-w64
 
@@ -155,7 +157,7 @@ on PATH when launching the executable, or deploy its runtime DLLs alongside it.
 | `-DMULTIPAD4_SIMD=AVX2` | `/arch:AVX2` |
 | `-DMULTIPAD4_SIMD=AVX512` | `/arch:AVX512` |
 
-For example, configure with `cmake --preset msvc-x64 -DMULTIPAD4_SIMD=AVX2` in a VS Developer Command Prompt, then build with the corresponding build preset. All three variants require an x64 toolchain. The executable requires CPU and operating-system support for the selected instruction set; there is no automatic runtime fallback.
+For example, configure with `cmake --preset msvc-x64 -DMULTIPAD4_SIMD=AVX2` in a VS Developer Command Prompt, then build with the corresponding build preset. All three variants require an x64 toolchain. The whole executable requires CPU and OS support for that minimum. Above the minimum, the UTF-8 validator automatically selects AVX2 for eligible blocks. The Highway ASCII experiment remains test-only.
 
 Application-side SIMD is used for UTF-8/UTF-16/ASCII detection, line-ending statistics, indentation detection, and some graphics operations. See [SIMD_MIGRATION.md](docs/SIMD_MIGRATION.md) for boundary regression checks and scope.
 
@@ -163,7 +165,7 @@ Application-side SIMD is used for UTF-8/UTF-16/ASCII detection, line-ending stat
 
 Integration tests and QA/benchmark commands run in `multipad4-tests.exe` (built with `BUILD_TESTING=ON`). The shipped editor excludes these test entry points.
 
-With `BUILD_TESTING=ON`, CMake currently registers 46 unconditional tests and up to eight more: three require Python, one requires Matepath and OpenDocuments, two require LSP Client, one requires Git Blame, and one requires all five third-party plugin DLLs at configure time. This is a coverage inventory, not a claim that the current checkout has passed every test. CI builds with `BUILD_TESTING=OFF` and verifies build artifacts and runtime configuration. Run CTest locally for the application and plugin checks.
+The MSVC, clang-cl and oneAPI baseline jobs build with `BUILD_TESTING=ON` and run the full CTest suite. Run `ctest --test-dir cmake-msvc-build -N` to list the tests enabled for your configuration, Python and plugins. Shipped archives exclude test hosts. The table covers the main tests.
 
 | CTest name | Main coverage |
 |---|---|

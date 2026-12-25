@@ -118,13 +118,19 @@ set_property(SOURCE src/MultiPad4.rc APPEND PROPERTY OBJECT_DEPENDS
   "${PROJECT_SOURCE_DIR}/config/themes/dark.xml")
 set(MULTIPAD4_OUTPUT_NAME "multipad4" CACHE STRING "Executable basename for local validation builds")
 set_target_properties(multipad4 PROPERTIES OUTPUT_NAME "${MULTIPAD4_OUTPUT_NAME}")
-set(MULTIPAD4_RELEASE_TOOLCHAIN "$ENV{MULTIPAD4_RELEASE_TOOLCHAIN}" CACHE STRING "GitHub release toolchain ID for app updates")
-if(MULTIPAD4_RELEASE_TOOLCHAIN AND NOT MULTIPAD4_RELEASE_TOOLCHAIN MATCHES "^(msvc|clang-cl|oneapi|mingw64|mingw64-clang|ucrt64|ucrt64-clang|clang64)$")
-  message(FATAL_ERROR "Unknown MultiPad4 release toolchain: ${MULTIPAD4_RELEASE_TOOLCHAIN}")
-endif()
+set(MULTIPAD4_RELEASE_TOOLCHAIN "$ENV{MULTIPAD4_RELEASE_TOOLCHAIN}" CACHE STRING "Legacy toolchain ID or x64 / x64-intel update channel")
 set(multipad4_update_asset "")
-if(MULTIPAD4_RELEASE_TOOLCHAIN)
+if(MULTIPAD4_RELEASE_TOOLCHAIN MATCHES "^x64(-intel)?$")
+  if(NOT MULTIPAD4_SIMD STREQUAL "SSE4.2" OR NOT MSVC OR
+      (MULTIPAD4_RELEASE_TOOLCHAIN STREQUAL "x64" AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang") OR
+      (MULTIPAD4_RELEASE_TOOLCHAIN STREQUAL "x64-intel" AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM"))
+    message(FATAL_ERROR "x64 requires clang-cl and x64-intel requires ICX, both at the SSE4.2 baseline.")
+  endif()
+  set(multipad4_update_asset "multipad4-${MULTIPAD4_RELEASE_TOOLCHAIN}.zip")
+elseif(MULTIPAD4_RELEASE_TOOLCHAIN MATCHES "^(msvc|clang-cl|oneapi|mingw64|mingw64-clang|ucrt64|ucrt64-clang|clang64)$")
   set(multipad4_update_asset "multipad4-${MULTIPAD4_RELEASE_TOOLCHAIN}-x64-${MULTIPAD4_SIMD}.zip")
+elseif(NOT MULTIPAD4_RELEASE_TOOLCHAIN STREQUAL "")
+  message(FATAL_ERROR "Unknown MultiPad4 release toolchain: ${MULTIPAD4_RELEASE_TOOLCHAIN}")
 endif()
 set_source_files_properties(src/AppUpdate.cpp src/Application.cpp PROPERTIES COMPILE_DEFINITIONS
   "MULTIPAD4_UPDATE_ASSET=\"${multipad4_update_asset}\"")
@@ -365,7 +371,8 @@ if(BUILD_TESTING)
   target_link_libraries(literal_search_tests PRIVATE notepad4_scintilla_tests comctl32 psapi)
   target_include_directories(literal_search_tests BEFORE PRIVATE
     "${PROJECT_BINARY_DIR}/framework-compat/notepad4_scintilla_tests/ScintillaCore"
-    3rdparty/notepad4-scintilla/scintilla/src 3rdparty/notepad4-scintilla/scintilla/lexlib)
+    "${PROJECT_BINARY_DIR}/framework-compat/notepad4_scintilla_tests/Lexlib"
+    3rdparty/notepad4-scintilla/scintilla/src)
   target_compile_options(literal_search_tests PRIVATE ${MULTIPAD4_WARNINGS})
   add_test(NAME literal_search COMMAND literal_search_tests)
   set_tests_properties(scintilla_line_index PROPERTIES TIMEOUT 30)

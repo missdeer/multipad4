@@ -6,19 +6,28 @@ on:
     tags: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      specialized:
+        type: boolean
+        description: Include dedicated AVX2 and AVX512 regression builds
+        default: false
 
 permissions:
   contents: read
+
+env:
+  # Leave the repository variable unset until the hardware and upgrade gates pass.
+  LEGACY_TAG: ${{ startsWith(github.ref, 'refs/tags/') && vars.MULTIPAD4_RELEASE_MODE != 'channels' }}
 
 jobs:
   build:
     name: ${{ matrix.toolchain.name }} x64 Release (${{ matrix.simd }})
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
-        simd: [SSE4.2, AVX2, AVX512]
+        simd: ${{ fromJSON((inputs.specialized || (startsWith(github.ref, 'refs/tags/') && vars.MULTIPAD4_RELEASE_MODE != 'channels')) && '["SSE4.2","AVX2","AVX512"]' || '["SSE4.2"]') }}
         toolchain:
           - { name: MSVC, id: msvc, cc: cl, cxx: cl, rc: rc }
           - { name: Clang-CL, id: clang-cl, cc: clang-cl, cxx: clang-cl, rc: llvm-rc }
@@ -67,14 +76,13 @@ jobs:
             call "C:\Program Files (x86)\Intel\oneAPI\compiler\latest\env\vars.bat" vs2022
             if errorlevel 1 exit /b 1
           )
-          cmake -S . -B cmake-${{ matrix.toolchain.id }}-build -G Ninja -DCMAKE_C_COMPILER=${{ matrix.toolchain.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.toolchain.cxx }} -DCMAKE_RC_COMPILER=${{ matrix.toolchain.rc }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF "-DMULTIPAD4_RELEASE_TOOLCHAIN=${{ matrix.toolchain.id }}" "-DMULTIPAD4_SIMD=${{ matrix.simd }}"
+          cmake -S . -B cmake-${{ matrix.toolchain.id }}-build -G Ninja -DCMAKE_C_COMPILER=${{ matrix.toolchain.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.toolchain.cxx }} -DCMAKE_RC_COMPILER=${{ matrix.toolchain.rc }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DMULTIPAD4_TEST_HIGHWAY=${{ matrix.simd == 'SSE4.2' }}" "-DMULTIPAD4_RELEASE_TOOLCHAIN=${{ env.LEGACY_TAG == 'true' && matrix.toolchain.id || '' }}" "-DMULTIPAD4_SIMD=${{ matrix.simd }}"
           if errorlevel 1 exit /b 1
           cmake --build cmake-${{ matrix.toolchain.id }}-build --target multipad4 --parallel 2
           if errorlevel 1 exit /b 1
 
       - name: Check SIMD runner capabilities
         id: simd
-        if: matrix.toolchain.id == 'msvc' || matrix.simd == 'SSE4.2'
         shell: pwsh
         run: |
           $isa = '${{ matrix.simd }}'
@@ -98,7 +106,7 @@ jobs:
           }
           'supported=true' >> $env:GITHUB_OUTPUT
 
-      - name: Run supported SIMD boundary checks
+      - name: Run full baseline suite or supported specialized checks
         if: steps.simd.outputs.supported == 'true'
         shell: cmd
         run: |
@@ -106,12 +114,26 @@ jobs:
             call "C:\Program Files (x86)\Intel\oneAPI\compiler\latest\env\vars.bat" vs2022
             if errorlevel 1 exit /b 1
           )
-          cmake -S . -B cmake-simd-tests-build -G Ninja -DCMAKE_C_COMPILER=${{ matrix.toolchain.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.toolchain.cxx }} -DCMAKE_RC_COMPILER=${{ matrix.toolchain.rc }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DMULTIPAD4_SIMD=${{ matrix.simd }}" -DMULTIPAD4_TEST_HIGHWAY=${{ matrix.simd == 'SSE4.2' }}
+          set "BUILD=cmake-${{ matrix.toolchain.id }}-build"
+          if "${{ matrix.simd }}"=="SSE4.2" (
+            cmake --build "%BUILD%" --parallel 3
+            if errorlevel 1 exit /b 1
+            ctest --test-dir "%BUILD%" --output-on-failure --no-tests=error
+          ) else (
+            cmake --build "%BUILD%" --target simd_tests scintilla_portability_tests literal_search_tests --parallel 3
+            if errorlevel 1 exit /b 1
+            ctest --test-dir "%BUILD%" --output-on-failure --no-tests=error -R "^(simd_boundaries|scintilla_line_index|literal_search)$"
+          )
           if errorlevel 1 exit /b 1
-          cmake --build cmake-simd-tests-build --target simd_tests --parallel 2
+          "%BUILD%\simd_tests.exe"
           if errorlevel 1 exit /b 1
-          ctest --test-dir cmake-simd-tests-build --verbose --no-tests=error -R "^simd_boundaries$"
-          if errorlevel 1 exit /b 1
+
+      - name: Keep CTest diagnostics
+        if: always() && steps.simd.outputs.supported == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diagnostics-${{ matrix.toolchain.id }}-${{ matrix.simd }}
+          path: cmake-${{ matrix.toolchain.id }}-build/Testing/Temporary/*.log
 
       - name: Include Intel runtime libraries
         if: matrix.toolchain.id == 'oneapi'
@@ -155,7 +177,8 @@ jobs:
             cmake-${{ matrix.toolchain.id }}-build/multipad4-registry.exe
             cmake-${{ matrix.toolchain.id }}-build/Miniz.License.txt
             cmake-${{ matrix.toolchain.id }}-build/config/
-            cmake-${{ matrix.toolchain.id }}-build/*.dll
+            cmake-${{ matrix.toolchain.id }}-build/libmmd.dll
+            cmake-${{ matrix.toolchain.id }}-build/svml_dispmd.dll
             cmake-${{ matrix.toolchain.id }}-build/plugins/Base64/Base64.dll
             cmake-${{ matrix.toolchain.id }}-build/plugins/Base64/Notepad4.License.txt
             cmake-${{ matrix.toolchain.id }}-build/plugins/SelectionActions/SelectionActions.dll
@@ -177,6 +200,30 @@ jobs:
             cmake-${{ matrix.toolchain.id }}-build/plugins/Matepath/Matepath.License.txt
           if-no-files-found: error
 
+      - name: Build channel candidate after uploading the ordinary build
+        if: matrix.simd == 'SSE4.2' && matrix.toolchain.id != 'msvc'
+        shell: cmd
+        run: |
+          if "${{ matrix.toolchain.id }}"=="oneapi" (
+            call "C:\Program Files (x86)\Intel\oneAPI\compiler\latest\env\vars.bat" vs2022
+            if errorlevel 1 exit /b 1
+          )
+          set "BUILD=cmake-${{ matrix.toolchain.id }}-build"
+          cmake -S . -B "%BUILD%" -DMULTIPAD4_RELEASE_TOOLCHAIN=${{ matrix.toolchain.id == 'oneapi' && 'x64-intel' || 'x64' }}
+          if errorlevel 1 exit /b 1
+          cmake --build "%BUILD%" --target multipad4 --parallel 2
+          if errorlevel 1 exit /b 1
+          python tools/release_packages.py "%BUILD%" candidate --pack ${{ matrix.toolchain.id }}
+          if errorlevel 1 exit /b 1
+
+      - name: Upload channel candidate
+        if: matrix.simd == 'SSE4.2' && matrix.toolchain.id != 'msvc'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: channel-${{ matrix.toolchain.id }}
+          path: candidate/
+          if-no-files-found: error
+
   mingw:
     name: ${{ matrix.toolchain.name }} x64 Release (${{ matrix.simd }})
     runs-on: windows-2022
@@ -187,7 +234,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        simd: [SSE4.2, AVX2, AVX512]
+        simd: ${{ fromJSON((inputs.specialized || (startsWith(github.ref, 'refs/tags/') && vars.MULTIPAD4_RELEASE_MODE != 'channels')) && '["SSE4.2","AVX2","AVX512"]' || '["SSE4.2"]') }}
         toolchain:
           - { name: MINGW64 GCC, id: mingw64, msystem: MINGW64, prefix: mingw-w64-x86_64, cxx: g++, compiler: gcc }
           - { name: MINGW64 Clang, id: mingw64-clang, msystem: MINGW64, prefix: mingw-w64-x86_64, cxx: clang++, compiler: clang }
@@ -219,7 +266,7 @@ jobs:
           -DCMAKE_C_COMPILER_ARG1=${{ matrix.toolchain.compiler == 'clang' && '--driver-mode=gcc' || '' }}
           -DCMAKE_CXX_COMPILER_ARG1=${{ matrix.toolchain.compiler == 'clang' && '--driver-mode=g++' || '' }}
           -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-          -DMULTIPAD4_SIMD=${{ matrix.simd }} -DMULTIPAD4_RELEASE_TOOLCHAIN=${{ matrix.toolchain.id }}
+          -DMULTIPAD4_SIMD=${{ matrix.simd }} -DMULTIPAD4_RELEASE_TOOLCHAIN=${{ env.LEGACY_TAG == 'true' && matrix.toolchain.id || '' }}
 
       - name: Build multipad4
         run: cmake --build cmake-${{ matrix.toolchain.id }}-build --target multipad4 --parallel 2
@@ -302,6 +349,11 @@ jobs:
           mv "$build_dir/package/LSPClient.dll" "$build_dir/package/plugins/LSPClient/"
           mv "$build_dir/package/GitBlame.dll" "$build_dir/package/plugins/GitBlame/"
 
+      - name: Start packaged editor with only Windows on PATH
+        if: matrix.simd == 'SSE4.2'
+        shell: pwsh
+        run: python tools/smoke_package.py "cmake-${{ matrix.toolchain.id }}-build/package"
+
       - name: Verify packaged runtime configuration
         shell: pwsh
         run: ./tools/VerifyRuntimeConfiguration.ps1 -Directory "cmake-${{ matrix.toolchain.id }}-build/package"
@@ -313,10 +365,34 @@ jobs:
           path: cmake-${{ matrix.toolchain.id }}-build/package/
           if-no-files-found: error
 
+  channels:
+    name: Verify both channel packages and compatibility names
+    needs: build
+    runs-on: windows-2022
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate channel contents, hashes, aliases and startup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ github.run_id }}" --name channel-clang-cl --name channel-oneapi --dir channels
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/release_packages.py channels release-assets
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/ReleasePackageTests.py channels
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($name in 'multipad4-x64', 'multipad4-x64-intel') {
+            python tools/smoke_package.py "release-assets/$name.zip"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
   release:
     name: Publish GitHub Release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-    needs: [build, mingw]
+    needs: [build, mingw, channels]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -333,11 +409,26 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Download and package build artifacts
+      - name: Prepare the two approved channels and legacy aliases
+        if: env.LEGACY_TAG != 'true'
+        run: |
+          set -euo pipefail
+          gh run download "$RUN_ID" --name channel-clang-cl --name channel-oneapi --dir channels
+          python3 tools/release_packages.py channels release-assets
+
+      - name: Preserve the dedicated release path until cutover
+        if: env.LEGACY_TAG == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          gh run download "$RUN_ID" --pattern 'multipad4-*' --dir artifacts
+          names=()
+          for tool in msvc clang-cl oneapi mingw64 mingw64-clang ucrt64 ucrt64-clang clang64; do
+            for isa in SSE4.2 AVX2 AVX512; do
+              names+=(--name "multipad4-$tool-x64-$isa")
+            done
+          done
+          gh run download "$RUN_ID" "${names[@]}" --dir artifacts
+          test "$(find artifacts -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 24
           mkdir release-assets
           for artifact in artifacts/multipad4-*; do
             name=$(basename "$artifact")
@@ -356,6 +447,11 @@ jobs:
           fi
           git log --reverse --format='- %s%n%w(0,2,2)%b%w(0,0,0)' \
             --end-of-options "$revision_range" -- > release-notes.md
+
+          if [[ "$LEGACY_TAG" != true ]]; then
+            printf '\nDownload multipad4-x64.zip for x64 or multipad4-x64-intel.zip for the optional Intel build. Legacy names are compatibility copies.\n' >> release-notes.md
+            printf '\n建议下载 multipad4-x64.zip，Intel 用户也可选 multipad4-x64-intel.zip。旧包名仅供更新兼容。\n' >> release-notes.md
+          fi
 
       - name: Create or update GitHub Release
         shell: bash

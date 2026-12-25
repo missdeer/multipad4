@@ -42,6 +42,71 @@ inline void RunChunkedBufferTests() {
     buffer.InsertFromArray(0,"restored",8); require(std::string_view(buffer.BufferPointer(),8)=="restored");
 }
 
+inline void SetStorageLayout(Scintilla::Internal::Document& document, std::string_view layout, Sci::Position gap)
+{
+    const auto moveGap = [&](Sci::Position at)
+    {
+        document.InsertString(at, "!");
+        document.DeleteChars(at, 1);
+    };
+    if (layout == "gap")
+    {
+        moveGap(gap);
+    }
+    else if (layout == "chunked")
+    {
+        // Promotion requires two moves of more than 1 MiB.
+        moveGap(0);
+        moveGap(document.Length());
+    }
+    Scintilla::SplitView bytes, styles;
+    document.GetBufferView(bytes, styles);
+    if ((bytes.provider != nullptr) != (layout == "chunked") ||
+        (!bytes.provider && bytes.length1 != (layout == "gap" ? static_cast<size_t>(gap) : bytes.length)))
+    {
+        throw std::runtime_error("Unexpected document storage layout");
+    }
+}
+
+inline void CheckBraceLayouts()
+{
+    using namespace Scintilla;
+    using namespace Scintilla::Internal;
+    constexpr size_t boundary = 24576; // First ChunkedBuffer leaf.
+    std::string text(1024 * 1024 + 129, 'x');
+    text.front() = '[';
+    text[1] = ']'; // Different style.
+    text[2] = ')';
+    text[3] = '(';
+    text.replace(boundary - 1, 2, "\x81]"); // CP932 trail byte at the gap or leaf boundary.
+    text[boundary + 32] = '[';
+    text[boundary * 2] = ']';
+    text.replace(boundary * 3 - 1, 2, "\x81[");
+    text[text.size() - 2] = '['; // Different style.
+    text.back() = ']';
+    for (const auto* layout : {"contiguous", "gap", "chunked"})
+    {
+        Document document(DocumentOption::Default);
+        document.SetDBCSCodePage(932);
+        document.InsertString(0, text);
+        SetStorageLayout(document, layout, boundary);
+        const auto last = document.Length() - 1;
+        document.StartStyling(0);
+        document.SetStyleFor(1, 1);
+        document.SetStyleFor(1, 2);
+        document.SetStyleFor(last - 3, 1);
+        document.SetStyleFor(1, 2);
+        document.SetStyleFor(1, 1);
+        if (document.BraceMatch(0, -1) != last || document.BraceMatch(last, -1) != 0 ||
+            document.BraceMatch(boundary + 32, -1) != boundary * 2 ||
+            document.BraceMatch(boundary * 2, -1) != boundary + 32 || document.BraceMatch(2, -1) != -1 ||
+            document.BraceMatch(3, -1) != -1)
+        {
+            throw std::runtime_error(std::string("Brace matching failed for ") + layout);
+        }
+    }
+}
+
 inline void RunChunkedDocumentTests() {
     using namespace Scintilla;
     using namespace Scintilla::Internal;
@@ -83,13 +148,7 @@ inline void RunChunkedDocumentTests() {
     require(document.FindText(0,document.Length(),"a",FindOption::MatchCase,&size)==static_cast<Sci::Position>(expectedAt));
     document.StartStyling(0); document.SetStyleFor(document.Length(),3);
     for(Sci::Position at=0;at<document.Length();at+=32767) require(document.StyleAt(at)==3);
-    Document braces(DocumentOption::Default);
-    const std::string braced="("+std::string(2*1024*1024,'x')+")";
-    braces.InsertString(0,braced);
-    braces.InsertString(0,"!"); braces.DeleteChars(0,1);
-    braces.InsertString(braces.Length(),"!"); braces.DeleteChars(braces.Length()-1,1);
-    require(braces.BraceMatch(0,-1)==braces.Length()-1);
-    require(braces.BraceMatch(braces.Length()-1,-1)==0);
+    CheckBraceLayouts();
     Document legacy(DocumentOption::Default);
     legacy.SetDBCSCodePage(932);
     std::string legacyText;
@@ -101,6 +160,80 @@ inline void RunChunkedDocumentTests() {
     require(legacy.FindText(0,legacy.Length(),"a",FindOption::MatchCase,&asciiLength)==legacy.Length()-2);
     asciiLength=1;
     require(legacy.FindText(legacy.Length(),0,"a",FindOption::MatchCase,&asciiLength)==legacy.Length()-2);
+}
+
+inline void BenchmarkStorageISA()
+{
+    using namespace Scintilla;
+    using namespace Scintilla::Internal;
+    using Clock = std::chrono::steady_clock;
+    constexpr size_t size = 1024 * 1024;
+    constexpr std::string_view line = "if (ready) { process(value); }\r\n";
+    static_assert(size % line.size() == 0);
+    std::string paste;
+    paste.reserve(size);
+    while (paste.size() < size)
+    {
+        paste += line;
+    }
+    const auto source = "{" + paste + "}";
+    std::puts("layout,operation,bytes,iterations,us_per_op");
+    for (const auto* layout : {"contiguous", "gap", "chunked"})
+    {
+        Document document(DocumentOption::Default);
+        document.SetDBCSCodePage(65001);
+        document.InsertString(0, source);
+        constexpr Sci::Position middle = size / 2 + 1;
+        SetStorageLayout(document, layout, middle);
+        const auto at = std::string_view(layout) == "contiguous" ? document.Length() : middle;
+        const auto measure = [&](const char* operation, size_t bytes, int iterations, auto run)
+        {
+            const auto begin = Clock::now();
+            for (int i = 0; i < iterations; ++i)
+            {
+                run();
+            }
+            const auto elapsed = std::chrono::duration<double, std::micro>(Clock::now() - begin).count();
+            std::printf("%s,%s,%zu,%d,%.6f\n", layout, operation, bytes, iterations, elapsed / iterations);
+        };
+        const auto last = document.Length() - 1;
+        const auto match = [&](Sci::Position start, Sci::Position expected)
+        {
+            if (document.BraceMatch(start, -1) != expected)
+            {
+                throw std::runtime_error("Brace benchmark result mismatch");
+            }
+        };
+        measure("brace_forward", source.size(), 8,
+                [&]
+                {
+                    match(0, last);
+                });
+        measure("brace_reverse", source.size(), 8,
+                [&]
+                {
+                    match(last, 0);
+                });
+        measure("edit_pair", 1, 512,
+                [&]
+                {
+                    document.InsertString(at, "!");
+                    document.DeleteChars(at, 1);
+                });
+        measure("insert", size, 1,
+                [&]
+                {
+                    document.InsertString(at, paste);
+                });
+        auto expected = source;
+        expected.insert(at, paste);
+        if (document.Length() != static_cast<Sci::Position>(expected.size()) ||
+            std::string_view(document.BufferPointer(), expected.size()) != expected ||
+            document.LinesTotal() != static_cast<Sci::Line>(2 * size / line.size() + 1))
+        {
+            throw std::runtime_error("Storage benchmark insertion mismatch");
+        }
+    }
 }
 
 inline void BenchmarkChunkedDocument() {

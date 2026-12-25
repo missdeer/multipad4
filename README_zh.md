@@ -6,7 +6,7 @@
 
 从当前源码构建的程序在“关于”对话框中显示 `v0.7`，Windows 可执行文件的版本信息为 `0.7.0.0`。
 
-官方发布版本会自动检查更新。可通过 **帮助 → 检查更新** 手动检查，或通过 **帮助 → 自动检查更新** 更改设置。确认更新后，MultiPad4 将使用 GitHub 提供的 SHA-256 校验与当前编译器和 SIMD 指令集匹配的安装包，然后关闭并重启。安装目录需要可写。
+官方发布版本会自动检查更新。可通过 **帮助 → 检查更新** 手动检查，或通过 **帮助 → 自动检查更新** 更改设置。确认更新后，MultiPad4 将使用 GitHub 提供的 SHA-256 校验当前安装渠道的更新包，然后关闭并重启。安装目录需要可写。
 
 **恢复无法启动的 v0.6 clang-cl 版。** 如果 Windows 提示应用程序的并行配置不正确（错误 14001），编辑器也无法运行内置更新器。请保留原目录并备份设置，将可正常启动的[发布包](https://github.com/missdeer/multipad4/releases)（例如 v0.6 MSVC SSE4.2 版）解压到新的可写目录。便携版用户请在启动前复制 `.portable` 和 `data/`。从 `plugins/Config/` 恢复插件配置，并检查已禁用插件的状态。请配套使用新包内的可执行文件和 DLL。
 
@@ -119,7 +119,9 @@ ctest --preset msvc-x64
 
 `msvc-release` 预设为 Release 构建启用链接时优化。本地开发包装脚本及用法见 [AGENTS.md](AGENTS.md)。
 
-Windows Build 工作流在 push、PR 或手动触发时运行。它在 Windows Server 2022 上用 8 套工具链（MSVC、Clang-CL、Intel oneAPI、MINGW64 GCC/Clang、UCRT64 GCC/Clang 和 CLANG64）和 3 档 SIMD（SSE4.2、AVX2 和 AVX512）构建 24 种 x64 Release 产物。每份产物包含 `multipad4.exe`、`multipad4-registry.exe` 辅助程序、`config/`、九个随附插件 DLL、LSP 服务器配置示例和许可声明，并按需附带工具链运行库 DLL。推送 Git 标签后，工作流发布 `multipad4-<toolchain>-x64-<SIMD>.zip`，并根据提交信息生成发布说明。[Windows Build 工作流](.github/workflows/msvc-build.yml)
+[Windows Build 工作流](.github/workflows/msvc-build.yml) 通常用 MSVC、clang-cl、Intel oneAPI、MINGW64 GCC/Clang、UCRT64 GCC/Clang 和 CLANG64 构建 SSE4.2 基线的 x64 Release。前三种运行完整 CTest，五种 MSYS2 构建启动打包后的编辑器，检查九个插件并编辑、保存文件。普通 CI 构建不绑定更新渠道。手动触发时可勾选 `specialized`，另构建 AVX2 和 AVX512 版用于对照。
+
+满足[切换条件](docs/performance/ISA_CHANNELS.md)前，标签发布仍提供 24 份 `multipad4-<toolchain>-x64-<SIMD>.zip`。当发布页提供新包名时，建议下载 **multipad4-x64.zip**（clang-cl），也可选 **multipad4-x64-intel.zip**（oneAPI）。两版均以 SSE4.2 为基线。届时旧包名均为上述两版的兼容副本。请一并保留注册表助手、插件、配置、运行库和许可文件。
 
 ### MinGW-w64
 
@@ -145,7 +147,7 @@ ctest --test-dir cmake-mingw64-build --output-on-failure
 | `-DMULTIPAD4_SIMD=AVX2` | `/arch:AVX2` |
 | `-DMULTIPAD4_SIMD=AVX512` | `/arch:AVX512` |
 
-例如，在 VS Developer Command Prompt 中使用 `cmake --preset msvc-x64 -DMULTIPAD4_SIMD=AVX2` 配置，再使用对应 build preset 编译。三档均要求 x64 工具链；可执行文件要求 CPU 和操作系统支持所选指令集，不进行运行时自动降级。
+例如，在 VS Developer Command Prompt 中使用 `cmake --preset msvc-x64 -DMULTIPAD4_SIMD=AVX2` 配置，再使用对应 build preset 编译。三档均要求 x64 工具链。CPU 和操作系统必须支持所选的最低指令集。UTF-8 校验在满足条件时自动调用 AVX2 内核，Highway ASCII 实验仅用于测试。
 
 应用侧 SIMD 已用于 UTF-8/UTF-16/ASCII 检测、换行统计、缩进检测和部分图形操作，边界回归与适用范围见 [SIMD_MIGRATION.md](docs/SIMD_MIGRATION.md)。
 
@@ -153,7 +155,7 @@ ctest --test-dir cmake-mingw64-build --output-on-failure
 
 集成测试和 QA/性能测试命令改由 `multipad4-tests.exe` 执行（`BUILD_TESTING=ON` 时构建），正式编辑器不包含这些测试入口。
 
-启用 `BUILD_TESTING=ON` 时，CMake 当前无条件注册 46 项测试，最多再注册 8 项：3 项需要 Python，1 项需要启用 Matepath 和 OpenDocuments，2 项需要启用 LSP Client，1 项需要启用 Git Blame，1 项需要配置时已有五个第三方插件 DLL。这是测试覆盖清单，不表示当前检出版本已通过全部测试。CI 使用 `BUILD_TESTING=OFF`，检查构建产物和运行时配置；应用及插件测试可在本地通过 CTest 执行。
+MSVC、clang-cl 和 oneAPI 基线 CI 均以 `BUILD_TESTING=ON` 构建并运行完整 CTest。测试项取决于配置、Python 和插件可用性，可用 `ctest --test-dir cmake-msvc-build -N` 查看本机构建清单。正式包不含测试程序。以下为主要测试。
 
 | CTest 名称 | 主要范围 |
 |---|---|
