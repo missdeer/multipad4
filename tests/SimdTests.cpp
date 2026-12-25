@@ -1,6 +1,8 @@
 #include "SimdText.h"
 #include "SimdGraphics.h"
 #include "SimdUtf8.h"
+#include "../tools/isa-benchmark/Corpus.h"
+#include <chrono>
 #ifdef MULTIPAD4_TEST_HIGHWAY
 #include "HighwayAscii.h"
 #endif
@@ -51,16 +53,82 @@ void Check(std::string_view text) {
     bool utf8 = text.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0) != 0;
     Require(simd::IsValidUtf8(text) == utf8, "SIMD UTF-8 differs from strict Windows validation");
     Require(simd::IsValidUtf8BaselineForTest(text) == utf8, "Baseline UTF-8 differs from strict Windows validation");
-    static const bool avx2 = simd::HasAvx2Utf8();
+    static const bool avx2 = simd::HasAvx2Text();
     if (avx2)
         Require(simd::IsValidUtf8Avx2(text.data(), static_cast<DWORD>(text.size())) == utf8,
                 "AVX2 UTF-8 differs from strict Windows validation");
     simd::DetectIndentation(text);
     simd::DetectUtf16(text);
 }
-int main(int argc, [[maybe_unused]] char** argv)
+void BenchmarkScans()
+{
+    using Clock = std::chrono::steady_clock;
+    using Microseconds = std::chrono::duration<double, std::micro>;
+    const auto text = Corpus(128, 1);
+    const auto start = Clock::now();
+    const bool valid = simd::IsValidUtf8(text);
+    const auto first = Microseconds(Clock::now() - start);
+    Require(valid, "Initial UTF-8 check failed");
+    const auto target = simd::HasAvx2Text() ? "avx2" : "baseline";
+    std::cout << "layout,operation,bytes,iterations,us_per_op\n";
+    std::cout << target << ",utf8_first,128,1," << first.count() << '\n';
+    for (const size_t size : {16, 64, 127, 128, 129, 4096, 1048576, 16777216})
+    {
+        const auto ascii = Corpus(size, 0);
+        const auto mixed = Corpus(size, 1);
+        size_t lines = 1;
+        for (size_t i = 0; i < ascii.size(); ++i)
+        {
+            if (ascii[i] == '\r' || (ascii[i] == '\n' && (i == 0 || ascii[i - 1] != '\r')))
+            {
+                ++lines;
+            }
+        }
+        const size_t repeats = size >= 1048576 ? 8 : 8192;
+        const auto measure = [&](const char* layout, const char* name, size_t expected, auto scan)
+        {
+            size_t result = 0;
+            const auto begin = Clock::now();
+            for (size_t iteration = 0; iteration < repeats; ++iteration)
+            {
+                result += scan();
+            }
+            const auto elapsed = Microseconds(Clock::now() - begin);
+            Require(result == expected * repeats, "Scan benchmark result mismatch");
+            std::cout << layout << ',' << name << ',' << size << ',' << repeats << ',' << elapsed.count() / repeats
+                      << '\n';
+        };
+        measure("ascii", "ascii", 1,
+                [&]
+                {
+                    return simd::IsAscii(ascii);
+                });
+        measure("ascii", "eol", lines,
+                [&]
+                {
+                    return simd::AnalyzeLineEndings(ascii).totalLineCount;
+                });
+        measure("baseline", "utf8", 1,
+                [&]
+                {
+                    return simd::IsValidUtf8BaselineForTest(mixed);
+                });
+        measure(size >= 128 ? target : "baseline", "utf8_dispatch", 1,
+                [&]
+                {
+                    return simd::IsValidUtf8(mixed);
+                });
+    }
+}
+
+int main(int argc, char** argv)
 {
     try {
+        if (argc == 2 && std::string_view(argv[1]) == "--benchmark-scans")
+        {
+            BenchmarkScans();
+            return 0;
+        }
 #ifdef MULTIPAD4_TEST_HIGHWAY
         if (argc == 2 && std::string_view(argv[1]) == "--benchmark-ascii")
         {

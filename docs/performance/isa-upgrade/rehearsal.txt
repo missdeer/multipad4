@@ -1,0 +1,12 @@
+mingw64 v0.6 multipad4-mingw64-x64-SSE4.2.zip sha256:91268c7a8c9240bdd99f55f12f31edfd9d110a25c89c6cc3222ec649b59c0cd2 exe sha256:fd1d56a6de103ebeda20ebfb3a1b7a2affeec5a107ad3e6d2271270132fb2e9a
+mingw64 rejected both corrupt fixtures and rolled back a locked plugin
+mingw64 rollback multipad4-mingw64-x64-SSE4.2.zip sha256:91268c7a8c9240bdd99f55f12f31edfd9d110a25c89c6cc3222ec649b59c0cd2 exe sha256:fd1d56a6de103ebeda20ebfb3a1b7a2affeec5a107ad3e6d2271270132fb2e9a restart, cleanup, 8 plugins and preserved files passed
+mingw64 v0.7 multipad4-mingw64-x64-SSE4.2.zip sha256:4e774f68d82039f82f496ef23713bd7b5a492356ea7d5e189933b90190a3aacc exe sha256:7297ea4294f37e0a36db4f29b0f028208e7f56d55a6c9fd42cf5f13808dfe307 restart, cleanup, 8 plugins and preserved files passed
+mingw64 v0.8 multipad4-x64.zip sha256:7cf43f3eac1c82a47a47dd159bb4f8c17891fa5afcebee309afb714614f3f00a exe sha256:1fec0c4d3f756c74298136240d94bc538cb222cbcd0ae14d0140c814d37590f8 restart, cleanup, 8 plugins and preserved files passed
+mingw64 skip multipad4-mingw64-x64-SSE4.2.zip sha256:7cf43f3eac1c82a47a47dd159bb4f8c17891fa5afcebee309afb714614f3f00a exe sha256:1fec0c4d3f756c74298136240d94bc538cb222cbcd0ae14d0140c814d37590f8 restart, cleanup, 8 plugins and preserved files passed
+oneapi v0.6 multipad4-oneapi-x64-SSE4.2.zip sha256:272097a0d4a38818f849b0d44fe16356999d41d848c66e79e8a3db92ffc54de2 exe sha256:e19d4f8b370e9db0e23de2b21740125570d378a75f17a52c63f4d1ef8614858e
+oneapi rejected both corrupt fixtures and rolled back a locked plugin
+oneapi rollback multipad4-oneapi-x64-SSE4.2.zip sha256:272097a0d4a38818f849b0d44fe16356999d41d848c66e79e8a3db92ffc54de2 exe sha256:e19d4f8b370e9db0e23de2b21740125570d378a75f17a52c63f4d1ef8614858e restart, cleanup, 8 plugins and preserved files passed
+oneapi v0.7 multipad4-oneapi-x64-SSE4.2.zip sha256:432eb693a22bdd260890228b34cdca830bcf74be7d20c17785203e8cfd9a4bbb exe sha256:cf717be464aba144d1828049cb2ddcde506a27e42f1127e65e89fd933a3209eb restart, cleanup, 8 plugins and preserved files passed
+oneapi v0.8 multipad4-x64-intel.zip sha256:22c2463ce64590b0642da0a31bba83803dbdf395a2262155f079147580c04480 exe sha256:a6a57f746d43b55a275d8a1db4ba7c74901e1c67c020074cb7c568e80c50b708 restart, cleanup, 8 plugins and preserved files passed
+oneapi skip multipad4-oneapi-x64-SSE4.2.zip sha256:22c2463ce64590b0642da0a31bba83803dbdf395a2262155f079147580c04480 exe sha256:a6a57f746d43b55a275d8a1db4ba7c74901e1c67c020074cb7c568e80c50b708 restart, cleanup, 8 plugins and preserved files passed

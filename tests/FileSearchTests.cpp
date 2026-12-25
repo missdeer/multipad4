@@ -441,13 +441,13 @@ int main(int argc, char** argv) {
             const auto badDir = root / L"parity_bad";
             std::filesystem::create_directories(badDir);
             files::DirectorySearchOptions badOpts{badDir, L"*.txt"};
-            files::WriteAtomic(badDir / L"nul.txt",
-                               {"needle\n" + std::string(128 * 1024, 'x') + std::string(1, '\0')});
+            const auto binaryPath = badDir / L"embedded-null.txt";
+            files::WriteAtomic(binaryPath, {"needle\n" + std::string(128 * 1024, 'x') + std::string(1, '\0')});
             for (const auto& pat : {large::SearchOptions{L"needle", false, false, true},
                                     large::SearchOptions{L"needle|other", true, false, false}}) {
                 Check(Collect(badOpts, pat).empty());
             }
-            std::filesystem::remove(badDir / L"nul.txt");
+            std::filesystem::remove(binaryPath);
             {
                 std::ofstream out(badDir / L"badutf8.txt", std::ios::binary | std::ios::trunc);
                 out << "\xEF\xBB\xBF" << "needle\n" << std::string(128 * 1024, 'x') << "\xFF";

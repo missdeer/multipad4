@@ -13,6 +13,7 @@
 #include <optional>
 #include <algorithm>
 #include <memory>
+#include <map>
 #include <random>
 #include <chrono>
 #include <windows.h>
@@ -37,6 +38,17 @@
 #include "LiteralSearchMetrics.h"
 #include "LexerCheckpointTests.h"
 #include "ChunkedBufferTests.h"
+#include "Geometry.h"
+#include "Platform.h"
+#include "XPM.h"
+#include "ParallelSupport.h"
+namespace Scintilla::Internal
+{
+class Selection;
+class Style;
+class ViewStyle;
+} // namespace Scintilla::Internal
+#include "PositionCache.h"
 
 using namespace Scintilla;
 using namespace Scintilla::Internal;
@@ -58,12 +70,70 @@ static void Compare(Document& document, std::string_view pattern, Sci::Position 
     const auto found = document.FindText(start, end, pattern.data(), static_cast<FindOption>(flags), &length);
     Require(found == expected && length == expectedLength);
 }
+static void CheckGuardedStorage(char* guard)
+{
+    SpecialRepresentations representations;
+    std::copy_n("abcd", 4, guard - 4);
+    for (size_t length = 0; length <= 4; ++length)
+    {
+        const std::string_view key(guard - length, length);
+        representations.SetRepresentation(key, "TEST");
+        const auto* found = representations.RepresentationFromCharacter(key);
+        Require(found && found->GetStringRep() == "TEST");
+        representations.ClearRepresentation(key);
+        Require(!representations.RepresentationFromCharacter(key));
+    }
+
+    Lexilla::WordList words;
+    for (const size_t size : {0, 1, 15, 16, 17, 31, 32, 33, 63, 64, 65})
+    {
+        char* list = guard - size - 1;
+        std::memset(list, ' ', size);
+        list[size] = '\0';
+        Require(words.Set(list) && !words.InList("a"));
+        if (size >= 3)
+        {
+            std::memcpy(list + size - 3, "\xe4\xb8\xad", 3);
+            Require(words.Set(list) && words.InList("\xe4\xb8\xad"));
+        }
+        const auto mixed = std::string(size, ' ') + "alpha\t\xe4\xb8\xad \xc3\xa9 \xff beta\r\n";
+        Require(words.Set(mixed.c_str()) && words.InList("alpha") && words.InList("beta") &&
+                words.InList("\xe4\xb8\xad") && words.InList("\xc3\xa9") && words.InList("\xff"));
+    }
+    Require(words.Set("Caf\xc3\xa9 \xc3\xa9~test \xc3\xa9xyz()", Lexilla::WordList::KeywordAttr_MakeLower));
+    Require(words.InList("caf\xc3\xa9") && words.InListAbbreviated("\xc3\xa9te", '~') &&
+            words.InListPrefixed("\xc3\xa9xyz", '('));
+
+    Require(words.Set("éi() éj() ék() él() ém()"));
+    Require(words.InListPrefixed("ék", '(') && !words.InListPrefixed("éC", '('));
+    for (size_t count = 0; count <= 33; ++count)
+    {
+        auto* input = reinterpret_cast<unsigned char*>(guard) - 4 * count;
+        std::vector<unsigned char> output(4 * count + 2, 0x5a);
+        for (size_t i = 0; i < 4 * count; ++i)
+        {
+            input[i] = static_cast<unsigned char>(i * 97 + count);
+        }
+        RGBAImage::BGRAFromRGBA(output.data() + 1, input, count);
+        Require(output.front() == 0x5a && output.back() == 0x5a);
+        for (size_t i = 0; i < 4 * count; i += 4)
+        {
+            const int alpha = input[i + 3];
+            for (size_t channel = 0; channel < 3; ++channel)
+            {
+                Require(output[1 + i + channel] == (input[i + 2 - channel] * alpha + 127) / 255);
+            }
+            Require(output[1 + i + 3] == alpha);
+        }
+    }
+}
 static void Regression() {
     SYSTEM_INFO system{}; GetSystemInfo(&system);
     auto pages = static_cast<char*>(VirtualAlloc(nullptr, system.dwPageSize * 2, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     Require(pages != nullptr);
     DWORD previous{};
     Require(VirtualProtect(pages + system.dwPageSize, system.dwPageSize, PAGE_NOACCESS, &previous) != FALSE);
+    CheckGuardedStorage(pages + system.dwPageSize);
     for (int size : {1, 15, 16, 17, 31, 32, 33, 63, 64, 65}) {
         char* pattern = pages + system.dwPageSize - size;
         memset(pattern, 'a', size);
@@ -201,7 +271,16 @@ int main(int argc, char** argv) {
     if (argc == 1) { Regression(); lexerCheckpointTests::Regression(); RunChunkedBufferTests(); RunChunkedDocumentTests(); return 0; }
     if (std::string_view(argv[1]) == "--checkpoint-benchmark") { lexerCheckpointTests::Benchmark(); return 0; }
     if (std::string_view(argv[1]) == "--checkpoint-metrics") { lexerMetrics::Reset(); lexerCheckpointTests::Benchmark(); return 0; }
-    if (std::string_view(argv[1]) == "--storage-benchmark") { BenchmarkChunkedDocument(); return 0; }
+    if (std::string_view(argv[1]) == "--storage-benchmark")
+    {
+        BenchmarkChunkedDocument();
+        return 0;
+    }
+    if (std::string_view(argv[1]) == "--storage-isa-benchmark")
+    {
+        BenchmarkStorageISA();
+        return 0;
+    }
 
     std::puts("length,density,round,find_all_us,find_next_mean_us,hits,calls,preparations,copied_bytes,cold_first_us,cold_preparations,cold_copied_bytes");
     for (int length : {1, 2, 4, 8, 16, 64, 65}) for (int density = 0; density < 3; ++density) {

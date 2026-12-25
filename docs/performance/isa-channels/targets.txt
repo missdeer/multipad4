@@ -1,0 +1,18 @@
+msvc
+Generated AVX2 SSE4 SSSE3 SSE2
+CPU/OS AVX2 SSE4 SSSE3 SSE2 EMU128 SCALAR
+Skipped (unsupported CPU/OS)
+Selected AVX2, first empty scan (ns) 7400
+SIMD guard-page, encoding, newline, indentation, graphics checks passed
+clang-cl
+Generated AVX10_2 AVX3_SPR AVX3_ZEN4 AVX3_DL AVX3 AVX2 SSE4
+CPU/OS AVX2 SSE4 SSSE3 SSE2 EMU128 SCALAR
+Skipped (unsupported CPU/OS) AVX10_2 AVX3_SPR AVX3_ZEN4 AVX3_DL AVX3
+Selected AVX2, first empty scan (ns) 4800
+SIMD guard-page, encoding, newline, indentation, graphics checks passed
+oneapi
+Generated AVX10_2 AVX3_SPR AVX3_ZEN4 AVX3_DL AVX3 AVX2 SSE4
+CPU/OS AVX2 SSE4 SSSE3 SSE2 EMU128 SCALAR
+Skipped (unsupported CPU/OS) AVX10_2 AVX3_SPR AVX3_ZEN4 AVX3_DL AVX3
+Selected AVX2, first empty scan (ns) 4000
+SIMD guard-page, encoding, newline, indentation, graphics checks passed
