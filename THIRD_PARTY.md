@@ -22,12 +22,11 @@ notices and the search-result lexer's GPL-2.0-or-later notice.
 
 ## Google Highway
 
-The optional `MULTIPAD4_TEST_HIGHWAY` comparison statically links
+The editor and linked Scintilla and file tests use a static build of
 [Highway 1.4.0](https://github.com/google/highway/tree/2607d3b5b0113992fe84d3848859eae13b3b52c1)
-into `simd_tests.exe`. The upstream [license](https://github.com/google/highway/blob/2607d3b5b0113992fe84d3848859eae13b3b52c1/LICENSE)
+from the verified source archive. The upstream [license](https://github.com/google/highway/blob/2607d3b5b0113992fe84d3848859eae13b3b52c1/LICENSE)
 offers Apache-2.0 or BSD-3-Clause for the library. Contrib is disabled.
-Distribute the generated `Highway.License.txt` with any binary that links it.
-The editor, helper and plugin packages do not contain Highway.
+Editor archives include [the complete notice](config/Highway.License.txt) in the existing configuration directory for compatibility with older updaters. Distribute the generated `Highway.License.txt` with standalone test binaries.
 
 ## notepad4 and its Scintilla fork
 
@@ -139,14 +138,12 @@ reference checkout. [MIT license](3rdparty/nlohmann-json/LICENSE.MIT)
 
 ## Notepad4 SIMD application routines
 
-`src/SimdText.*` adapts the active application SIMD routines from the local
-`tmp/notepad4/src/Edit.cpp` and `EditEncoding.cpp`: EOL counting and mode
-selection, indentation inference, UTF-16 Latin-extension detection, the
-Zach Wegner UTF-8 validator, and `CheckUTF7`'s ASCII scan. Original Notepad4
-licensing is retained under `3rdparty/notepad4/License.txt`; the UTF-8
-validator's MIT notice is also retained in `SimdText.cpp` and the extracted
-AVX2 implementation in `SimdUtf8Avx2.cpp`.
-The file also credits Bjoern Hoehrmann's MIT-licensed UTF-8 decoder.
+The Highway code in [Text.cpp](src/highway/Text.cpp) adapts EOL counting,
+indentation inference and UTF-16 detection from Notepad4 Edit.cpp and
+EditEncoding.cpp. The file retains the MIT notice for Zach Wegner's UTF-8
+validator and the original [Notepad4 license](3rdparty/notepad4/License.txt)
+still applies to its adaptations. The Scintilla storage, layout, colour
+and coordinate adapters are derived from the bundled Scintilla fork.
 
 `src/SimdGraphics.*` adapts `Helpers.cpp` bitmap alpha merge/blend and contrast
 verification, plus `Edit.cpp`'s UTF-16 HTML tag packing. GraphicUtils.h and

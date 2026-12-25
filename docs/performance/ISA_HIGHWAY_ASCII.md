@@ -1,5 +1,7 @@
 # Highway ASCII experiment (#310)
 
+> Historical baseline. See [the production Highway migration](HIGHWAY.md) for the current paths and measurements.
+
 Keep the current `simd::IsAscii` in the editor. This experiment compares it
 with one dynamically dispatched scan in `simd_tests`. The release matrix,
 package contents and updater remain unchanged. The existing UTF-8 dispatch

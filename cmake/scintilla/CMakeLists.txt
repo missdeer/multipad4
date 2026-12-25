@@ -47,7 +47,7 @@ foreach(scintilla_target IN LISTS scintilla_targets)
   endif()
   target_compile_definitions(${scintilla_target} PRIVATE BOOST_REGEX_STANDALONE _CRT_SECURE_NO_WARNINGS _SCL_SECURE_NO_WARNINGS)
   target_compile_options(${scintilla_target} PRIVATE ${MULTIPAD4_VENDOR_WARNINGS})
-  target_link_libraries(${scintilla_target} PUBLIC imm32 ole32 oleaut32 gdi32 user32 shlwapi uxtheme)
+  target_link_libraries(${scintilla_target} PRIVATE multipad_simd PUBLIC imm32 ole32 oleaut32 gdi32 user32 shlwapi uxtheme)
 
   if(SCI_TEST_METRICS)
     target_compile_definitions(${scintilla_target} PRIVATE MULTIPAD4_GPU_WAKEUP_TEST)

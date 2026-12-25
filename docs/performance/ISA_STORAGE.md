@@ -1,5 +1,7 @@
 # Scintilla ISA and storage checks
 
+> Historical baseline. See [the production Highway migration](HIGHWAY.md) for the current paths and measurements.
+
 The [channel assessment](ISA_CHANNELS.md) covers the application, toolchains
 and release decision. The SSE4.2 clang-cl and ICX candidates dispatch
 long, non-chunked brace matches to AVX2 on capable hosts. All other

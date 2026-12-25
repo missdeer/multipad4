@@ -1,5 +1,7 @@
 # x64 release candidates and ISA comparison (#310)
 
+> Historical baseline. See [the production Highway migration](HIGHWAY.md) for the current paths and measurements.
+
 ## Decision
 
 Keep the tag workflow on the existing 24 dedicated builds. Do not change

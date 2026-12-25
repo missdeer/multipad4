@@ -1,6 +1,6 @@
 #include "LazySearch.h"
 #include "SimdText.h"
-#include <emmintrin.h>
+#include "highway/Storage.h"
 #include <windows.h>
 #include <locale>
 #define BOOST_REGEX_STANDALONE
@@ -22,26 +22,6 @@ constexpr Position CacheBytes = 64 * 1024;
 #ifdef MULTIPAD4_REGEX_ITERATOR_TEST
 #include "../tests/hooks/LazySearch.cpp.01.inc"
 #endif
-void FoldAscii(std::string& text)
-{
-    size_t at = 0;
-    const auto lower = _mm_set1_epi8('A' - 1), upper = _mm_set1_epi8('Z' + 1), bit = _mm_set1_epi8(32);
-    for (; at + 16 <= text.size(); at += 16)
-    {
-        const auto value = _mm_loadu_si128(reinterpret_cast<const __m128i*>(text.data() + at));
-        const auto letters = _mm_and_si128(_mm_cmpgt_epi8(value, lower), _mm_cmpgt_epi8(upper, value));
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(text.data() + at),
-                         _mm_or_si128(value, _mm_and_si128(letters, bit)));
-    }
-    for (; at < text.size(); ++at)
-    {
-        auto& c = text[at];
-        if (c >= 'A' && c <= 'Z')
-        {
-            c += 'a' - 'A';
-        }
-    }
-}
 files::Encoding Plain(files::Encoding value)
 {
     if (value == files::Encoding::Utf8Bom)
@@ -1038,7 +1018,7 @@ struct Search::Impl
                 foldedBytes = literalBytes;
                 if (!options.matchCase)
                 {
-                    FoldAscii(foldedBytes);
+                    simd::FoldAscii(foldedBytes.data(), foldedBytes.size());
                 }
                 return;
             }

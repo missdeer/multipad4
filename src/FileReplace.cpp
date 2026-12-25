@@ -2,10 +2,9 @@
 #include "SimdText.h"
 #include <windows.h>
 #include <array>
-#include <bit>
 #include <cassert>
 #include <cstring>
-#include <emmintrin.h>
+#include "highway/Storage.h"
 #include <forward_list>
 #include <limits>
 #include <algorithm>
@@ -163,10 +162,8 @@ bool FindNextCaseInsensitive(std::string_view view, size_t& pos, std::string_vie
     constexpr size_t CancelChunk = 1024 * 1024;
     const unsigned char f0 = static_cast<unsigned char>(foldedNeedle[0]);
     const bool asciiF0 = f0 < 0x80;
-    const bool asciiLetterF0 = f0 >= 'a' && f0 <= 'z';
-    const bool nonAsciiCanStartF0 = asciiF0 && IsCandidateAsciiFoldStart(f0);
-    const __m128i bit32 = _mm_set1_epi8(32);
-    const __m128i vF0 = _mm_set1_epi8(static_cast<char>(f0));
+    const bool includeNonAscii = !asciiF0 || IsCandidateAsciiFoldStart(f0);
+    const auto scan = simd::GetScanners().replacement;
 
     while (pos < view.size())
     {
@@ -178,60 +175,12 @@ bool FindNextCaseInsensitive(std::string_view view, size_t& pos, std::string_vie
             }
             nextCancel = pos + CancelChunk;
         }
-        if (asciiF0)
+        const auto remaining = view.substr(pos, nextCancel - pos);
+        const size_t skipped = scan(remaining, f0, includeNonAscii);
+        pos += skipped;
+        if (skipped == remaining.size())
         {
-            while (pos + 16 <= view.size())
-            {
-                if (pos >= nextCancel)
-                {
-                    if (cancel.load(std::memory_order_relaxed))
-                    {
-                        throw std::runtime_error("Replacement cancelled.");
-                    }
-                    nextCancel = pos + CancelChunk;
-                }
-                const __m128i chunk = _mm_loadu_si128(reinterpret_cast<const __m128i*>(view.data() + pos));
-                const __m128i folded = asciiLetterF0 ? _mm_or_si128(chunk, bit32) : chunk;
-                unsigned mask = static_cast<unsigned>(_mm_movemask_epi8(_mm_cmpeq_epi8(folded, vF0)));
-                if (nonAsciiCanStartF0)
-                {
-                    mask |= static_cast<unsigned>(_mm_movemask_epi8(chunk));
-                }
-                if (!mask)
-                {
-                    pos += 16;
-                    continue;
-                }
-                pos += static_cast<size_t>(std::countr_zero(mask));
-                break;
-            }
-        }
-        else
-        {
-            while (pos + 16 <= view.size())
-            {
-                if (pos >= nextCancel)
-                {
-                    if (cancel.load(std::memory_order_relaxed))
-                    {
-                        throw std::runtime_error("Replacement cancelled.");
-                    }
-                    nextCancel = pos + CancelChunk;
-                }
-                const __m128i chunk = _mm_loadu_si128(reinterpret_cast<const __m128i*>(view.data() + pos));
-                const unsigned mask = static_cast<unsigned>(_mm_movemask_epi8(chunk));
-                if (!mask)
-                {
-                    pos += 16;
-                    continue;
-                }
-                pos += static_cast<size_t>(std::countr_zero(mask));
-                break;
-            }
-        }
-        if (pos >= view.size())
-        {
-            break;
+            continue;
         }
 
         const unsigned char lead = static_cast<unsigned char>(view[pos]);

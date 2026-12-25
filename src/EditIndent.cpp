@@ -9,8 +9,7 @@
 #include <cctype>
 #include <cstring>
 #include <shlwapi.h>
-#include <bit>
-#include <emmintrin.h>
+#include "highway/Storage.h"
 namespace
 {
 bool Same(const char* a, const char* b)
@@ -37,31 +36,11 @@ LRESULT IndentationBytes(EditorDocument& document, LRESULT start, LRESULT length
     }
     const auto segments = document.Segments(static_cast<size_t>(start), static_cast<size_t>(length));
     LRESULT indentation = 0;
-    const auto space = _mm_set1_epi8(' '), tab = _mm_set1_epi8('\t');
     for (const std::string_view segment : {segments.first, segments.second})
     {
-        const char* bytes = segment.data();
-        const LRESULT count = static_cast<LRESULT>(segment.size());
-        LRESULT spaces = 0;
-        while (spaces + 16 <= count)
-        {
-            const auto value = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes + spaces));
-            const auto other = static_cast<unsigned>(~_mm_movemask_epi8(
-                                   _mm_or_si128(_mm_cmpeq_epi8(value, space), _mm_cmpeq_epi8(value, tab)))) &
-                               0xffff;
-            if (other)
-            {
-                spaces += std::countr_zero(other);
-                break;
-            }
-            spaces += 16;
-        }
-        while (spaces < count && IsASpaceOrTab(bytes[spaces]))
-        {
-            ++spaces;
-        }
-        indentation += spaces;
-        if (spaces != count)
+        const auto spaces = simd::IndentationBytes(segment);
+        indentation += static_cast<LRESULT>(spaces);
+        if (spaces != segment.size())
         {
             break;
         }

@@ -79,6 +79,25 @@ int wmain(int argc, wchar_t** argv) {
             Require(files::ReadChunks(path, [&](auto value) { output += value; }) == encoding && output == "plain UTF16 中文\r\n", "UTF16 probe validation changed");
         }
         {
+            // A short last vector must not hide the final non-Latin high byte behind the first vector.
+            const std::string raw = "A" + std::string(16, '\1') + "B";
+            {
+                std::ofstream out(path, std::ios::binary);
+                out.write(raw.data(), static_cast<std::streamsize>(raw.size()));
+            }
+            const files::ReadOptions options{false, false, files::Encoding::Utf8};
+            const auto actual = files::Read(path, options);
+            std::string chunks;
+            const auto encoding = files::ReadChunks(path,
+                                                    [&](auto value)
+                                                    {
+                                                        chunks += value;
+                                                    },
+                                                    options);
+            Require(actual.utf8 == raw && chunks == raw && encoding == actual.encoding,
+                    "UTF-16 probe ignored a non-Latin byte in a partial vector");
+        }
+        {
             std::string odd(1024 * 1024 + 9, '\0'); for (size_t i = 0; i < odd.size(); i += 2) odd[i] = 'a';
             { std::ofstream out(path, std::ios::binary); out.write(odd.data(), odd.size()); }
             std::string actual; files::ReadOptions options{false, false, files::Latin1};

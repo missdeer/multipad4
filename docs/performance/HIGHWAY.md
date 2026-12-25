@@ -1,0 +1,310 @@
+# Production Highway migration ([#315](https://github.com/missdeer/multipad4/issues/315))
+
+[Earlier inventory](ISA_CHANNELS.md) · [Storage assumptions](ISA_STORAGE.md) · [Upgrade gates](ISA_UPGRADE.md)
+
+Highway 1.4.0 now builds once as a static dependency. The generated Scintilla
+core and the file layer share the same scans. `simd_tests` can still compare
+the old [single-vector ASCII prototype](ISA_HIGHWAY_ASCII.md) with the
+production entry point. The old report describes the prototype only.
+
+## Compatibility
+
+The CPU floor remains x64 SSE4.2. Highway selects targets using CPU and OS
+state. `HWY_DISABLE_PCLMUL_AES` applies to Highway and its consumers. The
+fixed-size point, colour, width and mask helpers use the binary's static
+target. Longer loops dispatch outside the scan. The brace matcher and URL
+scanner acquire a table of function pointers once per search. Scintilla
+continues to own styles, DBCS boundaries, line partitions and undo state.
+The new scanner never reads a gap as text. In reverse, an unstyled suffix
+is scanned separately so a styled prefix does not cause repeated callbacks.
+
+The [complete license](../../config/Highway.License.txt) is included with
+the existing configuration files. Older updaters reject unexpected files
+in the root. The test binary notice is still generated in the build tree.
+The pinned archive SHA-256 is checked by [CMake](../../cmake/Highway.cmake).
+No new update asset name, release selection rule or runtime DLL is required.
+
+## Reproduction
+
+Use Windows x64, the same compiler and Release flags on both sides,
+SSE4.2 and IPO off. Use separate build directories for each compiler.
+The standalone target requires the complete reference revision in Git history.
+It extracts the old files and fragments into its private build directory,
+including the separately compiled AVX2 validator. It never downloads old
+binaries. For clang-cl use the commands below from a VS developer shell.
+For ICX use the initialized oneAPI environment, `oneapi` in place of
+`clang-cl` in the folder name and `icx` as the C and C++ compiler.
+
+```powershell
+$src = "tools/isa-benchmark/highway"
+$b = "cmake-clang-cl-build"
+$flags = @("-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl")
+cmake -S $src -B "$src/$b" @flags
+cmake --build "$src/$b"
+& "$src/$b/compare.exe"
+cmake -S . -B $b @flags -DBUILD_TESTING=ON "-DCMAKE_PROJECT_MultiPad4_INCLUDE=$PWD/$src/ReadProbe.cmake"
+cmake --build $b --target multipad4-tests
+Copy-Item "$b/multipad4-tests.exe" "$b/reader.exe"
+cmake -S . -B $b -U CMAKE_PROJECT_MultiPad4_INCLUDE
+cmake --build $b
+```
+
+Use disposable directories for probes. Restore the normal configuration
+before testing or packaging. Save `literal_search_tests.exe` built from
+`ea5d10f46c7b13ddb8a2124242654d8d7ab52096` with the same toolchain and
+settings in `tmp/before-clang-cl` and `tmp/before-oneapi`. Keep any required
+runtime DLLs alongside the executables. Run
+`python tools/isa-benchmark/highway/Measure.py tmp/results tmp` once on
+an idle machine. The output directory must be new.
+
+## Local observations
+
+Windows 11, Core i9-12900HK, clang-cl 24.0.0git and IntelLLVM 2026.2.0,
+CMake 3.31.2 and Ninja, Release `/O2 /Ob2 /DNDEBUG`, IPO off. The two
+compilers selected AVX2. A scan sample is an average per call in one batch.
+The tail is the nearest-rank 95th percentile across batches. With eleven
+batches this is the maximum. Throughput divides the bytes processed by
+the median time. Early rejects are latency only. The first call includes
+Highway target detection and a 128-byte mixed UTF-8 validation.
+
+The [reader samples](highway/reads.csv) isolate one public function by
+process. The probe alternates the original and production choices over
+six rounds on each 32 MiB corpus. Each process checks the bytes delivered,
+document length and line count, then supplies five measurements after
+warm-up. Total includes document creation through synchronous redraw.
+It excludes physical display latency. A function may be skipped by a
+given file path. In particular an ASCII or indentation setting that has
+no effect on the chosen loader must not be interpreted as a speedup.
+
+## Production inventory
+
+**27 active groups**. 26 use Highway, one has a scoped performance
+exception and zero lack a local implementation decision. The merge API
+has no current editor caller and is outside the count. The native host
+and live release checks remain open.
+
+Every row below belongs to [the production migration](https://github.com/missdeer/multipad4/pull/317).
+Names in backticks identify operations in the raw CSV. A row counts one scan,
+including any shared users of the same loop. The candidate binaries
+and the hardware deployment checks are separate from this count.
+
+| Kernel and production callers | Evidence and contract |
+| --- | --- |
+| AnalyzeLineEndings in FileCommands, EditorDocument, FastFileView | `eol`, read probe. CR/LF/CRLF, preferred-mode ties, mixed endings, every split. |
+| IsValidUtf8 in FileIO, EditAdvanced, FileReplace | `utf8`, `plain`, `baseline_to_dispatch`, read probe. Independent strict Windows check, invalid leaders, surrogates, overlong and truncated sequences. |
+| IsAscii in FileIO, FileSearch, LazySearch, EditAdvanced and PositionCache | `ascii`, `reject`, `position_ascii`. All high bytes, protected and unaligned tails. |
+| MeasureUtf8 in StatusStatistics and EditAdvanced | `metrics`, `chars`. Scalar lead counts, CR, LF, tab stops and segments. |
+| DetectUtf16 in FileIO | `utf16`, read probe. Parity, Latin high-byte range, both byte orders, odd sizes. |
+| DetectIndentation in StyleManager | `indent`, read probe. First MiB, spaces, tabs, CR and split comments. |
+| IndentationBytes in EditIndent | `indent_prefix`. Count only spaces and tabs before the first other byte across segments. |
+| CountUtf16CodeUnits in FileIO | `units`. Ignore continuations and count supplementary code points twice. |
+| SwapUtf16 in FileIO | `swap`. UTF-16BE chunk writes, byte-order round trip, odd lane counts. |
+| ASCII folding in FileSearch and LazySearch | `fold`. Only A–Z are modified. |
+| Candidate in FileReplace | `candidate`. Preserve non-ASCII candidates and recheck cancellation at each 1 MiB boundary. |
+| Mapped byte and UTF-16 line indexes in LazyDocument | `index`, `index_wide`. Independently check CRLF across vectors and both byte orders. |
+| CellBuffer line partitioning | `insert`, `edit_pair`. Both partition widths, dense breaks, CRLF lookahead, LS/PS/NEL, insert, undo and redo. |
+| Document::BraceMatch | `brace_forward`, `brace_reverse`. Actual layouts, every gap around vector boundaries, nesting, styled text, CP932, no match. |
+| WordList sizing | `words`. Unsigned bytes above space, private NUL, no extra padding, bounded sorted groups. |
+| URL candidate search in ScintillaBase | `link`. The caller checks both suffix bytes across segments and keeps email and style policy. |
+| PositionCache monospace positions | `position_fill`. Empty text, unaligned or short keys and output canary. |
+| ViewStyle monospace width range | `widths`. Successive differences, odd-length arrays and first width. |
+| ScintillaWin CaseFolderDBCS | `dbcs_map`. All 32,768 swapped map entries and 16-bit classification masks (see the supplemental `dbcs_mask` rows). |
+| XPM BGRA premultiplication and GDI fill/stroke | `xpm`. Rounded RGB, alpha preservation, guarded input, unaligned output, 0–33 pixels. |
+| BitmapAlphaBlend in UpstreamUI | `blend`. 1–17 pixel widths, heights 1–3, truncation and alpha preservation. |
+| BitmapMergeAlpha in SimdGraphics | `merge`. Same DIB oracle with per-pixel alpha. Retained API, no editor call found. |
+| VerifyContrast in StyleManager | `contrast`. Original asymmetric weights and boundary cases. |
+| NarrowAsciiTag in EditAdvanced | `narrow`. Signed saturation and tails around 16-byte boundaries. |
+| EditView MixAlpha and AlphaBlend | `mix`. The two callers share a four-channel rounded blend. |
+| D2D color conversion | `normalize`. All byte values compared with the previous vector result. |
+| GDI gradient | `gradient`. Channel order, float interpolation, premultiplication and truncation. |
+| PlatWin, D2D and GDI coordinates and font metrics | `point`, `rect`. Paired conversions via bit-cast arrays, negative fractions and float conversion. |
+
+### Scope of evidence
+
+- The first editor probe used the production text scans before later changes
+  to drawing, brace skipping, DBCS initialization and UTF-16BE output. Both
+  choices in every read pair used that same binary. The later storage run
+  uses the reviewed storage kernels before the GDI gradient, baseline rectangle and final ASCII decisions.
+  Setup is outside each storage timer. Insertion
+  is a checked 1 MiB document paste with undo enabled and excludes the OS
+  clipboard. A short edit is a 512-iteration single-byte insert/delete pair.
+- The previous validator used a separate AVX2 object from 128 bytes and
+  aligned 16 MiB chunks. The Highway implementation keeps a continuation
+  mask and looks back by one byte only after the first block. One `size_t`
+  scan covers the full input. The 127/128/129 cases and the truncated and
+  complete four-byte character crossing 16 MiB are tested without a separate
+  threshold.
+- UTF-16 detection still examines at most 4096 bytes. It masks the actual
+  tail before counting zeros and checks all high bytes. A short second
+  16-byte block could previously hide its non-Latin high byte behind a
+  valid first block. The file test opens the 18-byte sample through both
+  complete and chunked APIs.
+- Static colour and coordinate helpers run at the configured floor. ICX may
+  round scalar division differently. The independent normalized-channel
+  check allows float precision, and the comparison also checks all 256
+  values against the prior vector helper exactly. No previously disabled
+  AVX-512 experiment was turned on.
+
+### Paired results
+
+The [clang-cl](highway/clang-cl.csv) and [ICX](highway/oneapi.csv)
+processes pinned to logical CPU 4 alternated both implementations for
+eleven batches per corpus. See [medians, p95 and effective throughput](highway/summary.csv)
+and [binary identities](highway/kernel-images.csv). The first mixed 128-byte
+calls took 25.4 and 48.7 µs respectively. These are single cold observations.
+The table gives warm median µs per operation, original → Highway. Rows
+explicitly marked in ns are small fixed-size calls.
+
+| Sample | clang-cl | ICX |
+| --- | ---: | ---: |
+| 1 MiB EOL | 151.08 → 70.45 | 138.68 → 71.73 |
+| 1 MiB mixed UTF-8 | 233.13 → 193.10 | 237.05 → 185.50 |
+| 127 / 128 / 129 mixed bytes, ns | 87.98 / 80.30 / 80.79 → 30.63 / 30.78 / 31.14 | 86.96 / 76.97 / 80.07 → 31.32 / 28.94 / 34.50 |
+| 31 ASCII bytes, ns | 22.92 → 15.76 | 25.20 → 11.47 |
+| 1 MiB ASCII | 32.00 → 22.98 | 31.95 → 22.75 |
+| 16 MiB ASCII | 926.65 → 803.15 | 967.50 → 901.65 |
+| 1 MiB indentation | 1120.12 → 665.45 | 990.53 → 836.03 |
+| 4096 byte UTF-16 sample | 0.85 → 0.53 | 0.80 → 0.53 |
+| Contiguous insert | 3743.50 → 3730.55 | 3666.00 → 3611.15 |
+| Gap insert | 4082.50 → 3883.65 | 3905.20 → 3767.05 |
+| Chunked insert | 3868.95 → 3869.45 | 3793.25 → 3739.25 |
+| Contiguous brace forward / reverse | 267.54 / 333.30 → 220.49 / 195.26 | 282.14 / 326.36 → 222.13 / 197.49 |
+| Gap brace forward / reverse | 265.67 / 334.11 → 218.90 / 196.09 | 278.18 / 323.62 → 219.61 / 197.44 |
+| Chunked brace forward / reverse | 291.09 / 1295.96 → 216.88 / 184.09 | 291.60 / 1410.44 → 213.38 / 187.33 |
+
+The earlier [ASCII experiment](ISA_HIGHWAY_ASCII.md) processed a single
+vector at a time. The new loop checks four at once. It can lose on early
+rejection and exact short lengths even while gaining on 31 bytes and long
+ASCII runs. For example the 16-byte PositionCache test on clang-cl rose
+from 2.15 to 12.90 ns. For short inputs the harness uses identical bytes,
+but the extracted inline helper has less call overhead. Do not infer a
+layout speedup from the long-string results.
+
+For nominal lengths up to 1 MiB the comparison uses between 2 and 32,768
+repetitions based on 4 MiB divided by length, except early rejection
+(32,768) and the fixed DBCS map (512). At 16 MiB it uses two. Sizes are
+input bytes for ordinary string scans, code units for narrowing, swapping
+and wide indexing, output elements for position filling and pixel counts
+for images. Fixed arithmetic rows use the size column as a batch selector.
+Every mutable span starts each timed batch in its original state. The
+untimed first calls compare the complete mutated buffers. Repeated merge
+calls in a batch operate on opaque pixels after the first call. Tiny
+operations may reflect optimizer decisions about which output lanes are
+used. `baseline_to_dispatch` compares the prior forced baseline validator
+with the normal dynamically selected Highway validator.
+
+**Performance exception.** On SSE4.2 clang-cl and ICX only, retain
+`SurfaceGDI::Proportional` from the fork. The SSE2 gradient beat the
+Highway candidate in every paired batch with median / p95 in ns of
+5.56 / 5.82 versus 6.26 / 6.53 on clang-cl and 5.56 / 5.79 versus
+6.35 / 6.88 on ICX. This is a fixed four-channel expression on a single
+host. The generated code for all other compiler and floor combinations
+uses Highway. The candidate remains testable on both baseline compilers.
+
+### Final ASCII decision
+
+Use Highway for both the editor and PositionCache. The first
+[implementation](highway/coverage.csv) paid for dispatch on very short
+strings. A static 16-byte prefix and bounded, overlapping loads through
+128 bytes eliminated that cost for early rejection. Passing the
+[remaining range](highway/prefix.csv) to the bulk loop then shifted full
+vectors away from their previous alignment. The [final comparison](highway/final-ascii.csv)
+starts the long dynamic scan at the original pointer. The repeated
+prefix is intentional. For the intermediate comparison, replace its
+last two arguments with `p + 16, text.size() - 16`. For the original
+comparison, call the dynamic scan without the prefix check.
+
+All three passes ran eleven alternating batches on CPU 4. The final
+mixed corpus rejects in 4.30 ns at the median for every measured length
+on both compilers. Both now win against the original handwritten public
+entry on every measured reject median. The 1 MiB positive case reached
+22.98 µs on clang-cl and 22.58 µs on ICX, versus 32.05 and 32.13 µs.
+The respective 16 MiB medians are 685.8 versus 928.0 µs and 841.1
+versus 955.1 µs. Use the [final median, p95 and throughput table](highway/final-summary.csv)
+for ASCII in preference to the initial scan summary.
+
+A few exact lengths still favour the old helper. At 16 bytes the old
+clang-cl layout helper took 2.15 ns versus 4.30 ns, but at 31 bytes
+the result reversed to 18.62 versus 4.66 ns. For the public clang-cl
+entry at 128 bytes a positive scan went from 7.88 to 10.03 ns and a
+rejection went from 5.37 to 4.30 ns. At 129 bytes both results favour
+Highway. No single length cutoff preserves those isolated wins.
+The shared implementation avoids padding and extra intrinsics for
+these cases.
+
+The supplemental probes also consume both point coordinates, all four
+rectangle fields and the complete DBCS classification mask. The DBCS
+mask medians match at 0.72 ns. Rectangle expansion took 3.10 versus
+6.48 ns on clang-cl and 1.35 versus 5.91 ns on ICX. Keep the existing
+scalar rectangle and text metric code at the SSE4.2 floor. Only the
+dedicated builds had handwritten AVX rectangle and metric conversions,
+which now use Highway. The point and colour conversions retain fixed
+Highway vectors at baseline.
+
+### ICX segmented control
+
+The [24 rotations of the ICX control](highway/icx-controls.csv) use
+logical CPU 4. Rebuild three copies of the generated test `Document.cxx`
+with the same `literal_search_tests` objects and libraries. Restore the
+original `Document::BraceMatch` body from `ea5d10f`, including the
+`if (mask)` guard on the SSE shift. Use the original fork with that
+guard for `before`, add only the two includes from the old
+`ScintillaInstrumentation.cmake` for `headers`, then include the old
+`ScintillaBraceAvx2.inc` for `dispatch`. Start with before, dispatch,
+headers, rotate left once every two rounds, reverse on odd rounds. Run
+`--storage-isa-benchmark` and keep the two chunked operations.
+
+The former dispatch was after both provider returns. These builds
+therefore execute the same source-level provider path. Forward medians
+were 291.68, 291.46 and 293.65 µs respectively. Reverse medians were
+1295.67, 1224.61 and 1312.75 µs. The previous 6% ICX increase did not
+recur and the reverse difference changed sign. This rules out a
+consistent extra execution of the AVX2 path. It does not identify a
+unique cause in the earlier run. The new reverse search traverses
+each provider span once and handles nested depth inside unstyled spans.
+It avoids the former extra provider lookup at each candidate.
+
+### Editor and release checks
+
+In the mixed-file pairs, median EOL stage times moved from 2.306 to
+1.800 ms on clang-cl and from 2.248 to 1.720 ms on ICX. Total times
+were 76.112 → 74.309 ms and 76.225 → 74.977 ms. For ASCII the same
+change moved total time from 69.107 to 71.005 ms and from 72.739 to
+73.199 ms. UTF-8 validation on the mixed corpus went from 2.910 to
+2.688 ms and from 2.918 to 2.644 ms. These observations cannot
+establish an overall editor speedup.
+
+The separate [channel and dedicated samples](highway/channels.csv)
+and [summary](highway/channel-summary.csv) used the
+[existing six-round protocol](ISA_CHANNELS.md#measuring). The four
+[images](highway/images.csv) predate the final depth widening, small
+loop adjustments and gradient decision. Both ISA builds used the same
+code for this run. Check startup, insert, edit, forward and reverse
+brace timings individually. For example, ICX contiguous paste was
+3.282 ms for the channel versus 3.483 ms dedicated, while the forward
+brace operation was 236.51 versus 213.23 µs. The dedicated images can
+change unrelated code generation. This does not justify an ISA-wide
+release choice.
+
+The MSVC wrappers and full suite ran, plus targeted clang-cl and ICX
+tests and standalone SIMD checks with MINGW64 and UCRT64 GCC/Clang and
+CLANG64. Disassembly with `llvm-objdump --demangle --disassemble` of
+`Text.cpp.obj` and `hwy/targets.cc.obj` showed no AES or PCLMUL and
+no AVX outside the target-specific symbols. MSVC emits a runtime test
+before LZCNT with a BSR fallback. Forcing supported SSE targets in the
+guard-page tests does not establish native operation without AVX2.
+
+On the desktop used for the final checks, the two Windows candidates passed the 26-archive checks and Unicode
+open, edit, save and restart with all nine plugins on a restricted PATH. The locked-plugin rehearsal
+then repeated with Base64 disabled, verifying the other eight plugins.
+[Upgrade and rollback log](highway/upgrade.txt) follows the
+[existing exercise](ISA_UPGRADE.md). Live latest was v0.6 with 24
+legacy ZIPs. Both v0.6 originals were downloaded via `gh`. The second
+hop used simulated metadata and a versioned local fixture.
+
+Keep [#315](https://github.com/missdeer/multipad4/issues/315) open for
+the remaining native and deployment checks.
+Native machines without AVX2 or AES/PCLMUL, native AVX-512, matched
+AMD runs for these kernels, a clean Windows installation without build
+tools and a published channel upgrade through the editor were unavailable.
+Do not switch release mode on this evidence.
