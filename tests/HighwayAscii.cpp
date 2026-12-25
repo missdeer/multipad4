@@ -10,7 +10,7 @@ namespace simd::HWY_NAMESPACE
 {
 namespace hn = hwy::HWY_NAMESPACE;
 
-bool ScanAscii(const uint8_t* bytes, size_t size)
+static bool ScanAsciiPrototype(const uint8_t* bytes, size_t size)
 {
     const hn::ScalableTag<uint8_t> d;
     const size_t lanes = hn::Lanes(d);
@@ -49,10 +49,10 @@ namespace simd
 {
 namespace
 {
-HWY_EXPORT(ScanAscii);
+HWY_EXPORT(ScanAsciiPrototype);
 bool IsAsciiHighway(std::string_view text)
 {
-    return HWY_DYNAMIC_DISPATCH(ScanAscii)(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+    return HWY_DYNAMIC_DISPATCH(ScanAsciiPrototype)(reinterpret_cast<const uint8_t*>(text.data()), text.size());
 }
 
 using Clock = std::chrono::steady_clock;
