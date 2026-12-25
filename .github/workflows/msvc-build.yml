@@ -7,6 +7,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      highway:
+        type: boolean
+        description: Compare clang-cl and ICX kernels and dedicated AVX512 packages together on native AMD hardware
+        default: false
       specialized:
         type: boolean
         description: Include dedicated AVX2 and AVX512 regression builds
@@ -27,7 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        simd: ${{ fromJSON((inputs.specialized || (startsWith(github.ref, 'refs/tags/') && vars.MULTIPAD4_RELEASE_MODE != 'channels')) && '["SSE4.2","AVX2","AVX512"]' || '["SSE4.2"]') }}
+        exclude: ${{ fromJSON(inputs.highway && '[{"toolchain":{"name":"MSVC","id":"msvc","cc":"cl","cxx":"cl","rc":"rc"}}]' || '[]') }}
+        simd: ${{ fromJSON(inputs.highway && '["SSE4.2","AVX512"]' || (inputs.specialized || (startsWith(github.ref, 'refs/tags/') && vars.MULTIPAD4_RELEASE_MODE != 'channels')) && '["SSE4.2","AVX2","AVX512"]' || '["SSE4.2"]') }}
         toolchain:
           - { name: MSVC, id: msvc, cc: cl, cxx: cl, rc: rc }
           - { name: Clang-CL, id: clang-cl, cc: clang-cl, cxx: clang-cl, rc: llvm-rc }
@@ -82,6 +87,7 @@ jobs:
           if errorlevel 1 exit /b 1
 
       - name: Check SIMD runner capabilities
+        if: ${{ !inputs.highway }}
         id: simd
         shell: pwsh
         run: |
@@ -133,7 +139,7 @@ jobs:
           if errorlevel 1 exit /b 1
 
       - name: Keep CTest diagnostics
-        if: always() && steps.simd.outputs.supported == 'true'
+        if: failure() && steps.simd.outputs.supported == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: diagnostics-${{ matrix.toolchain.id }}-${{ matrix.simd }}
@@ -204,8 +210,28 @@ jobs:
             cmake-${{ matrix.toolchain.id }}-build/plugins/Matepath/Matepath.License.txt
           if-no-files-found: error
 
+      # Save the clean editor and test images before linking the optional one-kernel reader.
+      - name: Prepare Highway measurement executables
+        if: inputs.highway
+        shell: cmd
+        run: |
+          if "${{ matrix.toolchain.id }}"=="oneapi" (
+            call "C:\Program Files (x86)\Intel\oneAPI\compiler\latest\env\vars.bat" vs2022
+            if errorlevel 1 exit /b 1
+          )
+          python tools/isa-benchmark/highway/Prepare.py ${{ matrix.toolchain.id }} ${{ matrix.simd }}
+
+      - name: Upload Highway measurement tools
+        if: inputs.highway
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: highway-${{ matrix.toolchain.id }}-${{ matrix.simd }}
+          path: highway-tools/
+          retention-days: 3
+          if-no-files-found: error
+
       - name: Build channel candidate after uploading the ordinary build
-        if: matrix.simd == 'SSE4.2' && matrix.toolchain.id != 'msvc'
+        if: inputs.highway != true && matrix.simd == 'SSE4.2' && matrix.toolchain.id != 'msvc'
         shell: cmd
         run: |
           if "${{ matrix.toolchain.id }}"=="oneapi" (
@@ -221,7 +247,7 @@ jobs:
           if errorlevel 1 exit /b 1
 
       - name: Upload channel candidate
-        if: matrix.simd == 'SSE4.2' && matrix.toolchain.id != 'msvc'
+        if: inputs.highway != true && matrix.simd == 'SSE4.2' && matrix.toolchain.id != 'msvc'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: channel-${{ matrix.toolchain.id }}
@@ -229,7 +255,7 @@ jobs:
           if-no-files-found: error
 
       - name: Keep comparison tools separate from the channel archives
-        if: matrix.simd == 'SSE4.2' && matrix.toolchain.id != 'msvc' && !startsWith(github.ref, 'refs/tags/')
+        if: inputs.highway != true && matrix.simd == 'SSE4.2' && matrix.toolchain.id != 'msvc' && !startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tools-${{ matrix.toolchain.id }}
@@ -243,6 +269,7 @@ jobs:
           if-no-files-found: error
 
   mingw:
+    if: ${{ !inputs.highway }}
     name: ${{ matrix.toolchain.name }} x64 Release (${{ matrix.simd }})
     runs-on: windows-2022
     timeout-minutes: 45
@@ -384,6 +411,7 @@ jobs:
           if-no-files-found: error
 
   channels:
+    if: ${{ !inputs.highway }}
     name: Verify both channel packages and compatibility names
     needs: build
     runs-on: windows-2022
@@ -434,6 +462,50 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: channel-measurements
+          path: timings/
+          if-no-files-found: error
+
+  highway:
+    name: Measure both compilers on one AMD AVX-512 host
+    if: inputs.highway
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require native AMD and OS support for both dedicated images
+        run: |
+          New-Item -ItemType Directory timings | Out-Null
+          $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+          $cpu, "${{ github.sha }}", [Environment]::OSVersion.VersionString > timings/host.txt
+          $cpu
+          if ($cpu -notmatch 'AMD') { throw "AMD runner required" }
+          foreach ($name in 'Sse41','Sse42','Ssse3','Popcnt','Avx','Avx2','Fma','Bmi1','Bmi2','Lzcnt',
+                            'Avx512F','Avx512BW','Avx512CD','Avx512DQ','Avx512F+VL') {
+            $type = "System.Runtime.Intrinsics.X86.$name" -as [type]
+            if (!$type -or !$type::IsSupported) { throw "Native CPU/OS support missing for $name" }
+            "$name supported" >> timings/host.txt
+          }
+          $ecx = [System.Runtime.Intrinsics.X86.X86Base]::CpuId(1, 0).Item3
+          foreach ($bit in 22,29) {
+            if (!($ecx -band (1 -shl $bit))) { throw "Required CPU flag missing: $bit" }
+          }
+          'MOVBE and F16C supported' >> timings/host.txt
+      - name: Exercise all four archives and run matched comparisons
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ github.run_id }}" --pattern "multipad4-*-x64-*" --pattern "highway-*" --dir tmp/inputs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/isa-benchmark/highway/Hosted.py
+      - name: Keep samples, target selection, tests and image identities
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: highway-measurements
           path: timings/
           if-no-files-found: error
 
