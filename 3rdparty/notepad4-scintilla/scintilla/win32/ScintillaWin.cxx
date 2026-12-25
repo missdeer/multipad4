@@ -101,6 +101,9 @@ Used by VSCode, Atom etc.
 #include "WinTypes.h"
 #include "PlatWin.h"
 #include "SurfaceD2D.h"
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+#include "GpuWakeupTest.h"
+#endif
 #include "HanjaDic.h"
 #include "LaTeXInput.h"
 
@@ -520,6 +523,7 @@ struct RenderTargets {
 	ComPtr<ID2D1DeviceContext> pDeviceContext;
 #endif
 	bool valid = true;
+	bool software = false;
 	[[nodiscard]] ID2D1RenderTarget *RenderTarget() const noexcept {
 		if (pHwndRT)
 			return pHwndRT.Get();
@@ -548,7 +552,7 @@ struct DirectDevice {
 	ComPtr<IDXGIDevice> pDXGIDevice;
 
 	void Release() noexcept;
-	HRESULT CreateDevice() noexcept;
+	HRESULT CreateDevice(bool software) noexcept;
 };
 
 void DirectDevice::Release() noexcept {
@@ -557,12 +561,12 @@ void DirectDevice::Release() noexcept {
 	pDXGIDevice = nullptr;
 }
 
-HRESULT DirectDevice::CreateDevice() noexcept {
+HRESULT DirectDevice::CreateDevice(bool software) noexcept {
 	if (pDirect2DDevice) {	// Must be released before creation
 		return E_FAIL;
 	}
 
-	HRESULT hr = CreateD3D(pDirect3DDevice);
+	HRESULT hr = CreateD3D(pDirect3DDevice, software);
 	if (FAILED(hr)) {
 		return hr;
 	}
@@ -670,6 +674,14 @@ class ScintillaWin final :
 	void EnsureRenderTarget(HDC hdc) noexcept;
 	void DropRenderTarget() noexcept {
 		targets.Release();
+	}
+	void DropRenderDevice() noexcept {
+		DropRenderTarget();
+#if _WIN32_WINNT >= _WIN32_WINNT_WIN7
+		pDXGISwapChain = nullptr;
+		device.Release();
+#endif
+		targets.software = false;
 	}
 	[[nodiscard]] HWND MainHWND() const noexcept {
 		return HwndFromWindow(wMain);
@@ -921,6 +933,8 @@ ScintillaWin::ScintillaWin(HWND hwnd) noexcept {
 }
 
 ScintillaWin::~ScintillaWin() {
+	if (technology != Technology::Default)
+		D2DWindowChanged(false);
 	if (sysCaretBitmap) {
 		::DeleteObject(sysCaretBitmap);
 	}
@@ -941,6 +955,10 @@ namespace {
 
 HRESULT CreateHwndRenderTarget(const D2D1_RENDER_TARGET_PROPERTIES *renderTargetProperties,
 	const D2D1_HWND_RENDER_TARGET_PROPERTIES *hwndRenderTargetProperties, HwndRenderTarget &hwndRT) noexcept {
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+	if (gpuWakeupTest::failSoftware && renderTargetProperties->type == D2D1_RENDER_TARGET_TYPE_SOFTWARE)
+		return E_FAIL;
+#endif
 	return pD2DFactory->CreateHwndRenderTarget(renderTargetProperties, hwndRenderTargetProperties, hwndRT.ReleaseAndGetAddressOf());
 }
 
@@ -1002,7 +1020,7 @@ HRESULT ScintillaWin::Create3D() noexcept {
 	targets.Release();
 	pDXGISwapChain = nullptr;
 	device.Release();
-	const HRESULT hr = device.CreateDevice();
+	const HRESULT hr = device.CreateDevice(targets.software);
 	if (FAILED(hr)) {
 		device.Release();
 	}
@@ -1013,11 +1031,11 @@ HRESULT ScintillaWin::Create3D() noexcept {
 void ScintillaWin::CreateRenderTarget() noexcept {
 	HWND hw = MainHWND();
 
-	// Create a Direct2D render target.
+	const auto type = targets.software ? D2D1_RENDER_TARGET_TYPE_SOFTWARE : D2D1_RENDER_TARGET_TYPE_DEFAULT;
 
 	if (technology == Technology::DirectWriteDC) {
 		const D2D1_RENDER_TARGET_PROPERTIES drtp = D2D1::RenderTargetProperties(
-			D2D1_RENDER_TARGET_TYPE_DEFAULT,
+			type,
 			{ DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE },
 			dpiDefault, dpiDefault);
 
@@ -1053,7 +1071,7 @@ void ScintillaWin::CreateRenderTarget() noexcept {
 		const RECT rc = GetClientRect(hw);
 
 		const D2D1_RENDER_TARGET_PROPERTIES drtp = D2D1::RenderTargetProperties(
-			D2D1_RENDER_TARGET_TYPE_DEFAULT,
+			type,
 			{ DXGI_FORMAT_UNKNOWN, D2D1_ALPHA_MODE_UNKNOWN },
 			dpiDefault, dpiDefault);
 
@@ -1153,7 +1171,18 @@ void ScintillaWin::EnsureRenderTarget(HDC hdc) noexcept {
 		targets.valid = true;
 	}
 	if (!targets.RenderTarget()) {
+#if _WIN32_WINNT >= _WIN32_WINNT_WIN7
+		// A cached D3D device keeps its driver type across swap-chain retries.
+		if (!device.pDirect2DDevice)
+#endif
+			targets.software = targets.software || !GPUWakeupComplete();
 		CreateRenderTarget();
+		if (targets.software && !targets.RenderTarget()) {
+			DropRenderDevice();
+			CreateRenderTarget();
+		}
+		if (!targets.software && targets.RenderTarget())
+			DefaultRenderTargetCreated();
 		// Pixmaps were created to be compatible with previous render target so
 		// need to be recreated.
 		DropGraphics();
@@ -1392,6 +1421,12 @@ bool ScintillaWin::PaintDC(HDC hdc) {
 			surfaceWindow->Release();
 		}
 	} else {
+		if (targets.software && GPUWakeupComplete()) {
+			// A new back buffer needs a full paint, even for a caret-only update.
+			if (!paintingAllText)
+				return false;
+			DropRenderDevice();
+		}
 		// RefreshStyleData may set scroll bars and resize the window.
 		// Avoid issues resizing inside Paint when calling IDXGISwapChain1->ResizeBuffers
 		// with committed resources by refreshing the style data first.
@@ -1421,6 +1456,14 @@ bool ScintillaWin::PaintDC(HDC hdc) {
 					}
 				}
 #endif
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+				using gpuWakeupTest::PaintResult;
+				gpuWakeupTest::painted = FAILED(hr) ? PaintResult::Failed :
+					(targets.software ? PaintResult::Software : PaintResult::Default);
+				gpuWakeupTest::fullPaint = rcPaint.Contains(GetClientRectangle());
+#endif
+				if (targets.software)
+					StartGPUWakeup();
 			}
 		}
 	}
@@ -2441,7 +2484,9 @@ sptr_t ScintillaWin::SciMessage(Message iMessage, uptr_t wParam, sptr_t lParam) 
 				} else {
 					bidirectional = Bidirectional::Disabled;
 				}
-				DropRenderTarget();
+				if (technology == Technology::Default || technologyNew == Technology::Default)
+					D2DWindowChanged(technologyNew != Technology::Default);
+				DropRenderDevice();
 				view.bufferedDraw = technologyNew == Technology::Default;
 				technology = technologyNew;
 				// Invalidate all cached information including layout.
@@ -4568,8 +4613,8 @@ void ScintillaWin::CTPaint(HWND hWnd) {
 		const RECT rc = GetClientRect(hWnd);
 		// Create a Direct2D render target.
 
-		const D2D1_RENDER_TARGET_PROPERTIES drtp = D2D1::RenderTargetProperties(
-			D2D1_RENDER_TARGET_TYPE_DEFAULT,
+		auto drtp = D2D1::RenderTargetProperties(
+			GPUWakeupComplete() ? D2D1_RENDER_TARGET_TYPE_DEFAULT : D2D1_RENDER_TARGET_TYPE_SOFTWARE,
 			{ DXGI_FORMAT_UNKNOWN, D2D1_ALPHA_MODE_UNKNOWN },
 			dpiDefault, dpiDefault);
 
@@ -4581,8 +4626,16 @@ void ScintillaWin::CTPaint(HWND hWnd) {
 			GetSizeUFromRect(rc),
 			presentOptions);
 
-		const HRESULT hr = CreateHwndRenderTarget(&drtp, &dhrtp, pCTRenderTarget);
-		if (!SUCCEEDED(hr)) {
+		HRESULT hr = CreateHwndRenderTarget(&drtp, &dhrtp, pCTRenderTarget);
+		if (FAILED(hr) && drtp.type == D2D1_RENDER_TARGET_TYPE_SOFTWARE) {
+			drtp.type = D2D1_RENDER_TARGET_TYPE_DEFAULT;
+			hr = CreateHwndRenderTarget(&drtp, &dhrtp, pCTRenderTarget);
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+			if (SUCCEEDED(hr))
+				++gpuWakeupTest::popupFallbacks;
+#endif
+		}
+		if (FAILED(hr)) {
 			surfaceWindow->Release();
 			return;
 		}

@@ -28,12 +28,14 @@
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <atomic>
 //#include <mutex>
 
 #include <windows.h>
 #include <windowsx.h>
 #include <shlwapi.h>
 
+#include "ParallelSupport.h"
 #include "ScintillaTypes.h"
 #include "ILexer.h"
 
@@ -50,6 +52,9 @@
 #include "WinTypes.h"
 #include "PlatWin.h"
 #include "SurfaceD2D.h"
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+#include "GpuWakeupTest.h"
+#endif
 
 using namespace Scintilla;
 using namespace Scintilla::Internal;
@@ -66,6 +71,38 @@ D2D1_DRAW_TEXT_OPTIONS d2dDrawTextOptions = D2D1_DRAW_TEXT_OPTIONS_NONE;
 HMODULE hDLLD2D {};
 HMODULE hDLLDWrite {};
 
+using D2D1CreateFactorySig = HRESULT(WINAPI *)(D2D1_FACTORY_TYPE factoryType, REFIID riid,
+	CONST D2D1_FACTORY_OPTIONS *pFactoryOptions, void **factory);
+
+PTP_WORK gpuWakeupWork {};
+std::atomic_bool gpuWakeupComplete {};
+NativeMutex gpuWakeupMutex;
+unsigned d2dWindowCount = 0;
+ID2D1DCRenderTarget *gpuWakeupTarget = nullptr;
+
+void CALLBACK WakeupGPU(PTP_CALLBACK_INSTANCE, void *, PTP_WORK) noexcept {
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+	if (gpuWakeupTest::resume)
+		::WaitForSingleObject(gpuWakeupTest::resume, 10000);
+#endif
+	// The editor's single-threaded factory belongs to the UI thread.
+	const auto createFactory = DLLFunction<D2D1CreateFactorySig>(hDLLD2D, "D2D1CreateFactory");
+	ComPtr<ID2D1Factory> factory;
+	DCRenderTarget target;
+	if (createFactory && SUCCEEDED(createFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, __uuidof(ID2D1Factory),
+		nullptr, AsPPVArgs(factory.GetAddressOf())))) {
+		const auto properties = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+			{ DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE }, dpiDefault, dpiDefault);
+		factory->CreateDCRenderTarget(&properties, target.GetAddressOf());
+	}
+	// The last editor may have closed or switched to GDI during driver initialization.
+	const LockGuard guard(gpuWakeupMutex);
+	if (d2dWindowCount)
+		gpuWakeupTarget = target.Detach();
+	// Even if the probe failed, resume normal device selection and its fallbacks.
+	gpuWakeupComplete.store(true, std::memory_order_release);
+}
+
 #if _WIN32_WINNT >= _WIN32_WINNT_WIN7
 HMODULE hDLLD3D{};
 PFN_D3D11_CREATE_DEVICE fnDCD {};
@@ -81,8 +118,6 @@ void LoadD2DOnce() noexcept
 	// that KB2533623 has been installed so LoadLibraryEx can be called
 	// with LOAD_LIBRARY_SEARCH_SYSTEM32.
 
-	using D2D1CreateFactorySig = HRESULT(WINAPI *)(D2D1_FACTORY_TYPE factoryType, REFIID riid,
-		CONST D2D1_FACTORY_OPTIONS *pFactoryOptions, IUnknown **factory) noexcept;
 	using DWriteCreateFactorySig = HRESULT(WINAPI *)(DWRITE_FACTORY_TYPE factoryType, REFIID iid,
 		IUnknown **factory) noexcept;
 
@@ -101,7 +136,7 @@ void LoadD2DOnce() noexcept
 				__uuidof(ID2D1Factory),
 #endif
 				nullptr,
-				reinterpret_cast<IUnknown**>(&pD2DFactory));
+				AsPPVArgs(&pD2DFactory));
 #else
 			D2D1_FACTORY_OPTIONS options = {};
 			options.debugLevel = D2D1_DEBUG_LEVEL_INFORMATION;
@@ -112,7 +147,7 @@ void LoadD2DOnce() noexcept
 				__uuidof(ID2D1Factory),
 #endif
 				&options,
-				reinterpret_cast<IUnknown**>(&pD2DFactory));
+				AsPPVArgs(&pD2DFactory));
 #endif
 		}
 	}
@@ -1709,7 +1744,7 @@ ID2D1Factory *pD2DFactory = nullptr;
 #endif
 
 #if _WIN32_WINNT >= _WIN32_WINNT_WIN7
-HRESULT CreateD3D(D3D11Device &device) noexcept {
+HRESULT CreateD3D(D3D11Device &device, bool software) noexcept {
 	device = nullptr;
 	if (!fnDCD) {
 		return E_FAIL;
@@ -1731,6 +1766,8 @@ HRESULT CreateD3D(D3D11Device &device) noexcept {
 	HRESULT hr = S_OK;
 	constexpr D3D_DRIVER_TYPE typesToTry[] = { D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP };
 	for (const D3D_DRIVER_TYPE type : typesToTry) {
+		if (software && type == D3D_DRIVER_TYPE_HARDWARE)
+			continue;
 		hr = fnDCD(nullptr,
 			type,
 			{},
@@ -1776,7 +1813,50 @@ bool LoadD2D() noexcept {
 	return pIDWriteFactory && pD2DFactory;
 }
 
+bool GPUWakeupComplete() noexcept {
+	return gpuWakeupComplete.load(std::memory_order_acquire);
+}
+
+void D2DWindowChanged(bool added) noexcept {
+	// Release COM resources outside the lock shared with the worker.
+	DCRenderTarget unused;
+	const LockGuard guard(gpuWakeupMutex);
+	if (added) {
+		++d2dWindowCount;
+	} else if (--d2dWindowCount == 0) {
+		unused.Attach(std::exchange(gpuWakeupTarget, nullptr));
+	}
+}
+
+void StartGPUWakeup() noexcept {
+	// All editor windows are painted on the application UI thread.
+	if (!gpuWakeupWork && !GPUWakeupComplete()) {
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+		++gpuWakeupTest::requests;
+#endif
+		gpuWakeupWork = ::CreateThreadpoolWork(WakeupGPU, nullptr, nullptr);
+		if (gpuWakeupWork)
+			::SubmitThreadpoolWork(gpuWakeupWork);
+		else
+			gpuWakeupComplete.store(true, std::memory_order_release);
+	}
+}
+
+void DefaultRenderTargetCreated() noexcept {
+	// A synchronous fallback already warmed the driver. Only a running worker may publish its own target.
+	if (!gpuWakeupWork)
+		gpuWakeupComplete.store(true, std::memory_order_release);
+	else if (GPUWakeupComplete())
+		ReleaseUnknown(gpuWakeupTarget);
+}
+
 void ReleaseD2D() noexcept {
+	if (gpuWakeupWork) {
+		::WaitForThreadpoolWorkCallbacks(gpuWakeupWork, TRUE);
+		::CloseThreadpoolWork(gpuWakeupWork);
+		gpuWakeupWork = nullptr;
+		ReleaseUnknown(gpuWakeupTarget);
+	}
 	ReleaseUnknown(gdiInterop);
 	ReleaseUnknown(pIDWriteFactory);
 	ReleaseUnknown(pD2DFactory);
@@ -1788,6 +1868,10 @@ void ReleaseD2D() noexcept {
 }
 
 HRESULT CreateDCRenderTarget(const D2D1_RENDER_TARGET_PROPERTIES *renderTargetProperties, DCRenderTarget &dcRT) noexcept {
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+	if (gpuWakeupTest::failSoftware && renderTargetProperties->type == D2D1_RENDER_TARGET_TYPE_SOFTWARE)
+		return E_FAIL;
+#endif
 	return pD2DFactory->CreateDCRenderTarget(renderTargetProperties, dcRT.ReleaseAndGetAddressOf());
 }
 
@@ -1848,3 +1932,10 @@ std::unique_ptr<Surface> Surface::Allocate(Technology technology) {
 }
 
 }
+
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+bool gpuWakeupTest::WaitForProbeAndCheckTarget() noexcept {
+	::WaitForThreadpoolWorkCallbacks(gpuWakeupWork, FALSE);
+	return gpuWakeupTarget != nullptr;
+}
+#endif

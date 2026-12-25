@@ -30,6 +30,8 @@ Source: https://github.com/zufuliu/notepad4 at commit `3fcfb70fd0d3c8802100c85f7
   `94f2fd3fabd9af0e02b881eeb1670bb19346297b` (2026-12-16), preserving MultiPad4's
   completion/calltip extensions and build-time instrumentation. The application,
   configuration catalogue and baseline exports remain at the original revision.
+- GPU warm-up adapts [Notepad4 59042c52](https://github.com/zufuliu/notepad4/commit/59042c52944ebabe544d16db815ba349f7c32ca7)
+  to share one background task across the process and keep render targets per window.
 - Scintilla/Lexilla license: `3rdparty/notepad4-scintilla/scintilla/License.txt`.
 - Additional upstream notices: `3rdparty/notepad4-scintilla/Notepad4-License.txt`.
 

@@ -50,6 +50,7 @@ foreach(scintilla_target IN LISTS scintilla_targets)
   target_link_libraries(${scintilla_target} PUBLIC imm32 ole32 oleaut32 gdi32 user32 shlwapi uxtheme)
 
   if(SCI_TEST_METRICS)
+    target_compile_definitions(${scintilla_target} PRIVATE MULTIPAD4_GPU_WAKEUP_TEST)
     target_include_directories(${scintilla_target} PRIVATE "${PROJECT_SOURCE_DIR}/tests")
     if(MULTIPAD4_LEXER_METRICS)
       target_compile_definitions(${scintilla_target} PUBLIC MULTIPAD4_LEXER_METRICS)
