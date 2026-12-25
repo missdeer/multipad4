@@ -78,12 +78,38 @@ int main(int argc, char** argv)
         Scintilla_ReleaseResources();
         return 0;
     }
+    if (scenario == "--no-worker")
+    {
+        failWork = true;
+        HWND editor = CreateEditor(SC_TECHNOLOGY_DIRECTWRITE, "no thread pool");
+        Require(Paint(editor) == PaintResult::Software && requests == 0);
+        Require(Paint(editor) == PaintResult::Default && requests == 0);
+        Require(DestroyWindow(editor));
+        Scintilla_ReleaseResources();
+        return 0;
+    }
     resume = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     Require(resume != nullptr);
     HWND gdi = CreateEditor(SC_TECHNOLOGY_DEFAULT, "GDI");
     Require(Paint(gdi) == PaintResult::None && requests == 0);
     HWND first = CreateEditor(SC_TECHNOLOGY_DIRECTWRITE, "close before completion");
+    abandonPaint = true;
+    Require(Paint(first) == PaintResult::None && requests == 0);
+    abandonPaint = false;
     Require(Paint(first) == PaintResult::Software && requests == 1);
+    if (scenario == "--early-default")
+    {
+        failSoftwareBind = true;
+        HWND second = CreateEditor(SC_TECHNOLOGY_DIRECTWRITEDC, "default before worker");
+        Require(Paint(second) == PaintResult::Default);
+        Require(DestroyWindow(first));
+        Require(SetEvent(resume));
+        Require(!WaitForProbeAndCheckTarget());
+        Require(DestroyWindow(second) && DestroyWindow(gdi));
+        Scintilla_ReleaseResources();
+        CloseHandle(resume);
+        return 0;
+    }
     if (scenario == "--close" || scenario == "--gdi")
     {
         if (scenario == "--close")
@@ -111,6 +137,8 @@ int main(int argc, char** argv)
     failSoftware = false;
     HWND second = CreateEditor(SC_TECHNOLOGY_DIRECTWRITEDC, "keep");
     HWND third = CreateEditor(SC_TECHNOLOGY_DIRECT_WRITE_1, "WARP");
+    HWND retry = CreateEditor(SC_TECHNOLOGY_DIRECT_WRITE_1, "failed hardware handoff");
+    Require(Paint(retry) == PaintResult::Software);
     HWND other = CreateEditor(SC_TECHNOLOGY_DIRECTWRITERETAIN, "switch");
     Require(Paint(second) == PaintResult::Software && Paint(third) == PaintResult::Software &&
             Paint(other) == PaintResult::Software && requests == 1);
@@ -132,12 +160,16 @@ int main(int argc, char** argv)
     fullPaint = false;
     SendMessageW(third, WM_PAINT, 0, 0);
     Require(painted == PaintResult::Default && fullPaint);
+    failSwapChain = true;
+    Require(Paint(retry) == PaintResult::Software);
+    failSwapChain = false;
+    Require(Paint(retry) == PaintResult::Software);
     Require(SendMessageW(second, SCI_GETANCHOR, 0, 0) == 1);
     Require(SendMessageW(second, SCI_GETCURRENTPOS, 0, 0) == 3);
     Require(SendMessageW(other, SCI_GETTECHNOLOGY, 0, 0) == SC_TECHNOLOGY_DEFAULT && Paint(other) == PaintResult::None);
     HWND late = CreateEditor(SC_TECHNOLOGY_DIRECTWRITE, "normal");
     Require(Paint(late) == PaintResult::Default && requests == 1);
-    for (HWND editor : {gdi, second, third, other, late})
+    for (HWND editor : {gdi, second, third, retry, other, late})
     {
         Require(DestroyWindow(editor));
     }

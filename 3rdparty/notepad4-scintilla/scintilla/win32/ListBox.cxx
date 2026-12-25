@@ -839,23 +839,23 @@ void ListBoxX::AllocateBitMap() {
 			GPUWakeupComplete() ? D2D1_RENDER_TARGET_TYPE_DEFAULT : D2D1_RENDER_TARGET_TYPE_SOFTWARE,
 			{ DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED });
 
-		HRESULT hr = CreateDCRenderTarget(&drtp, graphics.pBMDCTarget);
-		if (FAILED(hr) && drtp.type == D2D1_RENDER_TARGET_TYPE_SOFTWARE) {
+		const RECT rcExtent = { 0, 0, extent.cx, extent.cy };
+		const auto createAndBind = [&]() noexcept {
+			const HRESULT hr = CreateDCRenderTarget(&drtp, graphics.pBMDCTarget);
+			if (FAILED(hr) || !graphics.pBMDCTarget)
+				return false;
+			return SUCCEEDED(graphics.pBMDCTarget->BindDC(graphics.bm.DC(), &rcExtent));
+		};
+		bool ready = createAndBind();
+		if (!ready && drtp.type == D2D1_RENDER_TARGET_TYPE_SOFTWARE) {
 			drtp.type = D2D1_RENDER_TARGET_TYPE_DEFAULT;
-			hr = CreateDCRenderTarget(&drtp, graphics.pBMDCTarget);
+			ready = createAndBind();
 #ifdef MULTIPAD4_GPU_WAKEUP_TEST
-			if (SUCCEEDED(hr))
+			if (ready)
 				++gpuWakeupTest::popupFallbacks;
 #endif
 		}
-		if (FAILED(hr) || !graphics.pBMDCTarget) {
-			graphics.pixmapLine.reset();
-			return;
-		}
-
-		const RECT rcExtent = { 0, 0, extent.cx, extent.cy };
-		hr = graphics.pBMDCTarget->BindDC(graphics.bm.DC(), &rcExtent);
-		if (SUCCEEDED(hr)) {
+		if (ready) {
 			graphics.pixmapLine->Init(graphics.pBMDCTarget.Get(), GetID());
 		} else {
 			graphics.pixmapLine.reset();

@@ -523,7 +523,8 @@ struct RenderTargets {
 	ComPtr<ID2D1DeviceContext> pDeviceContext;
 #endif
 	bool valid = true;
-	bool software = false;
+	enum class Mode { Default, Warmup, Software };
+	Mode mode = Mode::Default;
 	[[nodiscard]] ID2D1RenderTarget *RenderTarget() const noexcept {
 		if (pHwndRT)
 			return pHwndRT.Get();
@@ -671,7 +672,7 @@ class ScintillaWin final :
 	HRESULT SetBackBuffer(IDXGISwapChain1 *pSwapChain) const noexcept;
 	HRESULT CreateSwapChain(HWND hwnd) noexcept;
 #endif
-	void EnsureRenderTarget(HDC hdc) noexcept;
+	bool EnsureRenderTarget(HDC hdc) noexcept;
 	void DropRenderTarget() noexcept {
 		targets.Release();
 	}
@@ -681,7 +682,7 @@ class ScintillaWin final :
 		pDXGISwapChain = nullptr;
 		device.Release();
 #endif
-		targets.software = false;
+		targets.mode = RenderTargets::Mode::Default;
 	}
 	[[nodiscard]] HWND MainHWND() const noexcept {
 		return HwndFromWindow(wMain);
@@ -1020,7 +1021,7 @@ HRESULT ScintillaWin::Create3D() noexcept {
 	targets.Release();
 	pDXGISwapChain = nullptr;
 	device.Release();
-	const HRESULT hr = device.CreateDevice(targets.software);
+	const HRESULT hr = device.CreateDevice(targets.mode != RenderTargets::Mode::Default);
 	if (FAILED(hr)) {
 		device.Release();
 	}
@@ -1031,7 +1032,7 @@ HRESULT ScintillaWin::Create3D() noexcept {
 void ScintillaWin::CreateRenderTarget() noexcept {
 	HWND hw = MainHWND();
 
-	const auto type = targets.software ? D2D1_RENDER_TARGET_TYPE_SOFTWARE : D2D1_RENDER_TARGET_TYPE_DEFAULT;
+	const auto type = targets.mode == RenderTargets::Mode::Default ? D2D1_RENDER_TARGET_TYPE_DEFAULT : D2D1_RENDER_TARGET_TYPE_SOFTWARE;
 
 	if (technology == Technology::DirectWriteDC) {
 		const D2D1_RENDER_TARGET_PROPERTIES drtp = D2D1::RenderTargetProperties(
@@ -1118,6 +1119,10 @@ HRESULT ScintillaWin::SetBackBuffer(IDXGISwapChain1 *pSwapChain) const noexcept 
 }
 
 HRESULT ScintillaWin::CreateSwapChain(HWND hwnd) noexcept {
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+	if (gpuWakeupTest::failSwapChain && targets.mode == RenderTargets::Mode::Default)
+		return E_FAIL;
+#endif
 	// Sets pDXGISwapChain but only when each call succeeds
 	// Needs pDXGIDevice, pDirect3DDevice
 	pDXGISwapChain = nullptr;
@@ -1165,37 +1170,42 @@ HRESULT ScintillaWin::CreateSwapChain(HWND hwnd) noexcept {
 }
 #endif // _WIN32_WINNT >= _WIN32_WINNT_WIN7
 
-void ScintillaWin::EnsureRenderTarget(HDC hdc) noexcept {
+bool ScintillaWin::EnsureRenderTarget(HDC hdc) noexcept {
+	using Mode = RenderTargets::Mode;
 	if (!targets.valid) {
 		DropRenderTarget();
 		targets.valid = true;
 	}
-	if (!targets.RenderTarget()) {
-#if _WIN32_WINNT >= _WIN32_WINNT_WIN7
-		// A cached D3D device keeps its driver type across swap-chain retries.
-		if (!device.pDirect2DDevice)
-#endif
-			targets.software = targets.software || !GPUWakeupComplete();
-		CreateRenderTarget();
-		if (targets.software && !targets.RenderTarget()) {
-			DropRenderDevice();
+	if (!targets.RenderTarget() && targets.mode == Mode::Default && !GPUWakeupComplete())
+		targets.mode = Mode::Warmup;
+	// Retry once with the other driver. Keep a working fallback across later paints.
+	for (int attempt = 0; attempt < 2; ++attempt) {
+		const bool create = !targets.RenderTarget();
+		if (create) {
 			CreateRenderTarget();
+			DropGraphics();
 		}
-		if (!targets.software && targets.RenderTarget())
-			DefaultRenderTargetCreated();
-		// Pixmaps were created to be compatible with previous render target so
-		// need to be recreated.
-		DropGraphics();
-	}
-
-	if ((technology == Technology::DirectWriteDC) && targets.pDCRT) {	// DC RenderTarget needs binding
-		const RECT rcWindow = GetClientRect(MainHWND());
-		const HRESULT hr = targets.pDCRT->BindDC(hdc, &rcWindow);
-		if (FAILED(hr)) {
-			//Platform::DebugPrintf("BindDC failed 0x%lx\n", hr);
-			DropRenderTarget();
+		if (targets.pDCRT) {
+			const RECT rcWindow = GetClientRect(MainHWND());
+			HRESULT hr = targets.pDCRT->BindDC(hdc, &rcWindow);
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+			if (gpuWakeupTest::failSoftwareBind && targets.mode != Mode::Default)
+				hr = E_FAIL;
+#endif
+			if (FAILED(hr))
+				DropRenderTarget();
 		}
+		if (targets.RenderTarget()) {
+			if (create && targets.mode == Mode::Default)
+				DefaultRenderTargetCreated();
+			return true;
+		}
+		const bool failedDefault = targets.mode == Mode::Default;
+		DropRenderDevice();
+		if (failedDefault && attempt == 0)
+			targets.mode = Mode::Software;
 	}
+	return false;
 }
 
 void ScintillaWin::DisplayCursor(Window::Cursor c) noexcept {
@@ -1421,19 +1431,20 @@ bool ScintillaWin::PaintDC(HDC hdc) {
 			surfaceWindow->Release();
 		}
 	} else {
-		if (targets.software && GPUWakeupComplete()) {
-			// A new back buffer needs a full paint, even for a caret-only update.
-			if (!paintingAllText)
-				return false;
+		const bool promote = targets.mode == RenderTargets::Mode::Warmup && GPUWakeupComplete();
+		// A new back buffer needs a full paint, even for a caret-only update.
+		if (!paintingAllText && (promote || !targets.RenderTarget() || !targets.valid))
+			return false;
+		if (promote)
 			DropRenderDevice();
-		}
 		// RefreshStyleData may set scroll bars and resize the window.
 		// Avoid issues resizing inside Paint when calling IDXGISwapChain1->ResizeBuffers
 		// with committed resources by refreshing the style data first.
 		RefreshStyleData();
 
 		//SetLayout(hdc, LAYOUT_BITMAPORIENTATIONPRESERVED);
-		EnsureRenderTarget(hdc);
+		if (!EnsureRenderTarget(hdc))
+			return false;
 		if (ID2D1RenderTarget *pRenderTarget = targets.RenderTarget()) {
 			const AutoSurface surfaceWindow(pRenderTarget, this);
 			if (surfaceWindow) {
@@ -1442,7 +1453,17 @@ bool ScintillaWin::PaintDC(HDC hdc) {
 				Paint(surfaceWindow, rcPaint);
 				surfaceWindow->Release();
 				const HRESULT hr = pRenderTarget->EndDraw();
-				if (hr == static_cast<HRESULT>(D2DERR_RECREATE_TARGET)) {
+				if (FAILED(hr)) {
+					DropRenderTarget();
+					return false;
+				}
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+				if (gpuWakeupTest::abandonPaint)
+					paintState = PaintState::abandoned;
+#endif
+				if (paintState == PaintState::abandoned)
+					return false;
+				if (!marginView.pixmapSelPattern || !marginView.pixmapSelPattern->Initialised()) {
 					DropRenderTarget();
 					return false;
 				}
@@ -1458,11 +1479,10 @@ bool ScintillaWin::PaintDC(HDC hdc) {
 #endif
 #ifdef MULTIPAD4_GPU_WAKEUP_TEST
 				using gpuWakeupTest::PaintResult;
-				gpuWakeupTest::painted = FAILED(hr) ? PaintResult::Failed :
-					(targets.software ? PaintResult::Software : PaintResult::Default);
+				gpuWakeupTest::painted = targets.mode == RenderTargets::Mode::Default ? PaintResult::Default : PaintResult::Software;
 				gpuWakeupTest::fullPaint = rcPaint.Contains(GetClientRectangle());
 #endif
-				if (targets.software)
+				if (targets.mode == RenderTargets::Mode::Warmup)
 					StartGPUWakeup();
 			}
 		}

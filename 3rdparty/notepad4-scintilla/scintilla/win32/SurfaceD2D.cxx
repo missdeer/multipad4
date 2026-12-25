@@ -97,7 +97,7 @@ void CALLBACK WakeupGPU(PTP_CALLBACK_INSTANCE, void *, PTP_WORK) noexcept {
 	}
 	// The last editor may have closed or switched to GDI during driver initialization.
 	const LockGuard guard(gpuWakeupMutex);
-	if (d2dWindowCount)
+	if (d2dWindowCount && !GPUWakeupComplete())
 		gpuWakeupTarget = target.Detach();
 	// Even if the probe failed, resume normal device selection and its fallbacks.
 	gpuWakeupComplete.store(true, std::memory_order_release);
@@ -1832,22 +1832,26 @@ void StartGPUWakeup() noexcept {
 	// All editor windows are painted on the application UI thread.
 	if (!gpuWakeupWork && !GPUWakeupComplete()) {
 #ifdef MULTIPAD4_GPU_WAKEUP_TEST
-		++gpuWakeupTest::requests;
+		if (!gpuWakeupTest::failWork)
 #endif
-		gpuWakeupWork = ::CreateThreadpoolWork(WakeupGPU, nullptr, nullptr);
-		if (gpuWakeupWork)
+			gpuWakeupWork = ::CreateThreadpoolWork(WakeupGPU, nullptr, nullptr);
+		if (gpuWakeupWork) {
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+			++gpuWakeupTest::requests;
+#endif
 			::SubmitThreadpoolWork(gpuWakeupWork);
-		else
+		} else {
 			gpuWakeupComplete.store(true, std::memory_order_release);
+		}
 	}
 }
 
 void DefaultRenderTargetCreated() noexcept {
-	// A synchronous fallback already warmed the driver. Only a running worker may publish its own target.
-	if (!gpuWakeupWork)
-		gpuWakeupComplete.store(true, std::memory_order_release);
-	else if (GPUWakeupComplete())
-		ReleaseUnknown(gpuWakeupTarget);
+	// A synchronous fallback can finish before the worker publishes its target.
+	DCRenderTarget unused;
+	const LockGuard guard(gpuWakeupMutex);
+	gpuWakeupComplete.store(true, std::memory_order_release);
+	unused.Attach(std::exchange(gpuWakeupTarget, nullptr));
 }
 
 void ReleaseD2D() noexcept {
@@ -1935,6 +1939,8 @@ std::unique_ptr<Surface> Surface::Allocate(Technology technology) {
 
 #ifdef MULTIPAD4_GPU_WAKEUP_TEST
 bool gpuWakeupTest::WaitForProbeAndCheckTarget() noexcept {
+	if (!gpuWakeupWork)
+		return false;
 	::WaitForThreadpoolWorkCallbacks(gpuWakeupWork, FALSE);
 	return gpuWakeupTarget != nullptr;
 }
