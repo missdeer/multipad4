@@ -1,6 +1,9 @@
 #include "SimdText.h"
 #include "SimdGraphics.h"
 #include "SimdUtf8.h"
+#ifdef MULTIPAD4_TEST_HIGHWAY
+#include "HighwayAscii.h"
+#endif
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -42,6 +45,9 @@ void Check(std::string_view text) {
     Require(countOnly.characters == characters && countOnly.column == initialColumn, "SIMD UTF-8 character count differs");
     bool ascii = std::all_of(text.begin(), text.end(), [](unsigned char c) { return c < 128; });
     Require(simd::IsAscii(text) == ascii, "SIMD ASCII detection differs");
+#ifdef MULTIPAD4_TEST_HIGHWAY
+    simd::CheckHighwayAscii(text, ascii);
+#endif
     bool utf8 = text.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0) != 0;
     Require(simd::IsValidUtf8(text) == utf8, "SIMD UTF-8 differs from strict Windows validation");
     Require(simd::IsValidUtf8BaselineForTest(text) == utf8, "Baseline UTF-8 differs from strict Windows validation");
@@ -52,8 +58,17 @@ void Check(std::string_view text) {
     simd::DetectIndentation(text);
     simd::DetectUtf16(text);
 }
-int main() {
+int main(int argc, [[maybe_unused]] char** argv)
+{
     try {
+#ifdef MULTIPAD4_TEST_HIGHWAY
+        if (argc == 2 && std::string_view(argv[1]) == "--benchmark-ascii")
+        {
+            simd::BenchmarkHighwayAscii();
+            return 0;
+        }
+#endif
+        Require(argc == 1, "Unexpected arguments. --benchmark-ascii requires MULTIPAD4_TEST_HIGHWAY=ON.");
         constexpr unsigned leaf1 = (1u << 26) | (1u << 27) | (1u << 28) | (1u << 12);
         constexpr unsigned leaf7 = (1u << 3) | (1u << 5) | (1u << 8);
         Require(simd::SupportsAvx2Utf8(leaf1, leaf7, 6), "AVX2 capabilities rejected");
@@ -84,6 +99,10 @@ int main() {
                     if (variant == 0) c = value & 1 ? '\r' : '\n';
                     if (variant == 1) c = static_cast<char>(value);
                     if (variant == 2) c = " \r\n\txyz"[value % 7];
+                }
+                if (variant == 3 && size)
+                {
+                    text.back() = '\x80';
                 }
                 // Both ends abut inaccessible pages in separate runs.
                 for (char* target : {memory + page, memory + 2 * page - size}) {

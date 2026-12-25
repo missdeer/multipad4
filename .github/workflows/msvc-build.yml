@@ -72,8 +72,9 @@ jobs:
           cmake --build cmake-${{ matrix.toolchain.id }}-build --target multipad4 --parallel 2
           if errorlevel 1 exit /b 1
 
-      - name: Run supported SIMD boundary checks
-        if: matrix.toolchain.id == 'msvc'
+      - name: Check SIMD runner capabilities
+        id: simd
+        if: matrix.toolchain.id == 'msvc' || matrix.simd == 'SSE4.2'
         shell: pwsh
         run: |
           $isa = '${{ matrix.simd }}'
@@ -95,13 +96,22 @@ jobs:
             Write-Host "::notice::Skipping $isa execution: unsupported CPU/OS/runtime capabilities: $($missing -join ', ')"
             exit 0
           }
-          $directory = 'cmake-msvc-simd-tests-build'
-          cmake -S . -B $directory -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_RC_COMPILER=rc -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DMULTIPAD4_SIMD=$isa"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build $directory --target simd_tests --parallel 2
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --test-dir $directory --output-on-failure --no-tests=error -R '^simd_boundaries$'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          'supported=true' >> $env:GITHUB_OUTPUT
+
+      - name: Run supported SIMD boundary checks
+        if: steps.simd.outputs.supported == 'true'
+        shell: cmd
+        run: |
+          if "${{ matrix.toolchain.id }}"=="oneapi" (
+            call "C:\Program Files (x86)\Intel\oneAPI\compiler\latest\env\vars.bat" vs2022
+            if errorlevel 1 exit /b 1
+          )
+          cmake -S . -B cmake-simd-tests-build -G Ninja -DCMAKE_C_COMPILER=${{ matrix.toolchain.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.toolchain.cxx }} -DCMAKE_RC_COMPILER=${{ matrix.toolchain.rc }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DMULTIPAD4_SIMD=${{ matrix.simd }}" -DMULTIPAD4_TEST_HIGHWAY=${{ matrix.simd == 'SSE4.2' }}
+          if errorlevel 1 exit /b 1
+          cmake --build cmake-simd-tests-build --target simd_tests --parallel 2
+          if errorlevel 1 exit /b 1
+          ctest --test-dir cmake-simd-tests-build --verbose --no-tests=error -R "^simd_boundaries$"
+          if errorlevel 1 exit /b 1
 
       - name: Include Intel runtime libraries
         if: matrix.toolchain.id == 'oneapi'

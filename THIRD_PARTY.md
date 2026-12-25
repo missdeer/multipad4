@@ -20,6 +20,15 @@ notices and the search-result lexer's GPL-2.0-or-later notice.
   [GPLv3 sections 1, 5 and 6](https://www.gnu.org/licenses/gpl-3.0.html)
   [Package workflow](.github/workflows/msvc-build.yml)
 
+## Google Highway
+
+The optional `MULTIPAD4_TEST_HIGHWAY` comparison statically links
+[Highway 1.4.0](https://github.com/google/highway/tree/2607d3b5b0113992fe84d3848859eae13b3b52c1)
+into `simd_tests.exe`. The upstream [license](https://github.com/google/highway/blob/2607d3b5b0113992fe84d3848859eae13b3b52c1/LICENSE)
+offers Apache-2.0 or BSD-3-Clause for the library. Contrib is disabled.
+Distribute the generated `Highway.License.txt` with any binary that links it.
+The editor, helper and plugin packages do not contain Highway.
+
 ## notepad4 and its Scintilla fork
 
 Source: https://github.com/zufuliu/notepad4 at commit `3fcfb70fd0d3c8802100c85f7293ccb326aa8b64` (copied from the user-provided `tmp/notepad4` checkout).
