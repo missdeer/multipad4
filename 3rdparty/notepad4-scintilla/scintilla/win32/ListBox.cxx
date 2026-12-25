@@ -49,6 +49,9 @@
 #include "WinTypes.h"
 #include "PlatWin.h"
 #include "SurfaceD2D.h"
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+#include "GpuWakeupTest.h"
+#endif
 #include "PopupText.h"
 
 using namespace Scintilla;
@@ -832,19 +835,30 @@ void ListBoxX::AllocateBitMap() {
 		// 	return;
 		// }
 
-		const D2D1_RENDER_TARGET_PROPERTIES drtp = D2D1::RenderTargetProperties(
-			D2D1_RENDER_TARGET_TYPE_DEFAULT,
+		auto drtp = D2D1::RenderTargetProperties(
+			GPUWakeupComplete() ? D2D1_RENDER_TARGET_TYPE_DEFAULT : D2D1_RENDER_TARGET_TYPE_SOFTWARE,
 			{ DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED });
 
-		HRESULT hr = CreateDCRenderTarget(&drtp, graphics.pBMDCTarget);
-		if (FAILED(hr) || !graphics.pBMDCTarget) {
-			return;
-		}
-
 		const RECT rcExtent = { 0, 0, extent.cx, extent.cy };
-		hr = graphics.pBMDCTarget->BindDC(graphics.bm.DC(), &rcExtent);
-		if (SUCCEEDED(hr)) {
+		const auto createAndBind = [&]() noexcept {
+			const HRESULT hr = CreateDCRenderTarget(&drtp, graphics.pBMDCTarget);
+			if (FAILED(hr) || !graphics.pBMDCTarget)
+				return false;
+			return SUCCEEDED(graphics.pBMDCTarget->BindDC(graphics.bm.DC(), &rcExtent));
+		};
+		bool ready = createAndBind();
+		if (!ready && drtp.type == D2D1_RENDER_TARGET_TYPE_SOFTWARE) {
+			drtp.type = D2D1_RENDER_TARGET_TYPE_DEFAULT;
+			ready = createAndBind();
+#ifdef MULTIPAD4_GPU_WAKEUP_TEST
+			if (ready)
+				++gpuWakeupTest::popupFallbacks;
+#endif
+		}
+		if (ready) {
 			graphics.pixmapLine->Init(graphics.pBMDCTarget.Get(), GetID());
+		} else {
+			graphics.pixmapLine.reset();
 		}
 		return;
 	}

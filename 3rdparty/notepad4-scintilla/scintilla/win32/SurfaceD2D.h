@@ -10,6 +10,10 @@ namespace Scintilla::Internal {
 
 extern bool LoadD2D() noexcept;
 extern void ReleaseD2D() noexcept;
+bool GPUWakeupComplete() noexcept;
+void D2DWindowChanged(bool added) noexcept;
+void StartGPUWakeup() noexcept;
+void DefaultRenderTargetCreated() noexcept;
 
 using DCRenderTarget = ComPtr<ID2D1DCRenderTarget>;
 HRESULT CreateDCRenderTarget(const D2D1_RENDER_TARGET_PROPERTIES *renderTargetProperties, DCRenderTarget &dcRT) noexcept;
@@ -19,7 +23,7 @@ extern ID2D1Factory1 *pD2DFactory;
 extern IDWriteFactory1 *pIDWriteFactory;
 
 using D3D11Device = ComPtr<ID3D11Device1>;
-extern HRESULT CreateD3D(D3D11Device &device) noexcept;
+extern HRESULT CreateD3D(D3D11Device &device, bool software) noexcept;
 
 using WriteRenderingParams = ComPtr<IDWriteRenderingParams1>;
 
