@@ -115,6 +115,10 @@ jobs:
             if errorlevel 1 exit /b 1
           )
           set "BUILD=cmake-${{ matrix.toolchain.id }}-build"
+          rem CI's user profile can have an 8.3 alias. Compare paths against a canonical test directory.
+          set "TEMP=%CD%\%BUILD%\test-temp"
+          set "TMP=%TEMP%"
+          if not exist "%TEMP%" mkdir "%TEMP%"
           if "${{ matrix.simd }}"=="SSE4.2" (
             cmake --build "%BUILD%" --parallel 3
             if errorlevel 1 exit /b 1
@@ -222,6 +226,20 @@ jobs:
         with:
           name: channel-${{ matrix.toolchain.id }}
           path: candidate/
+          if-no-files-found: error
+
+      - name: Keep comparison tools separate from the channel archives
+        if: matrix.simd == 'SSE4.2' && matrix.toolchain.id != 'msvc' && !startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tools-${{ matrix.toolchain.id }}
+          retention-days: 3
+          path: |
+            cmake-${{ matrix.toolchain.id }}-build/multipad4-tests.exe
+            cmake-${{ matrix.toolchain.id }}-build/simd_tests.exe
+            cmake-${{ matrix.toolchain.id }}-build/Highway.License.txt
+            cmake-${{ matrix.toolchain.id }}-build/fileio_tests.exe
+            cmake-${{ matrix.toolchain.id }}-build/literal_search_tests.exe
           if-no-files-found: error
 
   mingw:
@@ -388,6 +406,36 @@ jobs:
             python tools/smoke_package.py "release-assets/$name.zip"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+
+      - name: Compare both channels on the same CPU
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ github.run_id }}" --name tools-clang-cl --name tools-oneapi --dir compare
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory timings
+          Get-CimInstance Win32_Processor | Select-Object -ExpandProperty Name > timings/host.txt
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version >> timings/host.txt
+          "${{ github.sha }}" >> timings/host.txt
+          $variants = foreach ($id in 'clang-cl', 'oneapi') {
+            $name = if ($id -eq 'oneapi') { 'multipad4-x64-intel' } else { 'multipad4-x64' }
+            $dir = "compare/tools-$id"
+            Expand-Archive "release-assets/$name.zip" -DestinationPath $dir
+            & "$dir/simd_tests.exe" *> "timings/$id.txt"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            "$dir=release-assets/$name.zip"
+          }
+          python tools/isa-benchmark/MeasureChannels.py timings/results.csv @variants > timings/images.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Keep paired samples and target diagnostics
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: channel-measurements
+          path: timings/
+          if-no-files-found: error
 
   release:
     name: Publish GitHub Release

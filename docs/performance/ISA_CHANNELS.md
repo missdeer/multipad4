@@ -89,3 +89,74 @@ log. The poll interval is 10 ms. EXE readiness excludes extraction. Timings
 are warm-cache microseconds. Peak working set covers each process, including
 setup, validation and all its samples. The measurements do not cover
 physical display latency, OS clipboard transfer, IME or monitor changes.
+
+## Local comparison, December 25, 2026
+
+Source `906d540`, Windows 11 Pro 10.0.26300, Intel Core i9-12900HK,
+clang-cl 24.0.0git and ICX 2026.2.0. CMake 3.31.2, Ninja, x64 Release
+`/O2 /Ob2 /DNDEBUG`, IPO off. Set `MULTIPAD4_BUILD_CONFIGURATION=Release`
+in the environment and run the local configure and build wrappers from
+each source tree. For the dedicated copies use `MULTIPAD4_SIMD=AVX2`
+and an empty update channel. For the two SSE4.2 channel builds enable
+`MULTIPAD4_TEST_HIGHWAY=ON` for the separate ASCII test. The measured scan
+command uses only production functions and the forced UTF-8 reference.
+No other benchmark, build or test was running during collection.
+
+The [3,024 samples](isa-channels/samples.csv) give the exact process order
+and include the reference reads. [Medians and nearest-rank p95](isa-channels/summary.csv)
+use 30 observations per read or loader stage, six elsewhere. For six
+observations p95 is the maximum. Within a batch, the recorded latency is
+the average per operation. [Hashes and sizes](isa-channels/images.csv)
+identify the four archives and every measured executable.
+[Target reports](isa-channels/targets.txt) cover the three baseline compilers.
+AVX2 was selected. Higher Highway targets were skipped on this CPU.
+
+| Median, µs | clang-cl baseline | clang-cl AVX2 | ICX baseline | ICX AVX2 |
+| --- | ---: | ---: | ---: | ---: |
+| Startup, file ready | 516508 | 501880 | 549856 | 552971 |
+| 1 MiB ASCII | 34.76 | 29.57 | 34.40 | 26.99 |
+| 1 MiB line endings | 151.04 | 88.41 | 140.42 | 80.78 |
+| 1 MiB mixed UTF-8, production | 216.38 | 235.92 | 234.76 | 210.39 |
+| 32 MiB ASCII ReadChunks | 24122 | 22546 | 20484 | 21643 |
+| 32 MiB mixed ReadChunks | 28150 | 27132 | 26970 | 28658 |
+| ASCII load through redraw | 72667 | 67981 | 68467 | 67798 |
+| Mixed load through redraw | 72925 | 69763 | 72892 | 70796 |
+| Mixed load, EOL stage | 2135 | 1768 | 2197 | 1450 |
+| Contiguous insertion | 3068 | 3658 | 3691 | 3673 |
+| Contiguous short edit pair | 1.63 | 1.75 | 1.72 | 1.80 |
+| Contiguous brace forward | 759.58 | 273.56 | 425.91 | 268.46 |
+| Gap brace forward | 782.69 | 272.71 | 429.21 | 291.78 |
+| Chunked brace forward | 301.14 | 282.05 | 307.58 | 293.76 |
+| Chunked brace reverse | 1371.71 | 1299.74 | 1232.64 | 1358.23 |
+
+First UTF-8 calls at 128 bytes took 15.0 and 14.8 µs on the two baseline
+images. Hot calls took 0.076 and 0.077 µs, versus 0.086 µs each when forced
+to baseline. At 127 bytes production used the narrower implementation.
+The existing 128-byte threshold remains appropriate for this workload.
+
+The biggest difference was forward brace matching for contiguous and gap
+storage. Those paths use wider masks in the dedicated builds. The separate
+chunked path uses 16-byte scans in all builds. Keep the dedicated options
+available. The compiler-dependent gap and slow reverse chunked traversal
+warrant further investigation before retiring them. An EOL-only switch
+cannot explain all the observed redraw differences. ReadChunks and
+insertion also vary with compiler and layout. No net UI speedup, general
+vendor recommendation or native AVX-512 result follows from these figures.
+
+| Build | EXE bytes | ZIP bytes | Highest recorded process peak WS, bytes | Last successful wrapper build, seconds |
+| --- | ---: | ---: | ---: | ---: |
+| clang-cl baseline | 13245952 | 8537062 | 136142848 | 55.95 |
+| clang-cl AVX2 | 13315584 | 8577019 | 135843840 | 236.81 |
+| ICX baseline | 13147648 | 17829456 | 135905280 | 67.25 |
+| ICX AVX2 | 13085696 | 17808852 | 136200192 | 252.35 |
+
+Build times are incremental, include relinking and differ in work remaining.
+They cannot compare compilation speed. Working sets exclude the startup
+probe. CPU frequencies, affinity and filesystem caching were uncontrolled.
+ICX initially encountered a sharing violation during parallel linking.
+Serial linking succeeded. Nested diagnostic source copies needed
+`GIT_CEILING_DIRECTORIES` set to their parent for the existing build-time
+Git patch to apply independently of the outer worktree. Both dedicated
+builds passed the SIMD, line-index, literal search, file and update tests.
+Both baseline archives passed startup, nine-plugin loading, editing and
+saving in every round.
