@@ -1,10 +1,10 @@
 # Scintilla ISA and storage checks
 
 The [channel assessment](ISA_CHANNELS.md) covers the application, toolchains
-and release decision. Scintilla retains one compile-time ISA per build.
-The SSE4.2 package uses the existing SSE2 or scalar implementations below.
-The AVX2 and AVX-512 builds remain comparison targets. No new Scintilla
-runtime dispatch or speedup is claimed.
+and release decision. The SSE4.2 clang-cl and ICX candidates dispatch
+long, non-chunked brace matches to AVX2 on capable hosts. All other
+Scintilla scans retain their compile-time selection. The AVX2 and AVX-512
+builds remain comparison targets.
 
 ## Source inventory
 
@@ -19,7 +19,7 @@ AVX-512 scan here is the non-chunked brace matcher.
 | --- | --- | --- | --- |
 | `include/VectorISA.h` | Compiler builtins or bit operations versus LZCNT, POPCNT, ANDN, BZHI and MOVBE helpers depending on compiler | Keep inline definitions consistent across the target. AVX2 alone does not establish BMI1, BMI2, LZCNT or MOVBE availability. The generated representation lookup no longer depends on a readable four-byte suffix. | Callers below, no forced unsupported instructions |
 | `src/CellBuffer.cxx` | Four unaligned 16-byte loads or two 32-byte loads per x64 block. Both AVX-512 experiments remain disabled. | The scanner fills a caller-owned 256-position array, preserves UTF-8 context and returns before overflow. The caller updates the line partitions and per-line state. Reserve the last byte for CRLF lookahead. Compute offsets before adding the document position. | `scintilla_line_index` checks 32/64-bit partitions, every insertion position in `a\r\nb`, CRLF around 16–512 byte boundaries, dense breaks, LS/PS/NEL, undo and redo |
-| `src/Document.cxx` | Contiguous and gap scans consume 32 bytes with SSE2 or 64 with AVX2 or AVX-512BW. Chunked storage returns separately using 16-byte SSE2 reads and scalar tails on each span. | Preserve both paths. Gap scans can load across the gap within one allocation and discard unrelated bits. An empty SSE2 mask after multiple vectors now skips a potentially oversized shift. Segment providers receive no padding assumption. | `literal_search` verifies actual storage layout, both directions, nesting, ignored styles, CP932 trail bytes across a gap and a leaf, and missing partners |
+| `src/Document.cxx` | Contiguous and gap scans consume 32 bytes with SSE2 or 64 with AVX2 or AVX-512BW. Chunked storage returns separately using 16-byte SSE2 reads and scalar tails on each span. | The dispatched AVX2 scan loads each side of the gap independently. The original specialized paths can load across the gap within one allocation and discard unrelated bits. An empty SSE2 mask after multiple vectors now skips a potentially oversized shift. | `literal_search` verifies actual storage layout, all gap offsets around vector boundaries, both directions, nesting, ignored styles, CP932 trail bytes across a gap and a leaf, and missing partners |
 | `lexlib/WordList.cxx` and `.h` | Scalar byte comparison or AVX2 unsigned compare plus carry and population count | Keep allocation and scan in one translation unit. The AVX2 private copy reserves 32 extra bytes and zeroes 32 bytes from its own terminator. A wrapping subtraction used to misclassify bytes 0xA1–0xFF and could underallocate the pointer array. Index all 223 possible initial bytes above space, adding 516 bytes per list. Retain the upstream 16-bit range limit of 65,535 words. | `literal_search` checks guarded empty and unaligned inputs, mixed and all-high-byte tokens, lowercasing, prefix and abbreviated matches |
 | `src/ScintillaBase.cxx` | SSE2 or AVX2 checks adjacent bytes for `://` or `www` candidates | Two unaligned reads, one byte apart, bounded by the current span. Scalar checks use the logical view across spans. Keep style and email filtering. | Existing editor link tests. No isolated URL timing. |
 | `src/PositionCache.cxx` | Active ASCII detection uses 16-byte SSE2 blocks plus scalar remainder at every ISA. Both the masked tail and the alternative string-compare loop are disabled. | Copy exactly the supplied character bytes before byte swapping. Empty representation keys map to NUL. | `literal_search` checks 0–4 byte keys against a guard page. `long_line_layout` exercises layout. |

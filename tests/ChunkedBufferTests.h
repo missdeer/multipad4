@@ -62,7 +62,7 @@ inline void SetStorageLayout(Scintilla::Internal::Document& document, std::strin
     Scintilla::SplitView bytes, styles;
     document.GetBufferView(bytes, styles);
     if ((bytes.provider != nullptr) != (layout == "chunked") ||
-        (!bytes.provider && bytes.length1 != (layout == "gap" ? static_cast<size_t>(gap) : bytes.length)))
+        (!bytes.provider && bytes.length1 != (layout == "gap" && gap != 0 ? static_cast<size_t>(gap) : bytes.length)))
     {
         throw std::runtime_error("Unexpected document storage layout");
     }
@@ -72,6 +72,23 @@ inline void CheckBraceLayouts()
 {
     using namespace Scintilla;
     using namespace Scintilla::Internal;
+    for (const size_t padding : {0, 1, 31, 32, 33, 63, 64, 65, 127, 128, 129})
+    {
+        const auto sample = "{" + std::string(padding, 'x') + "{}" + std::string(padding, 'y') + "}";
+        const auto last = static_cast<Sci::Position>(sample.size() - 1);
+        Document document(DocumentOption::Default);
+        document.SetDBCSCodePage(65001);
+        document.InsertString(0, sample);
+        for (Sci::Position gap = 0; gap <= document.Length(); ++gap)
+        {
+            SetStorageLayout(document, "gap", gap);
+            if (document.BraceMatch(0, -1) != last || document.BraceMatch(last, -1) != 0 ||
+                document.BraceMatch(0, last) != last || document.BraceMatch(last, 0) != 0)
+            {
+                throw std::runtime_error("Brace mismatch at a vector or gap boundary");
+            }
+        }
+    }
     constexpr size_t boundary = 24576; // First ChunkedBuffer leaf.
     std::string text(1024 * 1024 + 129, 'x');
     text.front() = '[';

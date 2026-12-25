@@ -24,6 +24,11 @@ foreach(source IN LISTS SCI_CORE_FILES)
     elseif(name STREQUAL "Editor.h")
       string(REPLACE "Scintilla::Update needUpdateUI;" "uint64_t selectionGeneration = 0;\n\tScintilla::Update needUpdateUI;" text "${text}")
     elseif(name STREQUAL "Document.cxx")
+      if(MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|IntelLLVM)$" AND MULTIPAD4_SIMD STREQUAL "SSE4.2")
+        string(PREPEND text "#include \"SimdUtf8.h\"\n#include <immintrin.h>\n")
+        string(REPLACE "if (!cbView.provider && IsValidIndex(position + 64*direction, length)) {"
+          "if (!cbView.provider && IsValidIndex(position + 64*direction, length)) {\n#include \"ScintillaBraceAvx2.inc\"" text "${text}")
+      endif()
       # After many empty vectors index may still precede the gap by more than 32 bytes.
       string(REPLACE "mask = bit_zero_high_u32(mask, offset);" "if (mask) mask = bit_zero_high_u32(mask, offset);" text "${text}")
       if(SCI_TEST_METRICS AND MULTIPAD4_LITERAL_SEARCH_METRICS)

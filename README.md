@@ -157,7 +157,7 @@ on PATH when launching the executable, or deploy its runtime DLLs alongside it.
 | `-DMULTIPAD4_SIMD=AVX2` | `/arch:AVX2` |
 | `-DMULTIPAD4_SIMD=AVX512` | `/arch:AVX512` |
 
-For example, configure with `cmake --preset msvc-x64 -DMULTIPAD4_SIMD=AVX2` in a VS Developer Command Prompt, then build with the corresponding build preset. All three variants require an x64 toolchain. The whole executable requires CPU and OS support for that minimum. Above the minimum, the UTF-8 validator automatically selects AVX2 for eligible blocks. The Highway ASCII experiment remains test-only.
+For example, configure with `cmake --preset msvc-x64 -DMULTIPAD4_SIMD=AVX2` in a VS Developer Command Prompt, then build with the corresponding build preset. All three variants require an x64 toolchain. The whole executable requires CPU and OS support for that minimum. UTF-8 validation can select AVX2 for eligible blocks. The clang-cl and ICX baseline builds also dispatch long brace scans in contiguous and gap buffers. The Highway ASCII experiment remains test-only.
 
 Application-side SIMD is used for UTF-8/UTF-16/ASCII detection, line-ending statistics, indentation detection, and some graphics operations. See [SIMD_MIGRATION.md](docs/SIMD_MIGRATION.md) for boundary regression checks and scope.
 

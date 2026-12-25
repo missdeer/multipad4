@@ -36,7 +36,9 @@ UTF-8 校验和部分图形操作仍按上游设计复用较窄向量。
 ### 通用包验证进度（#310）
 
 当前 UTF-8 校验在 CPU 和 Windows 向量状态允许时，对至少 128 字节的块使用
-[独立 AVX2 内核](performance/ISA_UTF8_DISPATCH.md)。可选的
+[独立 AVX2 内核](performance/ISA_UTF8_DISPATCH.md)。clang-cl 和 ICX 的 SSE4.2
+构建还会在连续或带间隙的文档上，为长距离括号匹配选择 AVX2 路径。
+分段存储仍按每个可读片段的长度扫描，不跨片段加载。可选的
 `MULTIPAD4_TEST_HIGHWAY=ON` 只给 `simd_tests` 添加 [ASCII 对照实验](performance/ISA_HIGHWAY_ASCII.md)。
 现有 ASCII 实现继续用于编辑器。详见[应用与构建对照](performance/ISA_CHANNELS.md)、
 [Scintilla 存储边界](performance/ISA_STORAGE.md)和[升级演练](performance/ISA_UPGRADE.md)。

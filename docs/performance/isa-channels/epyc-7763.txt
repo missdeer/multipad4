@@ -1,0 +1,48 @@
+host.txt
+AMD EPYC 7763 64-Core Processor
+
+Caption                                  Version
+-------                                  -------
+Microsoft Windows Server 2022 Datacenter 10.0.20348
+
+69e315daa65cae35be0b16c6be66a4a2c68915d2
+
+clang-cl.txt
+Generated AVX3_SPR AVX3_ZEN4 AVX3_DL AVX3 AVX2 SSE4
+CPU/OS AVX2 SSE4 SSSE3 SSE2 EMU128 SCALAR
+Skipped (unsupported CPU/OS) AVX3_SPR AVX3_ZEN4 AVX3_DL AVX3
+Selected AVX2, first empty scan (ns) 26400
+SIMD guard-page, encoding, newline, indentation, graphics checks passed
+
+oneapi.txt
+Generated AVX10_2 AVX3_SPR AVX3_ZEN4 AVX3_DL AVX3 AVX2 SSE4
+CPU/OS AVX2 SSE4 SSSE3 SSE2 EMU128 SCALAR
+Skipped (unsupported CPU/OS) AVX10_2 AVX3_SPR AVX3_ZEN4 AVX3_DL AVX3
+Selected AVX2, first empty scan (ns) 26000
+SIMD guard-page, encoding, newline, indentation, graphics checks passed
+
+images.txt
+release-assets\multipad4-x64.zip 8501880 4f6c32923ee7ae595c712e1debaccbe596f09d31ccad2404514fe55f6e265035
+D:\a\multipad4\multipad4\compare\tools-clang-cl\multipad4.exe 13208064 d86207ee7c7a807cd79e6c57e21369c527d364083995e040e2fe248abf388af4
+D:\a\multipad4\multipad4\compare\tools-clang-cl\multipad4-tests.exe 17959424 ed873744148bdef43d9cf86789aa5628976a3baa242810b6c4efc45533064980
+D:\a\multipad4\multipad4\compare\tools-clang-cl\simd_tests.exe 90112 e8ccdceb420fb5960d4fc93d0d77d1e5eb7c5655830df29dd0da9f1b770dc32a
+D:\a\multipad4\multipad4\compare\tools-clang-cl\fileio_tests.exe 460288 5bab3530b61ae26222f540cf394d8b2be48620da9d57d82d5c94abfd80dd2791
+D:\a\multipad4\multipad4\compare\tools-clang-cl\literal_search_tests.exe 1611776 6217d72adb31096c1523c1d9f988dc01a430a6df202b3f6c269790f097f823f4
+release-assets\multipad4-x64-intel.zip 17830906 76c3784eadf534ab33e0892f7e6ef1ac48b533ce059a3bae118a5bc71cd1e16e
+D:\a\multipad4\multipad4\compare\tools-oneapi\multipad4.exe 13157888 791584d89c911261434ec2d174c62c9bdfc0bcdef0f891a6332b7093a407c138
+D:\a\multipad4\multipad4\compare\tools-oneapi\multipad4-tests.exe 18034176 1bc7faf8f64ac2da7a04c76c11818bd6fbeaf3117b4bd2dbbac2de1371655fac
+D:\a\multipad4\multipad4\compare\tools-oneapi\simd_tests.exe 130048 339437b46e22ab8c6d17bb575e5a94627390761e889280695096df9c7fa98fb4
+D:\a\multipad4\multipad4\compare\tools-oneapi\fileio_tests.exe 507904 0ffa2b257fd74f07ea3fe75e976203eca86c09ab43967570dc21c576063dcd1e
+D:\a\multipad4\multipad4\compare\tools-oneapi\literal_search_tests.exe 1453056 c4b65d6adcd255f085102f603bfa58004c2231ff4a1b33c0c6c5e1b93936b0a7
+Fri Dec 25 06:10:30 2026 0 compare/tools-clang-cl
+Fri Dec 25 06:10:34 2026 0 compare/tools-oneapi
+Fri Dec 25 06:10:38 2026 1 compare/tools-oneapi
+Fri Dec 25 06:10:43 2026 1 compare/tools-clang-cl
+Fri Dec 25 06:10:47 2026 2 compare/tools-oneapi
+Fri Dec 25 06:10:51 2026 2 compare/tools-clang-cl
+Fri Dec 25 06:10:55 2026 3 compare/tools-clang-cl
+Fri Dec 25 06:10:59 2026 3 compare/tools-oneapi
+Fri Dec 25 06:11:04 2026 4 compare/tools-clang-cl
+Fri Dec 25 06:11:08 2026 4 compare/tools-oneapi
+Fri Dec 25 06:11:12 2026 5 compare/tools-oneapi
+Fri Dec 25 06:11:16 2026 5 compare/tools-clang-cl

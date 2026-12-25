@@ -5,7 +5,9 @@
 Keep the tag workflow on the existing 24 dedicated builds. Do not change
 the SSE4.2 floor, choose an update channel by CPU vendor or advertise an
 Intel speed advantage. Retain [production UTF-8 dispatch](ISA_UTF8_DISPATCH.md)
-and the existing ASCII and EOL scanners. The [Highway experiment](ISA_HIGHWAY_ASCII.md)
+and the existing ASCII and EOL scanners. Dispatch long non-chunked brace
+matches in both channel builds after the [follow-up comparison](#brace-dispatch).
+The [Highway experiment](ISA_HIGHWAY_ASCII.md)
 still links only into the test host. A faster dedicated scan does not
 establish a faster general editor. The [Scintilla audit](ISA_STORAGE.md)
 lists storage and inline assumptions, fixes and layout tests separately.
@@ -160,3 +162,73 @@ Git patch to apply independently of the outer worktree. Both dedicated
 builds passed the SIMD, line-index, literal search, file and update tests.
 Both baseline archives passed startup, nine-plugin loading, editing and
 saving in every round.
+
+## AMD channel comparison
+
+The [Windows Server 2022 comparison job](https://github.com/missdeer/multipad4/actions/runs/51734885359/job/159939773819)
+ran the two pre-dispatch channel candidates from PR head `b693f61` on
+the same AMD EPYC 7763. Both selected AVX2. The
+[1,512 samples](isa-channels/epyc-7763.csv) give median 32 MiB mixed
+ReadChunks times of 10.238 ms (clang-cl 20.1.8) and 10.220 ms (ICX
+2026.2.0). Corresponding load to redraw medians were 59.883 and
+60.980 ms. See [runner details, tested merge SHA and image hashes](isa-channels/epyc-7763.txt).
+The hosted VM and compiler versions differ from the local host. Compare
+the channels within each run, without ranking CPU vendors across runs.
+
+## Brace dispatch
+
+The comparison above identified a large difference for forward contiguous
+and gap-buffer matching. The [follow-up kernel](../../src/ScintillaBraceAvx2.inc)
+uses the dedicated scan's pair of 32-byte comparisons and a 64-bit candidate
+mask. Each side of the gap has an independent scalar tail. Scintilla still
+checks nested depth, style and DBCS boundaries. The existing chunked path
+returns before dispatch. Short searches, other compilers and unsupported
+machines keep the previous code.
+
+Only the clang-cl and ICX SSE4.2 builds add two non-inlined, target-specific
+scan functions. Each call selects a direction once after a cached CPU
+and OS state check using the UTF-8 guard. In both local Release builds
+`llvm-objdump --disassemble --demangle --no-show-raw-insn Document.cxx.obj`
+located all VEX vector instructions of this object in the two lambdas.
+No LZCNT appeared. This inspection covers the non-IPO production objects.
+The new tests run both directions at every gap position around 32-, 64-
+and 128-byte boundaries, including explicit start positions.
+
+The [first 12 rounds](isa-channels/brace-comparison.csv) and
+[36-round repeat](isa-channels/brace-repeat.csv) used the
+[initial binaries](isa-channels/brace-executables.csv) with all captures
+by reference. ICX chunked traversal also slowed, despite returning before
+the new dispatch. Moving the mutable scan state into the closure reduced
+this sensitivity to code generation. The [24-round diagnostic](isa-channels/brace-pinned.csv)
+compares both versions on logical CPU 4 during a concurrent test run.
+`reference` is the initial prototype and `dispatch` is the revised build.
+Use its [executable hashes](isa-channels/brace-pinned-images.csv) to identify
+the variants. This run had higher tail noise.
+
+For the [final comparison](isa-channels/brace-final.csv) rebuild
+`literal_search_tests` at `b693f61` and with the dispatch change in the
+same SSE4.2 build directories. Keep the before executables. Also use
+the dedicated AVX2 builds above. Run `--storage-isa-benchmark` once per
+variant per round, 36 rounds per compiler. Start with before, dispatch,
+dedicated. Reverse on odd rounds and rotate the starting order left by
+one every two rounds. Each complete match uses the same 1 MiB C++ body,
+eight repetitions per process. No other build or test was active, and
+affinity was unrestricted. [Program hashes](isa-channels/brace-final-images.csv)
+identify this run. The table shows median / nearest-rank p95 in µs.
+
+| Forward | Before | Dispatch | Dedicated AVX2 |
+| --- | ---: | ---: | ---: |
+| clang-cl contiguous | 774.37 / 969.81 | 270.36 / 367.91 | 284.72 / 407.16 |
+| clang-cl gap | 775.39 / 978.92 | 267.42 / 314.11 | 295.15 / 364.91 |
+| ICX contiguous | 434.31 / 491.77 | 279.45 / 337.99 | 274.27 / 356.88 |
+| ICX gap | 428.07 / 447.14 | 271.53 / 305.94 | 276.67 / 332.45 |
+
+Contiguous reverse medians fell from 347.81 to 330.88 µs for clang-cl
+and from 376.36 to 327.66 µs for ICX. Both still trail the dedicated
+reverse scan. Chunked forward medians went from 290.98 to 287.69 µs
+for clang-cl and 293.32 to 309.99 µs for ICX. Chunked reverse medians
+went from 1356.66 to 1209.00 and 1254.17 to 1332.89 µs respectively.
+The remaining ICX difference in this unchanged path is unexplained.
+Keep the measured dispatch for non-chunked views and keep the release
+gate closed pending further hardware and regression checks. The latest
+[upgrade exercise](ISA_UPGRADE.md) includes the dispatched scanner.

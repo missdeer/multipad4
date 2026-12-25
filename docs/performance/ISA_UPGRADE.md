@@ -72,7 +72,7 @@ build or the interactive update prompt.
 
 ## Local results, 2026-12-25
 
-On Windows x64, from `5d25047` plus the channel changes, the clang-cl test
+On Windows x64, from `b693f61` plus the brace dispatch change, the clang-cl test
 host passed `app_update` and the [complete rehearsal](isa-upgrade/rehearsal.txt)
 on a private desktop. GitHub latest was v0.6. All 24 aliases matched. The
 original MinGW64 and oneAPI workers both rolled back the locked plugin,
@@ -83,8 +83,8 @@ The supplied release candidates used Release and SSE4.2.
 
 | Local v0.7 ZIP | SHA-256 |
 | --- | --- |
-| `multipad4-x64.zip` | `8f53d4caae9c4fb4e436e1d29dc78641992f5e0d21d306ec3d0ac1776fa8556c` |
-| `multipad4-x64-intel.zip` | `1cf333a918693d14684fb39ef28b08c04b1d860bcf4c72c87037ddc35449a5f5` |
+| `multipad4-x64.zip` | `4e774f68d82039f82f496ef23713bd7b5a492356ea7d5e189933b90190a3aacc` |
+| `multipad4-x64-intel.zip` | `432eb693a22bdd260890228b34cdca830bcf74be7d20c17785203e8cfd9a4bbb` |
 
 ## Recovery and retirement
 

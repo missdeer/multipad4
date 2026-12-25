@@ -53,7 +53,7 @@ void Check(std::string_view text) {
     bool utf8 = text.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0) != 0;
     Require(simd::IsValidUtf8(text) == utf8, "SIMD UTF-8 differs from strict Windows validation");
     Require(simd::IsValidUtf8BaselineForTest(text) == utf8, "Baseline UTF-8 differs from strict Windows validation");
-    static const bool avx2 = simd::HasAvx2Utf8();
+    static const bool avx2 = simd::HasAvx2Text();
     if (avx2)
         Require(simd::IsValidUtf8Avx2(text.data(), static_cast<DWORD>(text.size())) == utf8,
                 "AVX2 UTF-8 differs from strict Windows validation");
@@ -69,7 +69,7 @@ void BenchmarkScans()
     const bool valid = simd::IsValidUtf8(text);
     const auto first = Microseconds(Clock::now() - start);
     Require(valid, "Initial UTF-8 check failed");
-    const auto target = simd::HasAvx2Utf8() ? "avx2" : "baseline";
+    const auto target = simd::HasAvx2Text() ? "avx2" : "baseline";
     std::cout << "layout,operation,bytes,iterations,us_per_op\n";
     std::cout << target << ",utf8_first,128,1," << first.count() << '\n';
     for (const size_t size : {16, 64, 127, 128, 129, 4096, 1048576, 16777216})

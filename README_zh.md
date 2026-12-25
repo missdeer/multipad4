@@ -147,7 +147,7 @@ ctest --test-dir cmake-mingw64-build --output-on-failure
 | `-DMULTIPAD4_SIMD=AVX2` | `/arch:AVX2` |
 | `-DMULTIPAD4_SIMD=AVX512` | `/arch:AVX512` |
 
-例如，在 VS Developer Command Prompt 中使用 `cmake --preset msvc-x64 -DMULTIPAD4_SIMD=AVX2` 配置，再使用对应 build preset 编译。三档均要求 x64 工具链。CPU 和操作系统必须支持所选的最低指令集。UTF-8 校验在满足条件时自动调用 AVX2 内核，Highway ASCII 实验仅用于测试。
+例如，在 VS Developer Command Prompt 中使用 `cmake --preset msvc-x64 -DMULTIPAD4_SIMD=AVX2` 配置，再使用对应 build preset 编译。三档均要求 x64 工具链。CPU 和操作系统必须支持所选的最低指令集。UTF-8 校验在满足条件时自动调用 AVX2 内核。clang-cl 和 ICX 基线版也会为连续或带间隙缓冲区的长距离括号匹配选择 AVX2。Highway ASCII 实验仅用于测试。
 
 应用侧 SIMD 已用于 UTF-8/UTF-16/ASCII 检测、换行统计、缩进检测和部分图形操作，边界回归与适用范围见 [SIMD_MIGRATION.md](docs/SIMD_MIGRATION.md)。
 

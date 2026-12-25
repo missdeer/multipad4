@@ -33,19 +33,6 @@
 #include "SimdISA.h"
 namespace simd
 {
-bool HasAvx2Utf8() noexcept
-{
-    int info[4]{};
-    __cpuid(info, 0);
-    if (info[0] < 7)
-    {
-        return false;
-    }
-    __cpuid(info, 1);
-    const auto leaf1 = static_cast<unsigned>(info[2]);
-    __cpuidex(info, 7, 0);
-    return SupportsAvx2Utf8(leaf1, static_cast<unsigned>(info[1]), GetEnabledXStateFeatures());
-}
 namespace
 {
 constexpr int SC_EOL_CRLF = 0, SC_EOL_CR = 1, SC_EOL_LF = 2;
@@ -1646,7 +1633,7 @@ static bool ValidateUtf8(std::string_view text, bool useAvx2) noexcept
 }
 bool IsValidUtf8(std::string_view text) noexcept
 {
-    static const bool useAvx2 = HasAvx2Utf8();
+    static const bool useAvx2 = HasAvx2Text();
     return ValidateUtf8(text, useAvx2);
 }
 #ifdef MULTIPAD4_SEARCH_TEST_HOOKS
