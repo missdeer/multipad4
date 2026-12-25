@@ -1,5 +1,11 @@
 # ISA benchmark
 
+For the [Highway ASCII comparison](../../docs/performance/ISA_HIGHWAY_ASCII.md),
+use the main project's SSE4.2 `simd_tests` target. It shares the corpus below
+and runs on the baseline without requiring AVX2.
+
+## Standalone paired builds
+
 MSVC Windows x64 only. This is a reproducible experiment, not an application
 dependency. It needs AVX2/FMA/BMI1/BMI2/LZCNT/MOVBE and OS vector state and fails
 before executing the AVX2 variant when those capabilities are absent.
