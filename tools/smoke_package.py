@@ -18,6 +18,7 @@ visit = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
 user.GetWindowThreadProcessId.argtypes = [w.HWND, c.POINTER(w.DWORD)]
 user.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, c.c_int]
 user.EnumChildWindows.argtypes = [w.HWND, visit, w.LPARAM]
+user.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
 user.SendMessageTimeoutW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM, w.UINT, w.UINT, c.POINTER(c.c_size_t)]
 
 
@@ -87,7 +88,9 @@ def smoke(package):
                 send(frames[0], 0x111, 40004)  # IDM_FILE_SAVE
                 if document.read_bytes() != b"X" + original:
                     raise RuntimeError("Edited bytes or line endings differ")
-                send(frames[0], 0x10)  # WM_CLOSE
+                # Queue WM_CLOSE. The frame ignores a synchronous close during a nested operation.
+                if not user.PostMessageW(frames[0], 0x10, 0, 0):
+                    raise c.WinError(c.get_last_error())
                 if proc.wait(timeout=20):
                     raise RuntimeError(f"Exit {proc.returncode}")
                 return elapsed
