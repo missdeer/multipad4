@@ -33,6 +33,39 @@ UTF-8 校验和部分图形操作仍按上游设计复用较窄向量。
 构建指令集由 MULTIPAD4_SIMD 选择 SSE4.2、AVX2 或 AVX512，是编译期
 最低 CPU 要求，不是运行时自动分派。
 
+### 通用包验证进度（#310）
+
+当前 UTF-8 校验在 CPU 和 Windows 向量状态允许时，对至少 128 字节的块使用
+[独立 AVX2 内核](performance/ISA_UTF8_DISPATCH.md)。可选的
+`MULTIPAD4_TEST_HIGHWAY=ON` 只给 `simd_tests` 添加 [ASCII 对照实验](performance/ISA_HIGHWAY_ASCII.md)。
+现有 ASCII 实现继续用于编辑器。发布包名和自动更新匹配规则保持不变。
+
+[#311 的 CI](https://github.com/missdeer/multipad4/actions/runs/51719923998)
+中 24 个构建均通过。SSE4.2 测试程序在 AMD EPYC 9V74 上由 clang-cl 选择
+`AVX3_ZEN4`，在 Intel Xeon Platinum 8573C 上由 ICX 选择 `AVX3_DL`，
+在 AMD EPYC 9V45 上由原生 MSVC 选择 `AVX2`。这些记录覆盖 ASCII 内核，
+完整应用仍需单独验证启动、打开、编辑和保存。
+
+**验证旧版升级时必须检查重启。** v0.6 和 #311 的 clang-cl SSE4.2 包中，
+清单合并将 `requestedExecutionLevel` 的 `level` 属性改成了带命名空间的属性。
+Windows 报错 14001，旧更新器虽已替换文件，仍无法启动新程序。现在通过
+`RT_MANIFEST` 直接嵌入清单，打包前用 Windows `CreateActCtxW` 检查编辑器和
+注册表助手。无法启动的旧客户端需[手动恢复](../README_zh.md)。
+
+在 Windows 11 的独立桌面和临时便携目录中，先按 GitHub 摘要校验 v0.6
+压缩包，再用原版 `--apply-update` 工作进程安装已解压的本地 v0.7 SSE4.2
+构建。MinGW64 → clang-cl 和 oneAPI → oneAPI 均成功重启，暂存目录已清理，
+自定义 INI 值、第三方插件目录中的标记文件和已禁用的 Base64 均保留，
+其他八个随附插件均记录了加载成功。MinGW64 遗留运行库仍在原目录。
+此演练从安装阶段开始，尚未覆盖新版渠道的在线查询、下载和下一次更新。
+
+v0.6 更新器的根目录白名单只接受两个 EXE、`Miniz.License.txt` 和 DLL。
+未来若正式链接 Highway，许可可放在 `config/` 下，并需在旧版更新演练中验证。
+兼容期如果每次发布继续提供全部 24 个旧名，另加两个新名，则共需 26 个 ZIP。
+这些旧名都要保留到兼容期结束，以便跳过中间版本的用户仍能找到更新。
+
+### 初期迁移验证
+
 `simd_boundaries` 使用两端不可访问的保护页、随机输入、CRLF 跨块、各种
 UTF-8 截断/非法序列及 16 MiB 分块边界，对比标量换行统计、Windows 严格
 UTF-8 验证和像素混合结果。编辑器集成检查多数换行、并列偏好与行数。
