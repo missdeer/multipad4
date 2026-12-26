@@ -92,6 +92,8 @@ def main():
             (OUTPUT / f"{compiler}-target.txt").write_bytes(selected.stderr)
             if not selected.stderr.strip().startswith(b"AVX3"):
                 raise RuntimeError(f"Unexpected target: {selected.stderr!r}")
+            with (OUTPUT / f"{compiler}-layout.csv").open("wb") as layout:
+                subprocess.run([folder / "layout.exe"], check=True, stdout=layout)
             before = ROOT / f"tmp/before-{compiler}"
             before.mkdir()
             shutil.copyfile(folder / "original.exe", before / "literal_search_tests.exe")

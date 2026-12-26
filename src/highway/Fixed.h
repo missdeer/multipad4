@@ -89,17 +89,34 @@ template <size_t N> inline std::pair<double, double> Widths(const std::array<dou
     auto lo = hn::Set(d, positions[0]);
     auto hi = lo;
     auto previous = lo;
+    auto lo2 = lo;
+    auto hi2 = hi;
+    // Independent reductions keep the next pair off the min/max dependency chain.
+    size_t i = 1;
 #if defined(__clang__)
 #pragma clang loop unroll(disable)
 #endif
-    for (size_t i = 1; i < N; i += 2)
+    for (; i + 3 < N; i += 4)
+    {
+        const auto a = hn::LoadU(d, positions.data() + i);
+        const auto b = hn::LoadU(d, positions.data() + i + 2);
+        const auto first = hn::Sub(a, hn::CombineShiftRightLanes<1>(d, a, previous));
+        const auto second = hn::Sub(b, hn::CombineShiftRightLanes<1>(d, b, a));
+        previous = b;
+        lo = hn::Min(lo, first);
+        hi = hn::Max(hi, first);
+        lo2 = hn::Min(lo2, second);
+        hi2 = hn::Max(hi2, second);
+    }
+    if (i < N)
     {
         const auto current = hn::LoadU(d, positions.data() + i);
         const auto width = hn::Sub(current, hn::CombineShiftRightLanes<1>(d, current, previous));
-        previous = current;
         lo = hn::Min(lo, width);
         hi = hn::Max(hi, width);
     }
+    lo = hn::Min(lo, lo2);
+    hi = hn::Max(hi, hi2);
     return {hn::ReduceMin(d, lo), hn::ReduceMax(d, hi)};
 }
 

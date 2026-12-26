@@ -24,6 +24,9 @@ def summarize(folder):
         for row in read(folder, compiler):
             row["compiler"] = compiler
             add("scan", row, row["name"], row["size"], float(row["ns"]))
+        for row in read(folder, compiler + "-layout"):
+            row["compiler"] = compiler
+            add("layout", row, row["operation"], row["size"], float(row["ns"]))
     for row in read(folder, "storage"):
         add("storage", row, row["operation"], row["layout"], float(row["us"]) * 1000)
     for row in read(folder, "reads"):
@@ -34,7 +37,7 @@ def summarize(folder):
         writer = csv.writer(out)
         writer.writerow("group,compiler,operation,case,n,original_ns,highway_ns,original_p95_ns,highway_p95_ns,original_GiBs,highway_GiBs,highway_wins".split(","))
         for (group, compiler, name, case), (a, b) in groups.items():
-            count = {"scan": 11, "storage": 24, "reads": 30}[group]
+            count = {"scan": 11, "layout": 11, "storage": 24, "reads": 30}[group]
             if name == "dispatch":
                 if a or len(b) != 1:
                     raise ValueError("Expected one first dispatch sample")
@@ -49,7 +52,7 @@ def summarize(folder):
             writer.writerow((group, compiler, name, case, count, median(a), median(b),
                              p95(a), p95(b), *rates, sum(new < old for old, new in zip(a, b))))
     for compiler in ("clang-cl", "oneapi"):
-        for group, expected in (("scan", 226), ("storage", 12), ("reads", 40)):
+        for group, expected in (("scan", 243), ("layout", 19), ("storage", 12), ("reads", 40)):
             if sum(key[:2] == (group, compiler) for key in groups) != expected:
                 raise ValueError(f"Incomplete {group} inventory for {compiler}")
 

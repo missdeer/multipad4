@@ -20,6 +20,12 @@ def storage(writer, compiler, before, after):
             rows = list(csv.reader(output.splitlines()))[1:]
             if len(rows) != 12:
                 raise ValueError(output)
+            if not hwy:
+                _, output = execute(after / "brace-original.exe", "--storage-isa-benchmark")
+                original = list(csv.reader(output.splitlines()))[1:]
+                if [row[:-1] for row in original] != [row[:-1] for row in rows]:
+                    raise ValueError(output)
+                rows = [old if old[1].startswith("brace_") else row for old, row in zip(original, rows)]
             for layout, name, size, iterations, value in rows:
                 writer.writerow((compiler, sample, slot, hwy, layout, name, size, iterations, value))
 
@@ -64,6 +70,8 @@ if __name__ == "__main__":
             exe = Path(__file__).parent / folder / "compare.exe"
             with (output / f"{compiler}.csv").open("wb") as raw:
                 subprocess.run([exe], stdout=raw, check=True)
+            with (output / f"{compiler}-layout.csv").open("wb") as raw:
+                subprocess.run([ROOT / folder / "layout.exe"], stdout=raw, check=True)
             storage(op, compiler, baseline / f"before-{compiler}", ROOT / folder)
             storage_file.flush()
         for compiler in ("clang-cl", "oneapi"):
