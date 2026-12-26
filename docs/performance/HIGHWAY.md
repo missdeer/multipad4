@@ -97,7 +97,67 @@ medians. Do not call a direction change or noisy result a stable exception.
 See [the tracking record](https://github.com/missdeer/multipad4/issues/315)
 for the dated run, results and remaining hardware checks.
 
-## Local observations
+## Follow-up to the native AMD results
+
+[PR #318](https://github.com/missdeer/multipad4/pull/318) supplied the
+[first paired EPYC 9V74 measurements](https://github.com/missdeer/multipad4/issues/315#issuecomment-8069082696).
+Both SSE4.2 binaries and both dedicated AVX-512 binaries selected
+`AVX3_ZEN4`. The 32-byte UTF-8 loop lost all eleven mixed 1 MiB pairs
+on each compiler. The ICX reverse scan lost all 24 contiguous and gap
+pairs, even though its chunked traversal improved. The original width
+fixture allowed the compiler to discard the maximum. Keep those results
+separate from the following changes.
+
+- UTF-8 now compares unsigned bytes against three leader thresholds
+  independently and uses the full target width. For a 64-byte block
+  the outgoing continuation mask comes directly from the high bits of
+  the three masks. The strict Windows oracle checks complete, malformed
+  and truncated sequences at all three splits across 64 and 128 bytes.
+- The brace scanner can skip a vector with two pairs if the first
+  candidate opens and the last closes in scan order. Both possible
+  sequences preserve every positive incoming depth. Both directions
+  are checked against a scalar walk for all six orders. Style and DBCS
+  candidate checks still bypass this shortcut.
+- ViewStyle reuses the last position in each vector. The `widths` probe
+  uses the same 99 positions and relative width tolerance as the layout
+  decision, with synthetic uniform advances. The timing excludes GDI.
+  Its size field of 16 selects the fixed-operation batch.
+- Short ASCII strings use overlapping pairs at each end, with dynamic
+  dispatch in a separate long-input function. The guard-page suite now
+  also moves a high byte through every position at lengths 16–129.
+
+### Intel AVX2 follow-up, December 26, 2026
+
+Run the standalone comparison above after CTest, with process affinity
+mask 16 (logical CPU 4). Windows 11 Pro 10.0.26300 on Core i9-12900HK,
+clang-cl 24.0.0 and IntelLLVM 2026.2.0 selected AVX2 with the SSE4.2
+floor, Release `/O2 /Ob2 /DNDEBUG`, IPO off. The [raw rows](highway/avx2-followup.csv)
+retain the dispatch, width, ASCII and UTF-8 cases for 16, 31, 64, 127,
+128, 129, 1048576 and 16777216 where available. Each comparator checks
+the old `ea5d10f` result before timing. The single cold calls took 9.1
+and 11.2 µs respectively. Warm entries show median / p95 in ns, original
+→ Highway, then Highway wins out of 11 alternating pairs.
+
+| Operation | clang-cl | ICX |
+| --- | ---: | ---: |
+| 1 MiB mixed UTF-8 | 87700 / 105525 → 68175 / 115300, 10 | 87875 / 91525 → 69725 / 70950, 11 |
+| 16 MiB mixed UTF-8 | 1401800 / 1506900 → 1155650 / 1666100, 9 | 1640650 / 1780500 → 1386950 / 1614800, 10 |
+| 1 MiB plain UTF-8 | 22600 / 25850 → 17800 / 23875, 10 | 19900 / 23550 → 17325 / 19500, 11 |
+| 128 ASCII bytes | 3.06 / 3.17 → 2.23 / 2.23, 11 | 3.25 / 3.26 → 1.90 / 746.41, 10 |
+| 16 ASCII bytes in layout | 0.94 / 0.94 → 1.60 / 1.72, 0 | 1.11 / 1.12 → 0.99 / 2.23, 10 |
+| Width variance | 35.99 / 660.18 → 35.89 / 44.89, 4 | 49.56 / 53.56 → 49.59 / 54.46, 4 |
+
+Mixed 1 MiB throughput was 11.14 → 14.32 GiB/s and 11.11 → 14.01 GiB/s.
+The p95 is the maximum. Large outliers and the remaining clang-cl
+16-byte inline helper advantage limit the inference for short inputs.
+Keep Highway for the comparable width medians. The two compilers disagree
+on the 16-byte layout case. No editor-wide gain is assumed.
+
+The two `compare.exe` SHA-256 values in table order are
+`d5c9722b16a928d9d4e5b64d279038c1c004f34cb4461145a0673c3b4827fb94`
+and `5cff509be94f4d4b3efbc4308647bb1c872c66f03ffeb21c4c626d96e22bc9da`.
+
+## Original local observations
 
 Windows 11, Core i9-12900HK, clang-cl 24.0.0git and IntelLLVM 2026.2.0,
 CMake 3.31.2 and Ninja, Release `/O2 /Ob2 /DNDEBUG`, IPO off. The two
@@ -342,9 +402,19 @@ then repeated with Base64 disabled, verifying the other eight plugins.
 legacy ZIPs. Both v0.6 originals were downloaded via `gh`. The second
 hop used simulated metadata and a versioned local fixture.
 
-Keep [#315](https://github.com/missdeer/multipad4/issues/315) open for
-the remaining native and deployment checks.
-Native machines without AVX2 or AES/PCLMUL, native AVX-512, matched
-AMD runs for these kernels, a clean Windows installation without build
-tools and a published channel upgrade through the editor were unavailable.
-Do not switch release mode on this evidence.
+## Outstanding checks
+
+Track these independently in [#315](https://github.com/missdeer/multipad4/issues/315).
+Keep release mode unchanged until the following evidence is available.
+
+- **Native fallback.** Exercise startup, Unicode open, edit, save and
+  restart on machines without AVX2 and without AES/PCLMUL. Record CPU
+  and OS capabilities, selected target, both compilers and byte checks.
+  Forced targets and disassembly only check parts of this contract.
+- **Clean Windows deployment.** Run the [package checks](ISA_CHANNELS.md#release-and-diagnostics)
+  for both channels on a system without developer tools. Record runtime
+  prerequisites, license layout and all nine plugins. A restricted PATH
+  on a development or hosted build machine cannot establish this.
+- **Live update.** Follow the [upgrade and rollback procedure](ISA_UPGRADE.md)
+  after the two new channel assets and 24 aliases are published. Preserve
+  the existing routes while latest contains only the 24 legacy packages.

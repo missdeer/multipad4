@@ -337,11 +337,13 @@ int main()
             volatile double x = 43.875;
             const auto point = [&]
             {
-                return Point(x, x * 2);
+                const double value = x;
+                return Point(value, value * 2);
             };
             const auto rectangle = [&]
             {
-                return PRectangle(x, x * 2, x * 3, x * 4);
+                const double value = x;
+                return PRectangle(value, value * 2, value * 3, value * 4);
             };
             const auto pointBits = [](POINT value)
             {
@@ -399,21 +401,27 @@ int main()
                     {
                         return fixed::WordMask(source, 3);
                     });
+            // Mirror ViewStyle's variance test on the 99 printable ASCII and kerning positions.
             std::array<double, 99> values{};
             for (size_t i = 0; i < values.size(); ++i)
             {
-                values[i] = i * 3.125;
+                values[i] = (i + 1) * 3.125;
             }
+            volatile double firstWidth = values[0];
+            const auto monospace = [](std::pair<double, double> range)
+            {
+                return range.second - range.first < 0.000001 * range.first;
+            };
             measure("widths",
                     [&]
                     {
-                        values[0] = x;
-                        return before::Widths(values).first < 0;
+                        values[0] = firstWidth;
+                        return monospace(before::Widths(values));
                     },
                     [&]
                     {
-                        values[0] = x;
-                        return fixed::Widths(values).first < 0;
+                        values[0] = firstWidth;
+                        return monospace(fixed::Widths(values));
                     });
             uint16_t mapping[32768]{};
             measure("dbcs_map",

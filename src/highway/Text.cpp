@@ -149,9 +149,13 @@ template <bool forward> size_t FindBrace(const char* text, size_t n, uint8_t bra
         auto mask = opens | closes;
         if (mask)
         {
-            // A single closer cannot reach zero after an earlier opener in scan order.
+            // With two pairs, an opener first and a closer last leave only ()() or (()).
             const int closeCount = std::popcount(closes);
-            const bool nested = closeCount == 1 && (forward ? (opens & (closes - 1)) != 0 : opens > closes);
+            const bool lowOpen = (opens & (closes - 1)) != 0;
+            const bool highOpen = opens > closes;
+            const bool nested =
+                (forward ? lowOpen : highOpen) &&
+                (closeCount == 1 || (closeCount == 2 && std::popcount(opens) == 2 && (forward ? !highOpen : !lowOpen)));
             if (depth && (level > closeCount || nested))
             {
                 level += std::popcount(opens) - closeCount;
@@ -285,18 +289,21 @@ HWY_INLINE bool AsciiPrefix(const uint8_t* p, size_t n)
         return true;
     }
     const auto high = hn::Set(d, 128);
-    if (!hn::AllFalse(d, hn::TestBit(hn::LoadU(d, p), high)))
+    const bool ascii = hn::AllFalse(d, hn::TestBit(hn::LoadU(d, p), high));
+    if (!ascii || n == 16 || n > 128)
     {
-        return false;
-    }
-    if (n == 16 || n > 128)
-    {
-        return true;
+        return ascii;
     }
     auto combined = hn::LoadU(d, p + n - 16);
-    for (size_t i = 16; i < n - 16; i += 16)
+    if (n > 32)
     {
-        combined = hn::Or(combined, hn::LoadU(d, p + i));
+        combined = hn::Or(combined, hn::Or(hn::LoadU(d, p + 16), hn::LoadU(d, p + n - 32)));
+    }
+    if (n > 64)
+    {
+        const auto left = hn::Or(hn::LoadU(d, p + 32), hn::LoadU(d, p + 48));
+        const auto right = hn::Or(hn::LoadU(d, p + n - 64), hn::LoadU(d, p + n - 48));
+        combined = hn::Or(combined, hn::Or(left, right));
     }
     return hn::AllFalse(d, hn::TestBit(combined, high));
 }
@@ -328,26 +335,25 @@ bool ScanAscii(const uint8_t* p, size_t n)
     return !n || hn::AllFalse(d, hn::TestBit(hn::LoadN(d, p, n), high));
 }
 
-// Wegner's three-nibble error test. Keep three carry bits above each block.
-using Utf8Bytes = hn::CappedTag<uint8_t, 32>;
-constexpr size_t block = hn::MaxLanes(Utf8Bytes{});
-HWY_INLINE bool Validate(hn::Vec<Utf8Bytes> bytes, hn::Vec<Utf8Bytes> prev, uint64_t& carry)
+// Wegner's three-nibble error test. Carry up to three required continuations across vectors.
+HWY_INLINE bool Validate(hn::Vec<Bytes> bytes, hn::Vec<Bytes> prev, uint64_t& carry)
 {
-    const Utf8Bytes d;
+    const Bytes d;
     const auto high = Bits(d, hn::TestBit(bytes, hn::Set(d, 128)));
     if (!high)
     {
         return !carry;
     }
-    const auto leads = high & Bits(d, hn::TestBit(bytes, hn::Set(d, 64)));
-    const auto three = leads & Bits(d, hn::TestBit(bytes, hn::Set(d, 32)));
-    const auto four = three & Bits(d, hn::TestBit(bytes, hn::Set(d, 16)));
+    const auto leads = Bits(d, hn::Gt(bytes, hn::Set(d, 0xbf)));
+    const auto three = Bits(d, hn::Gt(bytes, hn::Set(d, 0xdf)));
+    const auto four = Bits(d, hn::Gt(bytes, hn::Set(d, 0xef)));
     const uint64_t required = carry | (leads << 1) | (three << 2) | (four << 3);
-    if ((required & ((uint64_t{1} << block) - 1)) != (high ^ leads))
+    if ((required & (UINT64_MAX >> (64 - width))) != (high ^ leads))
     {
         return false;
     }
-    carry = required >> block;
+    // At full width the high bits have already shifted out of required.
+    carry = width == 64 ? (leads >> 63) | (three >> 62) | (four >> 61) : required >> (width % 64);
     static constexpr uint8_t first[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 6, 0x38};
     static constexpr uint8_t second[] = {0x0B, 1,    0,    0,    0x10, 0x20, 0x20, 0x20,
                                          0x20, 0x20, 0x20, 0x20, 0x20, 0x24, 0x20, 0x20};
@@ -361,7 +367,8 @@ HWY_INLINE bool Validate(hn::Vec<Utf8Bytes> bytes, hn::Vec<Utf8Bytes> prev, uint
 
 bool ScanUtf8(const uint8_t* p, size_t n)
 {
-    const Utf8Bytes d;
+    const Bytes d;
+    constexpr size_t block = width;
     uint64_t carry = 0;
     if (!n)
     {
@@ -696,12 +703,16 @@ HWY_EXPORT(ScanUtf16);
 HWY_EXPORT(Metrics);
 HWY_EXPORT(Indent);
 
+// Keep the target selection and its stack frame off the short-input path.
+static HWY_NOINLINE bool LongAscii(const uint8_t* p, size_t n) noexcept
+{
+    return HWY_DYNAMIC_DISPATCH(ScanAscii)(p, n);
+}
 bool IsAscii(std::string_view text) noexcept
 {
     const auto* p = reinterpret_cast<const uint8_t*>(text.data());
     // Reuse the original alignment and block count for long scans, including the first 16 bytes.
-    return HWY_STATIC_DISPATCH(AsciiPrefix)(p, text.size()) &&
-           (text.size() <= 128 || HWY_DYNAMIC_DISPATCH(ScanAscii)(p, text.size()));
+    return HWY_STATIC_DISPATCH(AsciiPrefix)(p, text.size()) && (text.size() <= 128 || LongAscii(p, text.size()));
 }
 bool IsValidUtf8(std::string_view text) noexcept
 {

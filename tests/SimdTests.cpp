@@ -39,6 +39,7 @@ void CheckFixed()
                 std::array<float, 4>{-3.875f, 6.125f, 2048.5f, -0.5f},
             "D2D coordinates differ");
     Require(Widths(std::array<double, 5>{2, 3, 7, 10, 11}) == std::pair{1., 4.}, "Font width range differs");
+    Require(Widths(std::array<double, 5>{5, 8, 10, 11, 15}) == std::pair{1., 5.}, "First width was discarded");
     std::array<uint8_t, 16> classes{};
     for (size_t i = 0; i < classes.size(); ++i)
     {
@@ -387,6 +388,22 @@ int main(int argc, char** argv)
         // NOLINTNEXTLINE(bugprone-random-generator-seed): guard-page cases must be reproducible.
         std::mt19937 random(0x12345678);
         Check({});
+        // Exercise every order of two brace pairs in a full vector, including premature closes.
+        std::string pairs = "\n\n\r\r";
+        do
+        {
+            Check(std::string(60, 'x') + pairs);
+        } while (std::next_permutation(pairs.begin(), pairs.end()));
+        for (size_t n = 16; n <= 129; ++n)
+        {
+            std::string ascii(n, 'x');
+            for (char& byte : ascii)
+            {
+                byte = '\x80';
+                Require(!simd::IsAscii(ascii), "ASCII scan skipped a high byte");
+                byte = 'x';
+            }
+        }
         for (size_t n : {18u, 30u, 34u, 62u, 66u})
         {
             std::string sample(n, 1);
@@ -432,8 +449,9 @@ int main(int argc, char** argv)
               "\xf0\x90\x80\x80", "\xf0\x9f\x98\x80", "\xf4\x8f\xbf\xbf", "\xc1\xbf", "\xe0\x9f\xbf", "\xed\xa0\x80",
               "\xed\xbf\xbf", "\xf0\x8f\xbf\xbf", "\xf4\x90\x80\x80", "\xc0\x80"})
         {
-            for (size_t offset : {size_t(0), size_t(1), size_t(14), size_t(15), size_t(16), size_t(17), size_t(31),
-                                  size_t(32), size_t(63), size_t(64), size_t(127), size_t(129)})
+            for (size_t offset :
+                 {size_t(0), size_t(1), size_t(14), size_t(15), size_t(16), size_t(17), size_t(31), size_t(32),
+                  size_t(61), size_t(62), size_t(63), size_t(64), size_t(125), size_t(126), size_t(127), size_t(129)})
             {
                 for (size_t count = 1; count <= sequence.size(); ++count)
                 {
