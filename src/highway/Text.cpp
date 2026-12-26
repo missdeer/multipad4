@@ -184,6 +184,18 @@ template <bool forward> size_t FindBrace(const char* text, size_t n, uint8_t bra
     return n;
 }
 
+template <typename D> HWY_INLINE size_t LinkTail(D d, const uint8_t* p, size_t n)
+{
+    // Any overlap with a previous vector is already known to contain no matching pair.
+    const auto start = n - hn::Lanes(d);
+    const auto bytes = hn::LoadU(d, p + start);
+    const auto colon = Bits(d, hn::Eq(bytes, hn::Set(d, ':')));
+    const auto slash = Bits(d, hn::Eq(bytes, hn::Set(d, '/')));
+    const auto w = Bits(d, hn::Eq(bytes, hn::Set(d, 'w')));
+    const auto pairs = (colon & (slash >> 1)) | (w & (w >> 1));
+    return pairs ? start + std::countr_zero(pairs) : n - 1;
+}
+
 size_t SkipToLink(const char* text, size_t n)
 {
     const Bytes d;
@@ -203,6 +215,24 @@ size_t SkipToLink(const char* text, size_t n)
         i += width;
     }
     // Leave the last byte for Scintilla's cross-segment lookahead.
+    if (n >= width)
+    {
+        return n - i == 1 ? i : LinkTail(d, p, n);
+    }
+    if (n >= 16)
+    {
+        const hn::FixedTag<uint8_t, 16> block;
+        while (n - i > 16)
+        {
+            const auto candidate = LinkTail(block, p + i, 16);
+            if (candidate != 15)
+            {
+                return i + candidate;
+            }
+            i += 15;
+        }
+        return LinkTail(block, p, n);
+    }
     while (i + 1 < n && !(p[i] == ':' && p[i + 1] == '/') && !(p[i] == 'w' && p[i + 1] == 'w'))
     {
         ++i;
@@ -270,42 +300,6 @@ void FoldingMap(uint16_t* values, size_t n)
     {
         hn::StoreN(hn::Or(hn::ShiftLeft<8>(value), hn::ShiftRight<8>(value)), d, values, n);
     }
-}
-
-// Reject a non-ASCII prefix without paying the dynamic dispatch cost.
-// Short strings use overlapping, fully readable 16-byte loads at the binary floor.
-HWY_INLINE bool AsciiPrefix(const uint8_t* p, size_t n)
-{
-    const hn::FixedTag<uint8_t, 16> d;
-    if (n < 16)
-    {
-        for (size_t i = 0; i < n; ++i)
-        {
-            if (p[i] >= 128)
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-    const auto high = hn::Set(d, 128);
-    const bool ascii = hn::AllFalse(d, hn::TestBit(hn::LoadU(d, p), high));
-    if (!ascii || n == 16 || n > 128)
-    {
-        return ascii;
-    }
-    auto combined = hn::LoadU(d, p + n - 16);
-    if (n > 32)
-    {
-        combined = hn::Or(combined, hn::Or(hn::LoadU(d, p + 16), hn::LoadU(d, p + n - 32)));
-    }
-    if (n > 64)
-    {
-        const auto left = hn::Or(hn::LoadU(d, p + 32), hn::LoadU(d, p + 48));
-        const auto right = hn::Or(hn::LoadU(d, p + n - 64), hn::LoadU(d, p + n - 48));
-        combined = hn::Or(combined, hn::Or(left, right));
-    }
-    return hn::AllFalse(d, hn::TestBit(combined, high));
 }
 
 bool ScanAscii(const uint8_t* p, size_t n)
@@ -628,6 +622,7 @@ int Indent(std::string_view first, std::string_view second)
 HWY_AFTER_NAMESPACE();
 
 #if HWY_ONCE
+#include "highway/Ascii.h"
 namespace simd
 {
 
@@ -689,6 +684,11 @@ size_t WordCount(const char* text, size_t n) noexcept
 }
 void MeasurePositions(double* positions, size_t n, double advance) noexcept
 {
+    if (n <= 32)
+    {
+        HWY_STATIC_DISPATCH(Positions)(positions, n, advance);
+        return;
+    }
     HWY_DYNAMIC_DISPATCH(Positions)(positions, n, advance);
 }
 void InitFoldingMap(uint16_t* values, size_t n) noexcept
@@ -704,15 +704,13 @@ HWY_EXPORT(Metrics);
 HWY_EXPORT(Indent);
 
 // Keep the target selection and its stack frame off the short-input path.
-static HWY_NOINLINE bool LongAscii(const uint8_t* p, size_t n) noexcept
+HWY_NOINLINE bool detail::LongAscii(const uint8_t* p, size_t n) noexcept
 {
     return HWY_DYNAMIC_DISPATCH(ScanAscii)(p, n);
 }
 bool IsAscii(std::string_view text) noexcept
 {
-    const auto* p = reinterpret_cast<const uint8_t*>(text.data());
-    // Reuse the original alignment and block count for long scans, including the first 16 bytes.
-    return HWY_STATIC_DISPATCH(AsciiPrefix)(p, text.size()) && (text.size() <= 128 || LongAscii(p, text.size()));
+    return LayoutAscii(text);
 }
 bool IsValidUtf8(std::string_view text) noexcept
 {

@@ -4,6 +4,7 @@
 #include "hwy/targets.h"
 #include "hwy/per_target.h"
 #include "highway/Storage.h"
+#include "highway/Ascii.h"
 #include "highway/Fixed.h"
 #include "../tools/isa-benchmark/Corpus.h"
 #include <chrono>
@@ -40,6 +41,17 @@ void CheckFixed()
             "D2D coordinates differ");
     Require(Widths(std::array<double, 5>{2, 3, 7, 10, 11}) == std::pair{1., 4.}, "Font width range differs");
     Require(Widths(std::array<double, 5>{5, 8, 10, 11, 15}) == std::pair{1., 5.}, "First width was discarded");
+    std::array<double, 99> positions{};
+    for (size_t changed = 0; changed < positions.size(); ++changed)
+    {
+        double x = 0;
+        for (size_t i = 0; i < positions.size(); ++i)
+        {
+            x += i == changed ? 1.25 : 3.5;
+            positions[i] = x;
+        }
+        Require(Widths(positions) == std::pair{1.25, 3.5}, "Layout minimum was discarded");
+    }
     std::array<uint8_t, 16> classes{};
     for (size_t i = 0; i < classes.size(); ++i)
     {
@@ -141,6 +153,7 @@ void CheckTarget(std::string_view text)
                              {
                                  return c < 128;
                              });
+    Require(simd::LayoutAscii(text) == ascii, "PositionCache ASCII detection differs");
     Require(simd::IsAscii(text) == ascii, "SIMD ASCII detection differs");
     bool utf8 = text.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
                                                     static_cast<int>(text.size()), nullptr, 0) != 0;
@@ -394,14 +407,27 @@ int main(int argc, char** argv)
         {
             Check(std::string(60, 'x') + pairs);
         } while (std::next_permutation(pairs.begin(), pairs.end()));
-        for (size_t n = 16; n <= 129; ++n)
+        for (size_t n = 1; n <= 257; ++n)
         {
             std::string ascii(n, 'x');
             for (char& byte : ascii)
             {
                 byte = '\x80';
-                Require(!simd::IsAscii(ascii), "ASCII scan skipped a high byte");
+                Require(!simd::LayoutAscii(ascii) && !simd::IsAscii(ascii), "ASCII scan skipped a high byte");
                 byte = 'x';
+            }
+        }
+        for (size_t n : {15u, 16u, 17u, 30u, 31u, 32u, 33u, 63u, 64u, 65u, 127u, 128u, 129u})
+        {
+            for (const auto* token : {":/", "ww"})
+            {
+                for (size_t i = 0; i + 1 < n; ++i)
+                {
+                    auto* bytes = memory + 2 * page - n;
+                    std::memset(bytes, 'x', n);
+                    std::memcpy(bytes + i, token, 2);
+                    Check(std::string_view(bytes, n));
+                }
             }
         }
         for (size_t n : {18u, 30u, 34u, 62u, 66u})

@@ -1,5 +1,6 @@
 #include "SimdText.h"
 #include "highway/Storage.h"
+#include "highway/Ascii.h"
 #include "SimdGraphics.h"
 #include "../Corpus.h"
 #include "hwy/per_target.h"
@@ -40,7 +41,7 @@ int main()
     const auto elapsed = Latency(Clock::now() - start);
     std::cerr << hwy::TargetName(hwy::DispatchedTarget()) << '\n';
     std::cout << "dispatch,128,0,1," << elapsed.count() << '\n';
-    for (size_t n : {7, 16, 31, 64, 127, 128, 129, 4096, 1048576, 16777216})
+    for (size_t n : {7, 16, 31, 64, 127, 128, 129, 143, 255, 256, 257, 4096, 1048576, 16777216})
     {
         const auto ascii = Corpus(n, 0);
         auto mixed = Corpus(n, 1);
@@ -105,6 +106,40 @@ int main()
             }
             reset();
         };
+        if (n <= 1048576)
+        {
+            const char* volatile source = ascii.data();
+            auto input = [&]
+            {
+                return std::string_view(source, n);
+            };
+            measure("position_ascii",
+                    [&]
+                    {
+                        return before::AllGraphicASCII(input());
+                    },
+                    [&]
+                    {
+                        return simd::LayoutAscii(input());
+                    });
+            auto rejected = ascii;
+            rejected[0] = '\x80';
+            source = rejected.data();
+            measure("position_reject",
+                    [&]
+                    {
+                        return before::AllGraphicASCII(input());
+                    },
+                    [&]
+                    {
+                        return simd::LayoutAscii(input());
+                    },
+                    32768);
+        }
+        if (n == 143 || n == 255 || n == 256 || n == 257)
+        {
+            continue;
+        }
 #define MEASURE(name, op, ...)                                                                                         \
     measure(name,                                                                                                      \
             [&]                                                                                                        \
@@ -165,15 +200,6 @@ int main()
                     {
                         return simd::CountUtf16CodeUnits(input());
                     });
-            measure("position_ascii",
-                    [&]
-                    {
-                        return before::AllGraphicASCII(input());
-                    },
-                    [&]
-                    {
-                        return simd::IsAscii(input());
-                    });
             measure("words",
                     [&]
                     {
@@ -192,12 +218,13 @@ int main()
                     {
                         return simd::GetScanners().replacement(input(), 'z', false);
                     });
+            const auto link = simd::GetScanners().link;
             const auto skip = [&](bool original)
             {
                 const auto* text = source;
                 if (!original)
                 {
-                    return simd::GetScanners().link(text, n);
+                    return link(text, n);
                 }
                 size_t i = before::Link(text, n);
                 while (i + 1 < n && !(text[i] == ':' && text[i + 1] == '/') && !(text[i] == 'w' && text[i + 1] == 'w'))

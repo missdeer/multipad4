@@ -101,10 +101,10 @@ bool find = false;
   elseif(name STREQUAL "PositionCache.cxx")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
     file(READ "${source}" text)
-    string(PREPEND text "#include \"SimdText.h\"\n#include \"highway/Storage.h\"\n")
+    string(PREPEND text "#include \"highway/Ascii.h\"\n#include \"highway/Storage.h\"\n")
     scintilla_range("#if 1\n// test for ASCII only" "\n}\n\nvoid LineLayoutCache::AllocateForLevel" "")
     scintilla_range("if (style.monospaceASCII && AllGraphicASCII(sv)) {" "#ifdef MeasureWidthsUseEastAsianWidth" [=[
-if (style.monospaceASCII && simd::IsAscii(sv)) {
+if (style.monospaceASCII && simd::LayoutAscii(sv)) {
         simd::MeasurePositions(positions, sv.size(), style.aveCharWidth);
         return;
     }
@@ -151,7 +151,7 @@ foreach(source IN LISTS SCI_LEXLIB_FILES)
   endif()
 endforeach()
 
-foreach(name ViewStyle EditView PlatWin ScintillaWin SurfaceD2D SurfaceGDI ListBox)
+foreach(name ViewStyle PositionCache EditView PlatWin ScintillaWin SurfaceD2D SurfaceGDI ListBox)
   set_property(SOURCE "${SCI_INSTRUMENTED_DIR}/${name}.cxx" APPEND PROPERTY
     INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:hwy,INTERFACE_INCLUDE_DIRECTORIES>")
   set_property(SOURCE "${SCI_INSTRUMENTED_DIR}/${name}.cxx" APPEND PROPERTY

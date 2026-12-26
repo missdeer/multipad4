@@ -16,6 +16,15 @@ function(fragment file start stop output)
 endfunction()
 
 set(sci 3rdparty/notepad4-scintilla/scintilla)
+# Reproduce the old generated brace body, including its AVX2 dispatch and gap guard.
+fragment(${sci}/src/Document.cxx "int depth = 1;\n\tif (cbView.provider" "\n}\n\nnamespace {" Brace)
+execute_process(COMMAND "${GIT_EXECUTABLE}" show "ea5d10f46c7b13ddb8a2124242654d8d7ab52096:src/ScintillaBraceAvx2.inc"
+  WORKING_DIRECTORY "${repo}" OUTPUT_FILE "${old}/ScintillaBraceAvx2.inc" COMMAND_ERROR_IS_FATAL ANY)
+file(READ "${old}/Brace.inc" brace)
+set(guard "if (!cbView.provider && IsValidIndex(position + 64*direction, length)) {")
+string(REPLACE "${guard}" "${guard}\n#include \"ScintillaBraceAvx2.inc\"" brace "${brace}")
+string(REPLACE "mask = bit_zero_high_u32(mask, offset);" "if (mask) mask = bit_zero_high_u32(mask, offset);" brace "${brace}")
+file(WRITE "${old}/Brace.inc" "${brace}")
 fragment(src/FileIO.cpp "size_t CountUtf16CodeUnits(" "std::string EncodeFullBuffer(" Units)
 fragment(src/FileIO.cpp "auto* words = reinterpret_cast<uint16_t*>(wideBuf);" "\n            }\n            consume" Swap)
 fragment(src/LazySearch.cpp "void FoldAscii(" "files::Encoding Plain(" Fold)

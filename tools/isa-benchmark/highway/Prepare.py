@@ -67,7 +67,9 @@ def main(compiler, isa):
     shutil.copyfile(comparison / "compare.exe", output / "compare.exe")
     # The normal archive and all production-side tests have already been copied.
     run("cmake", "-S", ".", "-B", folder, f"-DCMAKE_PROJECT_MultiPad4_INCLUDE={TOOLS / 'ReadProbe.cmake'}")
-    build(folder, "multipad4-tests")
+    build(folder, "multipad4-tests", "layout", "brace-original")
+    shutil.copyfile(folder / "brace-original.exe", output / "brace-original.exe")
+    shutil.copyfile(folder / "layout.exe", output / "layout.exe")
     shutil.copyfile(folder / "multipad4-tests.exe", output / "reader.exe")
 
 

@@ -43,7 +43,7 @@ cmake -S $src -B "$src/$b" @flags
 cmake --build "$src/$b"
 & "$src/$b/compare.exe"
 cmake -S . -B $b @flags -DBUILD_TESTING=ON "-DCMAKE_PROJECT_MultiPad4_INCLUDE=$PWD/$src/ReadProbe.cmake"
-cmake --build $b --target multipad4-tests
+cmake --build $b --target multipad4-tests layout brace-original
 Copy-Item "$b/multipad4-tests.exe" "$b/reader.exe"
 cmake -S . -B $b -U CMAKE_PROJECT_MultiPad4_INCLUDE
 cmake --build $b
@@ -88,7 +88,7 @@ Download `highway-measurements` with
 compiler settings, image hashes and target logs identify the run.
 [Summary.py](../../tools/isa-benchmark/highway/Summary.py) regenerates
 `summary.csv` and `channel-summary.csv`. The first compares individual
-operations using 11 paired scan batches, 24 paired storage rounds and
+operations using 11 paired scan and layout batches, 24 paired storage rounds and
 30 observations per editor stage. The second compares the four complete
 builds using six rotated startup and storage rounds and 30 observations
 per file type and loader. Preserve the distinction when interpreting
@@ -156,6 +156,142 @@ on the 16-byte layout case. No editor-wide gain is assumed.
 The two `compare.exe` SHA-256 values in table order are
 `d5c9722b16a928d9d4e5b64d279038c1c004f34cb4461145a0673c3b4827fb94`
 and `5cff509be94f4d4b3efbc4308647bb1c872c66f03ffeb21c4c626d96e22bc9da`.
+
+## Short text and font layout follow-up
+
+[PR #319](https://github.com/missdeer/multipad4/pull/319) left two
+[performance questions](https://github.com/missdeer/multipad4/issues/315#issuecomment-8091793197)
+open. The generated PositionCache now inlines the same static Highway
+check as the public ASCII entry. The first 16 bytes can reject immediately.
+Two overlapping 128-byte ends cover lengths 129–256. Longer calls start
+the dispatched scan at the original pointer. ViewStyle processes two
+pairs of consecutive advances per iteration with independent extrema.
+The 99th position is in the final pair. Keep the Clang loop pragma to
+avoid further unrolling. Neither change depends on padding or a new ISA.
+
+### Reproducing the layout probes
+
+Use the Release configuration above. The opt-in build now also produces
+`layout.exe`. Run it alongside `compare.exe` and retain stdout as
+`COMPILER-layout.csv`. [Layout.cpp](../../tools/isa-benchmark/highway/Layout.cpp)
+uses an actual UTF-8 Scintilla control with 11 pt Consolas. Only this
+disposable executable links the two instrumented Scintilla objects.
+[ReadProbe.cmake](../../tools/isa-benchmark/highway/ReadProbe.cmake)
+changes their ASCII and width calls. Each paired experiment selects
+one old fragment from `ea5d10f` or its production replacement. All other
+operations including position filling are identical.
+
+- `widths,99` uses ViewStyle's actual font positions, compares both
+  extrema and times its relative tolerance test over 32,768 iterations.
+  The separate `compare.exe` row `widths,16` still uses synthetic advances.
+- `position` measures 1,024 synchronous coordinate queries. Scintilla
+  still keeps two slots with `SC_CACHE_NONE`. A blank caret line and
+  two alternating non-caret lines force fresh layouts. The probe checks
+  the final x coordinate and counts calls with the requested length.
+- `refresh` changes just the width calculation, with 32 style resets
+  and coordinate queries per batch. Each batch must actually measure
+  fonts. Both sides include the same instrumentation and Win32 costs.
+- All three use eleven alternating pairs. The scan fixture also checks
+  immediate rejection and positive inputs around both cutoffs. The
+  guard-page suite covers 0–512 bytes on both sides of a readable page
+  for all available targets. Every byte is individually marked high in
+  positive strings of lengths 1–257. All 99 positions are tested as
+  the unique minimum advance.
+
+### Storage and text controls
+
+Run the same `--storage-isa-benchmark` for both packages. For brace rows
+the old side now uses a private `brace-original.exe`, built with the
+current fixture and storage, changing only the generated Document
+object. [Extract.cmake](../../tools/isa-benchmark/highway/Extract.cmake)
+extracts the original matching body and AVX2 fragment from `ea5d10f`,
+including the nonzero mask guard from its build adaptation.
+The old side retains that revision's CPU/OS check. Each of the 24
+alternating pairs checks the match in both directions eight times on
+the same 1 MiB payload plus delimiters, after preparing each layout.
+The insert and edit rows still use the complete historical fixture.
+Style, nesting, CP932 and unmatched input are covered by
+[CheckBraceLayouts](../../tests/ChunkedBufferTests.h). The historical
+ICX difference is discussed in the [segmented control](#icx-segmented-control).
+
+The same standalone run checks `words`, `link`, `units` and
+`position_fill` before measurement. [LiteralSearchTests.cpp](../../tests/LiteralSearchTests.cpp)
+exercises WordList with a terminating NUL at a guard page, non-ASCII
+prefixes and short keys. [SimdTests.cpp](../../tests/SimdTests.cpp)
+checks unsigned word boundaries, URL candidates and output positions
+against scalar results on both edges of a guarded page.
+
+### Code size
+
+For each compiler, sum the `.text` rows of `llvm-size -A` on the
+production Scintilla objects. Compare with copies using the same flags,
+`Fixed.h` from `d2e38b3` and its original PositionCache include and call.
+With the SSE4.2 floor, Release and IPO off, PositionCache grew from
+22,962 to 23,301 bytes on clang-cl and 22,009 to 22,402 on ICX.
+ViewStyle grew from 21,341 to 21,433 and 24,130 to 24,238 respectively.
+Without the loop pragma clang-cl emitted 24,241 bytes for ViewStyle.
+These are object sections before linker folding. Disassembly of these
+production objects contained no AVX, AES or PCLMUL. Neither compiler's
+multi-target text object contained AES or PCLMUL.
+
+### Intel results for the layout and storage controls
+
+Core i9-12900HK, Windows 11, logical CPU 4, clang-cl 24.0.0 and
+IntelLLVM 2026.2.0. Each pair uses the same Release compiler, SSE4.2
+floor, /O2 /Ob2 /DNDEBUG and no IPO. Both selected AVX2. See the [binary hashes](highway/layout-images.csv).
+The first
+128-byte mixed UTF-8 calls were 18.8 and 11.4 µs (one observation each).
+The [scan and layout batches](highway/layout-avx2.csv) include all
+eleven observations, median, nearest-rank p95 (maximum), wins and
+GiB/s for full byte scans. hwy=0 denotes the original helper. The
+layout rows count 99 positions for widths or bytes for coordinate
+queries. The table gives original → Highway medians in ns, then
+Highway wins in eleven pairs.
+
+| Operation | clang-cl | ICX |
+| --- | ---: | ---: |
+| 16-byte PositionCache ASCII | 0.772 → 0.656, 11 | 0.967 → 0.803, 11 |
+| 129-byte PositionCache ASCII | 3.629 → 2.347, 10 | 3.835 → 2.153, 10 |
+| 257-byte PositionCache ASCII | 6.434 → 5.748, 10 | 6.961 → 5.527, 11 |
+| Real font width range | 33.466 → 22.165, 11 | 33.881 → 22.665, 10 |
+| Synthetic font width range | 34.113 → 22.531, 10 | 34.061 → 22.876, 11 |
+| 16-byte layout | 5860 → 5751, 7 | 5938 → 5882, 5 |
+| 129-byte layout | 5448 → 5404, 7 | 5382 → 5269, 7 |
+| 129-byte style refresh and layout | 37919 → 38125, 5 | 39453 → 39803, 5 |
+| 16-byte URL scan | 6.232 → 2.170, 11 | 6.683 → 3.326, 11 |
+| 1 MiB URL scan | 57125 → 31100, 11 | 50150 → 26300, 11 |
+| 1 MiB WordList sizing | 553525 → 43175, 11 | 165825 → 42150, 11 |
+| 1,048,576 output positions | 343075 → 315700, 11 | 357775 → 318150, 8 |
+
+The URL probe resolves the scanner before timing, as Scintilla does
+before its repeated skips. The last vector now checks both adjacent
+bytes via mask shifts and leaves the final byte for the caller. A
+shorter 16-byte vector handles fragments that cannot fill a wide one.
+At 7 bytes both builds still spend more time in the scalar tail and
+indirect call. Position filling through 32 characters uses the static
+Highway target. The old inlined fill still wins at 7 bytes on both
+compilers and 16 and 31 on ICX. ICX also favours the old 16-byte
+WordList helper by 0.48 ns. Keep the shared Highway code. These short
+cases and noisy coordinate and refresh times do not establish a
+whole-layout gain or a compiler-wide exception. The 16-byte layout
+p95 reached 16.97 µs on clang-cl. The old real-width p95 reached
+333.81 ns, from a single outlying batch.
+
+[Brace samples](highway/brace-avx2.csv) are in µs. The table shows
+median / p95 → median / p95, followed by wins out of 24 pairs.
+
+| Storage and direction | clang-cl | ICX |
+| --- | ---: | ---: |
+| Contiguous forward | 106.35 / 124.94 → 85.85 / 114.44, 22 | 112.69 / 148.39 → 87.38 / 128.30, 22 |
+| Contiguous reverse | 128.55 / 188.96 → 78.46 / 90.88, 23 | 125.99 / 137.44 → 75.56 / 85.30, 24 |
+| Gap forward | 102.54 / 108.09 → 81.97 / 92.36, 23 | 107.30 / 133.43 → 84.70 / 96.15, 23 |
+| Gap reverse | 128.79 / 154.09 → 75.74 / 83.04, 24 | 128.03 / 162.32 → 74.44 / 79.65, 24 |
+| Chunked forward | 112.42 / 121.75 → 77.12 / 83.54, 24 | 112.82 / 130.31 → 80.11 / 87.05, 23 |
+| Chunked reverse | 595.47 / 698.44 → 70.08 / 84.59, 24 | 495.72 / 553.35 → 67.39 / 80.21, 24 |
+
+The isolated comparison supports retaining Highway for each storage
+layout on this host. It does not establish the cause of the earlier
+ICX fluctuation. No new hand-written exception or release change follows.
 
 ## Original local observations
 
