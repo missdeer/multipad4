@@ -384,6 +384,88 @@ delta (B minus A) and B wins across processes, overall and by order.
 With 16 pairs p95 is the maximum. A difference confined to one order or
 to unrelated stages cannot establish an exception for the switched scan.
 
+### Matched Intel and AMD results
+
+[PR #325](https://github.com/missdeer/multipad4/pull/325) follows
+[PR #321](https://github.com/missdeer/multipad4/pull/321). The
+[native run](https://github.com/missdeer/multipad4/actions/runs/51954459169/job/160639695579)
+used code revision `1a9540e` on Windows Server 2022, AMD EPYC 9V74.
+All four builds selected AVX3_ZEN4. Two EPYC 7763 allocations lacked
+AVX512F and a Xeon 8573C was rejected before timing. The
+[archive](https://github.com/missdeer/multipad4/actions/runs/51954459169/artifacts/17915876088)
+contains the raw CSVs, host checks, package logs, compiler settings and
+hashes. Its SHA-256 is
+`b10d31e4e87d3d2aa4d3a7fd4549bbf857a9ca2a6afcbaaaf189fa6125cec4e5`.
+
+Both compilers used x64 Release `/O2 /Ob2 /DNDEBUG` without IPO. All
+24 SSE4.2 EXEs matched by SHA-256 on the Windows 11 Core i9-12900HK
+replay, pinned to logical CPU 4, AVX2. With clang-cl 20.1.8 and ICX
+2026.2.0, respectively, first dispatch took 12.7 and 15.9 µs on Intel,
+43.2 and 38.7 µs on AMD (one observation each). This clang-cl version
+differs from the local build above. The
+[paired batches](highway/short-layout.csv) include the call controls,
+layout results and p95. Here are original → production medians in ns.
+
+| Operation | Intel clang-cl | Intel ICX | AMD clang-cl | AMD ICX |
+| --- | ---: | ---: | ---: | ---: |
+| URL, 7 bytes | 2.701 → 2.698 | 2.701 → 2.701 | 4.334 → 2.844 | 4.602 → 2.841 |
+| Words, 16 bytes | 8.185 → 1.468 | 3.046 → 1.376 | 10.837 → 1.895 | 3.488 → 2.454 |
+| Fill, 7 positions | 2.136 → 2.512 | 2.405 → 2.695 | 2.301 → 2.979 | 2.591 → 2.979 |
+| Fill, 16 positions | 3.427 → 2.936 | 2.866 → 3.104 | 3.790 → 3.113 | 3.250 → 3.522 |
+| Fill, 31 positions | 5.554 → 4.852 | 5.014 → 5.130 | 6.262 → 5.817 | 5.844 → 5.954 |
+| Real widths | 32.825 → 20.737 | 32.681 → 21.143 | 29.282 → 26.758 | 29.779 → 26.529 |
+| Real widths, separate call | 33.270 → 21.082 | 32.935 → 21.219 | 29.730 → 26.392 | 30.008 → 27.069 |
+
+Keep the inline URL tail and Highway word count. Real widths favoured
+Highway in all 11 pairs on both hosts and compilers with either call
+boundary. No change to font classification or tolerance is needed.
+The old 7-position loop won all direct batches here. Its advantage was
+0.29–0.68 ns. The extra call reversed the ICX median on both machines,
+and clang-cl 24 on Intel favoured the new inline fill. In complete
+layouts the new 7-position fill won 3, 6, 6 and 4 of 11 pairs in table
+order. At 16 and 31 it won 5–8 pairs. The 7-position AMD clang-cl layout
+was 4901 → 4879 ns, ICX 4743 → 4770 ns. The old loop has no consistent
+layout advantage. Keep Highway for all three sizes. There is no claim
+of a whole-layout speedup. Across 27 production groups, 26 use Highway
+and the single scoped GDI gradient exception remains.
+
+### Editor decision
+
+[Process medians](highway/process-controls.csv) retain each pair, stage
+and order. To reproduce the Intel sanity check call `Measure.reads`
+with the same SSE4.2 folder as both `after` and `dedicated`. The mixed
+case then runs **identical** images (`mixed_AA`). The ASCII case still
+switches only the reader's ASCII entry. On Intel the paired ASCII delta
+changed sign with order for both compilers. The identical-image mixed
+controls had paired median differences of +2.045 and −2.294 ms.
+
+The following independent AMD controls show A → B medians in ms,
+then B wins. Only the ASCII rows switch a single kernel.
+
+| Case | clang-cl | ICX |
+| --- | ---: | ---: |
+| Startup | 179.729 → 194.163, 6/20 | 196.932 → 180.679, 13/20 |
+| 32 MiB mixed to redraw | 45.750 → 45.572, 7/16 | 45.632 → 45.759, 7/16 |
+| 32 MiB ASCII to redraw | 41.772 → 41.889, 5/16 | 41.893 → 41.812, 8/16 |
+
+The [prior AMD ICX regressions](https://github.com/missdeer/multipad4/issues/315#issuecomment-8093548726)
+did not persist across hosts and process order. ICX startup favoured
+the dedicated build in both orders. For mixed redraw the paired median
+difference was +0.442 ms in AB and −0.071 ms in BA. Insertion alone
+was +0.087 and −0.209 ms. For ASCII the total was +0.054 and −0.386 ms.
+Across all ASCII pairs the ICX median changes were +0.001 ms validation,
+−0.009 ms EOL and +0.089 ms insertion. These stage medians are not
+additive. There is no reproducible 2 ms penalty attributable to the scan.
+
+The six rotated package rounds measured contiguous 1 MiB paste, forward
+and reverse match, and single-byte edit pairs in µs. For SSE4.2 → AVX512
+clang-cl gave 1512 → 1578, 42.63 → 42.48, 41.17 → 40.29 and
+0.585 → 0.581. ICX gave 1146 → 1226, 45.53 → 45.68, 45.37 → 45.35
+and 0.532 → 0.565. The dedicated clang-cl startup direction reversed
+between rotated (168.89 → 156.45 ms) and adjacent pairs. The tests
+support keeping the current channel selection. They do not identify a
+single cause of past timing fluctuations or a universally faster package.
+
 ## Original local observations
 
 Windows 11, Core i9-12900HK, clang-cl 24.0.0git and IntelLLVM 2026.2.0,
@@ -631,17 +713,17 @@ hop used simulated metadata and a versioned local fixture.
 
 ## Outstanding checks
 
-Track these independently in [#315](https://github.com/missdeer/multipad4/issues/315).
+These release gates are tracked separately from the kernel review.
 Keep release mode unchanged until the following evidence is available.
 
-- **Native fallback.** Exercise startup, Unicode open, edit, save and
+- **[Native fallback](https://github.com/missdeer/multipad4/issues/322).** Exercise startup, Unicode open, edit, save and
   restart on machines without AVX2 and without AES/PCLMUL. Record CPU
   and OS capabilities, selected target, both compilers and byte checks.
   Forced targets and disassembly only check parts of this contract.
-- **Clean Windows deployment.** Run the [package checks](ISA_CHANNELS.md#release-and-diagnostics)
+- **[Clean Windows deployment](https://github.com/missdeer/multipad4/issues/323).** Run the [package checks](ISA_CHANNELS.md#release-and-diagnostics)
   for both channels on a system without developer tools. Record runtime
   prerequisites, license layout and all nine plugins. A restricted PATH
   on a development or hosted build machine cannot establish this.
-- **Live update.** Follow the [upgrade and rollback procedure](ISA_UPGRADE.md)
+- **[Live update](https://github.com/missdeer/multipad4/issues/324).** Follow the [upgrade and rollback procedure](ISA_UPGRADE.md)
   after the two new channel assets and 24 aliases are published. Preserve
   the existing routes while latest contains only the 24 legacy packages.
