@@ -417,7 +417,18 @@ int main(int argc, char** argv)
                 byte = 'x';
             }
         }
-        for (size_t n : {15u, 16u, 17u, 30u, 31u, 32u, 33u, 63u, 64u, 65u, 127u, 128u, 129u})
+        for (size_t n = 16; n <= 32; ++n)
+        {
+            auto* bytes = memory + 2 * page - n;
+            std::memset(bytes, 0x80, n);
+            for (size_t i = 1; i + 1 < n; ++i)
+            {
+                bytes[i] = ' ';
+                Require(simd::WordCount(bytes, n) == 2, "Word boundary lost in overlapping blocks");
+                bytes[i] = '\x80';
+            }
+        }
+        for (size_t n : {2u, 7u, 15u, 16u, 17u, 30u, 31u, 32u, 33u, 63u, 64u, 65u, 127u, 128u, 129u})
         {
             for (const auto* token : {":/", "ww"})
             {

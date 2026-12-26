@@ -30,7 +30,7 @@ def storage(writer, compiler, before, after):
                 writer.writerow((compiler, sample, slot, hwy, layout, name, size, iterations, value))
 
 
-def reads(writer, compiler, after, tmp):
+def reads(writer, compiler, after, tmp, dedicated=None):
     path = tmp / "sample.txt"
     size = 32 * 1024 * 1024
     for layout, pattern in (("ascii", "    needle plain ASCII text\r\n"), ("mixed", "    needle 中国 🌍 é text\r\n")):
@@ -39,14 +39,21 @@ def reads(writer, compiler, after, tmp):
         path.write_bytes(data)
         env = dict(os.environ, MULTIPAD4_LARGE_TEST_SOURCE=str(path), MULTIPAD4_LARGE_TEST_E2E="1",
                    MULTIPAD4_SETTINGS=str(tmp / "settings.ini"))
-        for kernel in ("eol", "utf8", "ascii", "indent", "utf16"):
-            for sample in range(6):
+        kernels = ("eol", "utf8", "ascii", "indent", "utf16")
+        if dedicated:
+            kernels = ("ascii",) if layout == "ascii" else ("package",)
+        for kernel in kernels:
+            for sample in range(16 if dedicated else 6):
                 for slot in range(2):
                     hwy = (slot + sample) % 2
-                    env["MULTIPAD4_ORIGINAL_SCAN"] = "" if hwy else kernel
-                    _, output = execute(after / "reader.exe", "--large-file-test", env=env)
+                    if kernel == "package":
+                        program = (dedicated if hwy else after) / "multipad4-tests.exe"
+                    else:
+                        env["MULTIPAD4_ORIGINAL_SCAN"] = "" if hwy else kernel
+                        program = after / "reader.exe"
+                    _, output = execute(program, "--large-file-test", env=env)
                     rows = [line.split(",") for line in output.splitlines() if line.startswith("e2e,optimized,")]
-                    if len(rows) != 5 or path.read_bytes() != data:
+                    if [row[2] for row in rows] != list("01234") or path.read_bytes() != data:
                         raise ValueError(output)
                     for _, _, index, *metrics in rows:
                         row = dict(field.split("=") for field in metrics)

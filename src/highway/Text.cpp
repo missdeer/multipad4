@@ -219,31 +219,23 @@ size_t SkipToLink(const char* text, size_t n)
     {
         return n - i == 1 ? i : LinkTail(d, p, n);
     }
-    if (n >= 16)
+    const hn::FixedTag<uint8_t, 16> block;
+    while (n - i > 16)
     {
-        const hn::FixedTag<uint8_t, 16> block;
-        while (n - i > 16)
+        const auto candidate = LinkTail(block, p + i, 16);
+        if (candidate != 15)
         {
-            const auto candidate = LinkTail(block, p + i, 16);
-            if (candidate != 15)
-            {
-                return i + candidate;
-            }
-            i += 15;
+            return i + candidate;
         }
-        return LinkTail(block, p, n);
+        i += 15;
     }
-    while (i + 1 < n && !(p[i] == ':' && p[i + 1] == '/') && !(p[i] == 'w' && p[i + 1] == 'w'))
-    {
-        ++i;
-    }
-    return i;
+    return LinkTail(block, p, n);
 }
 
 #include "highway/FileScans.inc"
 const Scanners& ScannersForTarget()
 {
-    static constexpr Scanners scans{ScanLines, FindBrace<true>, FindBrace<false>, SkipToLink, Candidate};
+    static constexpr Scanners scans{ScanLines, FindBrace<true>, FindBrace<false>, LinkScan{SkipToLink}, Candidate};
     return scans;
 }
 
@@ -680,15 +672,27 @@ const Scanners& GetScanners() noexcept
 }
 size_t WordCount(const char* text, size_t n) noexcept
 {
+    if (n >= 16 && n < 32)
+    {
+        namespace hn = hwy::HWY_NAMESPACE;
+        const hn::FixedTag<uint8_t, 16> d;
+        const auto* p = reinterpret_cast<const uint8_t*>(text);
+        const auto mask = [&](const uint8_t* bytes)
+        {
+            return HWY_STATIC_DISPATCH(Bits)(d, hn::Gt(hn::LoadU(d, bytes), hn::Set(d, ' ')));
+        };
+        // Merge the overlapping masks before counting starts across the seam.
+        auto word = mask(p);
+        if (n > 16)
+        {
+            word |= mask(p + n - 16) << (n - 16);
+        }
+        return std::popcount(word & ~(word << 1));
+    }
     return HWY_DYNAMIC_DISPATCH(Words)(text, n);
 }
-void MeasurePositions(double* positions, size_t n, double advance) noexcept
+void detail::LongPositions(double* positions, size_t n, double advance) noexcept
 {
-    if (n <= 32)
-    {
-        HWY_STATIC_DISPATCH(Positions)(positions, n, advance);
-        return;
-    }
     HWY_DYNAMIC_DISPATCH(Positions)(positions, n, advance);
 }
 void InitFoldingMap(uint16_t* values, size_t n) noexcept

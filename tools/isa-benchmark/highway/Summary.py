@@ -12,6 +12,29 @@ def read(folder, name):
         yield from csv.DictReader(stream)
 
 
+def controls(folder, compiler, writer):
+    groups = defaultdict(lambda: defaultdict(list))
+    for row in read(folder, compiler + "-startup"):
+        groups["startup", "ms"][int(row["round"]), int(row["slot"]), int(row["dedicated"])].append(float(row["ms"]))
+    for row in read(folder, compiler + "-controls"):
+        for stage in ("total_ms", "validate_ms", "eol_ms", "insert_ms"):
+            key = int(row["round"]), int(row["slot"]), int(row["candidate"])
+            groups[row["kernel"], stage][key].append(float(row[stage]))
+    if len(groups) != 9:
+        raise ValueError(f"Incomplete process controls for {compiler}")
+    for (case, metric), samples in groups.items():
+        rounds, size = (20, 1) if case == "startup" else (16, 5)
+        if len(samples) != rounds * 2 or any(len(values) != size or not all(isfinite(x) and x > 0 for x in values)
+                                            for values in samples.values()):
+            raise ValueError(f"Incomplete processes for {compiler} {case} {metric}")
+        # The five redraws in one process are not independent observations.
+        pairs = [[median(samples[i, (i + variant) % 2, variant]) for variant in (0, 1)] for i in range(rounds)]
+        for order, subset in (("all", pairs), ("AB", pairs[::2]), ("BA", pairs[1::2])):
+            a, b = zip(*subset)
+            writer.writerow((compiler, case, metric, order, len(subset), median(a), median(b),
+                             p95(a), p95(b), median(y - x for x, y in subset), sum(y < x for x, y in subset)))
+
+
 def summarize(folder):
     groups = defaultdict(lambda: ([], []))
 
@@ -52,7 +75,7 @@ def summarize(folder):
             writer.writerow((group, compiler, name, case, count, median(a), median(b),
                              p95(a), p95(b), *rates, sum(new < old for old, new in zip(a, b))))
     for compiler in ("clang-cl", "oneapi"):
-        for group, expected in (("scan", 243), ("layout", 19), ("storage", 12), ("reads", 40)):
+        for group, expected in (("scan", 252), ("layout", 25), ("storage", 12), ("reads", 40)):
             if sum(key[:2] == (group, compiler) for key in groups) != expected:
                 raise ValueError(f"Incomplete {group} inventory for {compiler}")
 
@@ -68,6 +91,11 @@ def summarize(folder):
         writer.writerow("build,operation,layout,bytes,n,median_us,p95_us".split(","))
         for key, values in results.items():
             writer.writerow((*key, len(values), median(values), p95(values)))
+    with (folder / "control-summary.csv").open("w", newline="") as out:
+        writer = csv.writer(out)
+        writer.writerow("compiler,case,stage,order,pairs,a_ms,b_ms,a_p95_ms,b_p95_ms,median_delta_ms,b_wins".split(","))
+        for compiler in ("clang-cl", "oneapi"):
+            controls(folder, compiler, writer)
 
 
 def p95(values):
