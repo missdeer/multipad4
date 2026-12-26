@@ -94,6 +94,8 @@ builds using six rotated startup and storage rounds and 30 observations
 per file type and loader. Preserve the distinction when interpreting
 differences. On a hosted machine, review paired wins and p95 alongside
 medians. Do not call a direction change or noisy result a stable exception.
+The [additional process controls](#process-order-controls) use adjacent
+pairs and report a separate summary by execution order.
 See [the tracking record](https://github.com/missdeer/multipad4/issues/315)
 for the dated run, results and remaining hardware checks.
 
@@ -177,9 +179,9 @@ Use the Release configuration above. The opt-in build now also produces
 uses an actual UTF-8 Scintilla control with 11 pt Consolas. Only this
 disposable executable links the two instrumented Scintilla objects.
 [ReadProbe.cmake](../../tools/isa-benchmark/highway/ReadProbe.cmake)
-changes their ASCII and width calls. Each paired experiment selects
-one old fragment from `ea5d10f` or its production replacement. All other
-operations including position filling are identical.
+changes their ASCII, position filling and width calls. Each paired
+experiment selects one old fragment from `ea5d10f` or its production
+replacement. All other operations are identical.
 
 - `widths,99` uses ViewStyle's actual font positions, compares both
   extrema and times its relative tolerance test over 32,768 iterations.
@@ -191,7 +193,11 @@ operations including position filling are identical.
 - `refresh` changes just the width calculation, with 32 style resets
   and coordinate queries per batch. Each batch must actually measure
   fonts. Both sides include the same instrumentation and Win32 costs.
-- All three use eleven alternating pairs. The scan fixture also checks
+- `fill` measures the same coordinate queries with only position filling
+  switched. The probe checks that 7, 16 or 31 characters reach the fill
+  function on every query. `widths_call` repeats the 99-position comparison
+  with inlining disabled at both call boundaries.
+- All probes use eleven alternating pairs. The scan fixture also checks
   immediate rejection and positive inputs around both cutoffs. The
   guard-page suite covers 0–512 bytes on both sides of a readable page
   for all available targets. Every byte is individually marked high in
@@ -292,6 +298,91 @@ median / p95 → median / p95, followed by wins out of 24 pairs.
 The isolated comparison supports retaining Highway for each storage
 layout on this host. It does not establish the cause of the earlier
 ICX fluctuation. No new hand-written exception or release change follows.
+
+## Short scans and independent calls
+
+The generated ScintillaBase keeps the scalar search for fewer than 16
+bytes at its call site. The last byte still belongs to the cross-segment
+check. Longer searches use the previously selected scanner. PositionCache
+now inlines the existing short-range policy through 32 output positions.
+It uses pairs of Highway doubles with a scalar final store for odd lengths.
+WordList sizes 16–31 bytes using one or two static Highway byte vectors.
+The overlapping masks are merged before counting word starts. Each load
+stays within the supplied string. No caller needs padding.
+
+Use the [comparison build](#reproduction) for both compilers. For the
+previous production build repeat those steps at `caf8506`. Run
+`compare.exe` in AB then BA order per compiler. Inside each process,
+`hwy=0` selects the original fragment from `ea5d10f`, `hwy=1` the
+production implementation under test. The new `*_call` rows at 7, 16 and
+31 use a separate non-inlined call on each side. They measure sensitivity
+to the call boundary. The compiler may still inline code inside that call.
+The input pointer or character width is read through a volatile object.
+Every pair checks outputs, including all positions, before timing.
+
+### Intel short scan results
+
+Windows 11, Core i9-12900HK, logical CPU 4. Both the previous and current
+builds used SSE4.2, Release `/O2 /Ob2 /DNDEBUG`, IPO off and selected AVX2.
+The [raw batches](highway/short-avx2.csv) give nanoseconds per call, p95
+and full-scan GiB/s. Each process contributed 11 alternating pairs and
+one first mixed UTF-8 dispatch. The two observations for that dispatch in
+the new build were 16.5 and 11.7 µs with clang-cl, 16.9 and 10.7 µs
+with ICX. For hot calls, p95 is the 21st of the 22 batches in sorted order.
+
+Each cell below shows the median in ns for the previous Highway build
+(`caf8506`), then original → Highway within the current executable.
+Only the latter pair isolates the kernel. Adding the independent calls
+also changed code layout between executables.
+
+| Operation | clang-cl 24.0.0 | ICX 2026.2.0 |
+| --- | ---: | ---: |
+| 7-byte URL | 6.773, 6.468 → 6.728 | 7.857, 2.847 → 2.847 |
+| 16-byte WordList | 5.899, 10.284 → 1.624 | 3.864, 3.384 → 1.532 |
+| 31-byte WordList | 7.190, 18.512 → 2.148 | 5.014, 9.055 → 2.090 |
+| 7 positions | 3.152, 2.509 → 2.362 | 3.571, 2.693 → 3.023 |
+| 16 positions | 3.725, 4.010 → 4.013 | 3.900, 3.209 → 3.477 |
+| 31 positions | 6.015, 6.406 → 6.128 | 6.433, 5.849 → 5.995 |
+
+The 16- and 31-byte word counts beat the original in all 22 pairs per
+compiler. The shorter 7-byte count still uses the dispatched loop. The
+original **scalar** count led on clang-cl there, with the opposite result
+on ICX. The 7-byte URL scan is scalar on both sides. Across an independent
+call the original → current medians were 3.244 → 3.156 and 2.982 → 2.943 ns.
+The additional call also changed the direction of the ICX fill results.
+Highway won 21, 20 and 17 of 22 pairs at lengths 7, 16 and 31, respectively.
+The old inline fill won every ICX pair at 7 and 16. The direct differences
+were 0.330 and 0.268 ns. Use the full layout control to judge these small
+differences before choosing a compiler exception.
+
+### Process order controls
+
+The [hosted run](#hosted-amd-and-dedicated-avx-512-comparison) adds
+three comparisons per compiler. Every pair consists of adjacent processes.
+Even rounds run A then B, odd rounds run B then A.
+
+| Case | A | B | Process pairs |
+| --- | --- | --- | ---: |
+| startup | SSE4.2 package | AVX512 package | 20 |
+| package | SSE4.2 editor test | AVX512 editor test | 16 |
+| ascii | Original ASCII scan | Highway ASCII scan | 16 |
+
+Startup times start at process creation and stop when the editor contains
+the expected text and the plugin log exists. The poll interval is 10 ms.
+Every run verifies nine plugins, edits and saves the file, checks its bytes
+and exits. Extraction is outside the timer. The package comparison reads
+32 MiB of mixed UTF-8 through redraw. Only the pure ASCII comparison
+switches a single entry point in the same SSE4.2 reader on 32 MiB of ASCII.
+Each reader runs five timed trials after warming up and alternates its
+internal reference loader with the optimized loader.
+
+`COMPILER-startup.csv` and `COMPILER-controls.csv` record the actual
+slot and all observations. `control-summary.csv` uses the median of
+the five optimized trials per process for total, validation, EOL and
+insertion times. It reports medians, nearest-rank p95, median paired
+delta (B minus A) and B wins across processes, overall and by order.
+With 16 pairs p95 is the maximum. A difference confined to one order or
+to unrelated stages cannot establish an exception for the switched scan.
 
 ## Original local observations
 

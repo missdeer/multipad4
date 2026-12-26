@@ -11,6 +11,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from Measure import ROOT, reads, storage
 from release_packages import members
 from Summary import summarize
+from smoke_package import smoke
 
 OUTPUT = ROOT / "timings"
 INPUT = ROOT / "tmp/inputs"
@@ -56,6 +57,23 @@ def prepare(compiler, isa, images):
         print(first, file=stream)
     print(identity, first, flush=True)
     return dest
+
+
+def controls(compiler, baseline, dedicated):
+    # Use adjacent AB/BA pairs so each variant occupies each process slot equally often.
+    with (OUTPUT / f"{compiler}-startup.csv").open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(("round", "slot", "dedicated", "ms"))
+        for sample in range(20):
+            for slot in range(2):
+                variant = (sample + slot) % 2
+                folder = dedicated if variant else baseline
+                writer.writerow((sample, slot, variant, smoke(folder / "package.zip")))
+    with (OUTPUT / f"{compiler}-controls.csv").open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow("compiler,round,slot,candidate,layout,kernel,sample,total_ms,validate_ms,eol_ms,insert_ms".split(","))
+        with tempfile.TemporaryDirectory(dir=ROOT / "tmp") as tmp:
+            reads(writer, compiler, baseline, Path(tmp), dedicated)
 
 
 def main():
@@ -104,6 +122,7 @@ def main():
             with tempfile.TemporaryDirectory(dir=ROOT / "tmp") as tmp:
                 reads(read, compiler, folder, Path(tmp))
             read_file.flush()
+            controls(compiler, folder, builds[compiler, "AVX512"])
     summarize(OUTPUT)
 
 

@@ -18,6 +18,7 @@ function(enable_read_probe)
     file(READ "${core}/${file}.cxx" body)
     string(REPLACE "simd::fixed::Widths(positions)" "layout::Widths(positions)" body "${body}")
     string(REPLACE "simd::LayoutAscii(sv)" "layout::Ascii(sv)" body "${body}")
+    string(REPLACE "simd::MeasurePositions(" "layout::Fill(" body "${body}")
     file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/${file}.cxx" CONTENT "#include \"Layout.h\"\n${body}" @ONLY)
   endforeach()
   add_executable(layout "${probe}/Layout.cpp" src/ScintillaHost.cpp

@@ -19,6 +19,11 @@
 #undef simd
 #include "Original.inc"
 
+template <typename F> HWY_NOINLINE auto Call(const F& operation)
+{
+    return operation();
+}
+
 int main()
 {
     using Clock = std::chrono::steady_clock;
@@ -200,15 +205,33 @@ int main()
                     {
                         return simd::CountUtf16CodeUnits(input());
                     });
-            measure("words",
-                    [&]
-                    {
-                        return before::Words(source, n);
-                    },
-                    [&]
-                    {
-                        return simd::WordCount(source, n);
-                    });
+            // Repeat short scans across the same independent call boundary on both sides.
+            const auto shortScan = [&](const char* name, auto oldScan, auto newScan, std::span<std::byte> buffer = {})
+            {
+                measure(name, oldScan, newScan, 0, buffer);
+                if (n <= 31)
+                {
+                    measure((std::string(name) + "_call").c_str(),
+                            [&]
+                            {
+                                return Call(oldScan);
+                            },
+                            [&]
+                            {
+                                return Call(newScan);
+                            },
+                            0, buffer);
+                }
+            };
+            shortScan("words",
+                      [&]
+                      {
+                          return before::Words(source, n);
+                      },
+                      [&]
+                      {
+                          return simd::WordCount(source, n);
+                      });
             measure("candidate",
                     [&]
                     {
@@ -233,29 +256,29 @@ int main()
                 }
                 return i;
             };
-            measure("link",
-                    [&]
-                    {
-                        return skip(true);
-                    },
-                    [&]
-                    {
-                        return skip(false);
-                    });
+            shortScan("link",
+                      [&]
+                      {
+                          return skip(true);
+                      },
+                      [&]
+                      {
+                          return skip(false);
+                      });
             std::vector<double> positions(n);
             volatile double width = 3.125;
-            measure("position_fill",
-                    [&]
-                    {
-                        before::Positions(positions.data(), n, width);
-                        return positions.back() == 3.125 * n;
-                    },
-                    [&]
-                    {
-                        simd::MeasurePositions(positions.data(), n, width);
-                        return positions.back() == 3.125 * n;
-                    },
-                    0, std::as_writable_bytes(std::span(positions)));
+            shortScan("position_fill",
+                      [&]
+                      {
+                          before::Positions(positions.data(), n, width);
+                          return positions.back() == 3.125 * n;
+                      },
+                      [&]
+                      {
+                          simd::MeasurePositions(positions.data(), n, width);
+                          return positions.back() == 3.125 * n;
+                      },
+                      std::as_writable_bytes(std::span(positions)));
             std::string mutableText(ascii);
             measure("fold",
                     [&]

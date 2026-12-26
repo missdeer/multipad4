@@ -9,6 +9,7 @@ namespace detail
 {
 namespace hn = hwy::HWY_NAMESPACE;
 bool LongAscii(const uint8_t* p, size_t n) noexcept;
+void LongPositions(double* out, size_t n, double advance) noexcept;
 
 // The caller has checked the first vector. Overlapping ends cover the remaining bytes up to 128.
 HWY_INLINE bool AsciiTail(const uint8_t* p, size_t n) noexcept
@@ -64,5 +65,26 @@ HWY_INLINE bool LayoutAscii(std::string_view text) noexcept
     }
     // Preserve alignment for the dispatched scan.
     return detail::LongAscii(p, n);
+}
+
+HWY_INLINE void MeasurePositions(double* out, size_t n, double advance) noexcept
+{
+    if (n > 32)
+    {
+        return detail::LongPositions(out, n, advance);
+    }
+    namespace hn = hwy::HWY_NAMESPACE;
+    const hn::FixedTag<double, 2> d;
+    auto index = hn::Iota(d, 1.);
+    const auto factor = hn::Set(d, advance);
+    for (; n >= 2; n -= 2, out += 2)
+    {
+        hn::StoreU(hn::Mul(index, factor), d, out);
+        index = hn::Add(index, hn::Set(d, 2.));
+    }
+    if (n)
+    {
+        *out = hn::GetLane(index) * advance;
+    }
 }
 } // namespace simd

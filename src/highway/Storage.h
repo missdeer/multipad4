@@ -9,7 +9,30 @@ namespace simd
 using LineScan = size_t (*)(const char*& cursor, const char* lastReadable, const char* begin, ptrdiff_t position,
                             ptrdiff_t* out, size_t capacity);
 using BraceScan = size_t (*)(const char*, size_t, uint8_t, uint8_t, ptrdiff_t*);
-using LinkScan = size_t (*)(const char*, size_t);
+class LinkScan
+{
+    using Scan = size_t(const char*, size_t);
+    Scan* scan;
+
+  public:
+    explicit constexpr LinkScan(Scan& vectorScan) noexcept : scan(&vectorScan)
+    {
+    }
+    size_t operator()(const char* text, size_t n) const noexcept
+    {
+        if (n >= 16)
+        {
+            return scan(text, n);
+        }
+        // Keep scalar tails inline and leave the last byte for cross-segment lookahead.
+        size_t i = 0;
+        while (i + 1 < n && !(text[i] == ':' && text[i + 1] == '/') && !(text[i] == 'w' && text[i + 1] == 'w'))
+        {
+            ++i;
+        }
+        return i;
+    }
+};
 using FindCandidate = size_t (*)(std::string_view, uint8_t, bool);
 struct Scanners
 {
@@ -21,7 +44,6 @@ struct Scanners
 };
 const Scanners& GetScanners() noexcept;
 size_t WordCount(const char* text, size_t n) noexcept;
-void MeasurePositions(double* positions, size_t n, double width) noexcept;
 void InitFoldingMap(uint16_t* values, size_t n) noexcept;
 void Premultiply(uint8_t* dst, const uint8_t* src, size_t count) noexcept;
 void BlendBitmap(uint8_t* dst, size_t count, uint32_t bg, uint8_t alpha, bool merge) noexcept;
