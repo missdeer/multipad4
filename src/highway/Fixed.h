@@ -88,12 +88,15 @@ template <size_t N> inline std::pair<double, double> Widths(const std::array<dou
     const hn::FixedTag<double, 2> d;
     auto lo = hn::Set(d, positions[0]);
     auto hi = lo;
+    auto previous = lo;
 #if defined(__clang__)
 #pragma clang loop unroll(disable)
 #endif
     for (size_t i = 1; i < N; i += 2)
     {
-        const auto width = hn::Sub(hn::LoadU(d, positions.data() + i), hn::LoadU(d, positions.data() + i - 1));
+        const auto current = hn::LoadU(d, positions.data() + i);
+        const auto width = hn::Sub(current, hn::CombineShiftRightLanes<1>(d, current, previous));
+        previous = current;
         lo = hn::Min(lo, width);
         hi = hn::Max(hi, width);
     }
