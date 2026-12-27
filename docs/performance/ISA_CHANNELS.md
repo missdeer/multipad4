@@ -4,7 +4,7 @@
 
 ## Decision
 
-Keep the tag workflow on the existing 24 dedicated builds. Do not change
+Through v0.7, tags published 24 dedicated builds. Do not change
 the SSE4.2 floor, choose an update channel by CPU vendor or advertise an
 Intel speed advantage. Retain [production UTF-8 dispatch](ISA_UTF8_DISPATCH.md)
 and the existing ASCII and EOL scanners. Dispatch long non-chunked brace
@@ -49,11 +49,9 @@ The source paths below are relative to `src/`. The reference editor is
   save it without changing its line ending and close. This limits lookup
   paths but the hosted runner still has development tools installed.
 - Follow the [migration, rollback and retirement procedure](ISA_UPGRADE.md).
-  Leave the repository variable `MULTIPAD4_RELEASE_MODE` unset pending
-  native baseline and cross-vendor comparisons, clean Windows deployment,
-  live upgrade verification and review of any unexplained regressions.
-  The value `channels` selects the two approved packages plus 24 copies
-  on subsequent tag pushes. Never drop channel names already shipped.
+  From v0.8, keep `MULTIPAD4_RELEASE_MODE=channels` for the two packages
+  and 24 legacy copies on every stable release. See the
+  [remaining environment checks](HIGHWAY.md#outstanding-checks).
 
 From the repository root with fresh staging directories:
 
@@ -231,6 +229,6 @@ reverse scan. Chunked forward medians went from 290.98 to 287.69 µs
 for clang-cl and 293.32 to 309.99 µs for ICX. Chunked reverse medians
 went from 1356.66 to 1209.00 and 1254.17 to 1332.89 µs respectively.
 The remaining ICX difference in this unchanged path is unexplained.
-Keep the measured dispatch for non-chunked views and keep the release
-gate closed pending further hardware and regression checks. The latest
-[upgrade exercise](ISA_UPGRADE.md) includes the dispatched scanner.
+At this stage we retained the dispatch for non-chunked views and deferred
+the channel change. See the [upgrade record](ISA_UPGRADE.md) for the
+subsequent release decision.

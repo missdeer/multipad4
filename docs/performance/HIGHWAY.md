@@ -22,7 +22,7 @@ The [complete license](../../config/Highway.License.txt) is included with
 the existing configuration files. Older updaters reject unexpected files
 in the root. The test binary notice is still generated in the build tree.
 The pinned archive SHA-256 is checked by [CMake](../../cmake/Highway.cmake).
-No new update asset name, release selection rule or runtime DLL is required.
+Highway itself requires no additional runtime DLL.
 
 ## Reproduction
 
@@ -713,8 +713,8 @@ hop used simulated metadata and a versioned local fixture.
 
 ## Outstanding checks
 
-These release gates are tracked separately from the kernel review.
-Keep release mode unchanged until the following evidence is available.
+The [v0.8 channel change](ISA_UPGRADE.md) leaves two environment checks
+open. Track their evidence separately from the kernel review and online updates.
 
 - **[Native fallback](https://github.com/missdeer/multipad4/issues/322).** Exercise startup, Unicode open, edit, save and
   restart on machines without AVX2 and without AES/PCLMUL. Record CPU
@@ -725,5 +725,5 @@ Keep release mode unchanged until the following evidence is available.
   prerequisites, license layout and all nine plugins. A restricted PATH
   on a development or hosted build machine cannot establish this.
 - **[Live update](https://github.com/missdeer/multipad4/issues/324).** Follow the [upgrade and rollback procedure](ISA_UPGRADE.md)
-  after the two new channel assets and 24 aliases are published. Preserve
-  the existing routes while latest contains only the 24 legacy packages.
+  on consecutive stable releases. Keep both channel assets and all 24
+  aliases available for clients that skip releases.

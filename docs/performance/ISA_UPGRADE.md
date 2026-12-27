@@ -1,10 +1,10 @@
-# Rehearsing the two update channels (#310)
+# Updating and recovering the two release channels (#324)
 
-Keep the [release switch](ISA_CHANNELS.md) off until the remaining release
-checks pass. The default tag workflow still builds all 24 specialized ZIPs.
-Setting the repository variable `MULTIPAD4_RELEASE_MODE` to `channels` selects
-two baseline builds. During migration each latest stable release must carry
-**26 ZIPs**. A single bridge release cannot help someone who skips it.
+Starting with [v0.8](https://github.com/missdeer/multipad4/releases/tag/v0.8),
+keep the repository variable `MULTIPAD4_RELEASE_MODE` set to `channels`.
+Each stable release must carry **26 ZIPs** so clients can skip a release.
+Both builds require the Visual C++ x64 runtime. See the
+[offline recovery guide](../../config/UPDATE.md) for older MinGW installations.
 
 | Installed channel | New asset | Legacy copies with identical bytes and SHA-256 |
 | --- | --- | --- |
@@ -19,7 +19,17 @@ the executable's numeric file version. The v0.6 worker only allows the two
 executables, DLLs and `Miniz.License.txt` at the root, plus files under
 `config/` and plugin subdirectories. A new root license would break migration.
 
-## Repeat locally
+## Verify each stable release
+
+While each release is latest, check its tag, uploaded asset URLs and SHA-256.
+Download all 26 ZIPs, compare the 24 copies byte for byte with their respective
+packages and check each executable's version and embedded update name.
+Use the installed editor's **Help → Check for Updates** in separate portable
+folders. Retain the two upgraded installations for the next release and fresh
+copies of both v0.7 starting packages for a direct jump. Record rollback,
+restart and file checks in [#324](https://github.com/missdeer/multipad4/issues/324).
+
+## Historical local rehearsal
 
 Run on Windows x64 from the repository root, with PowerShell 7.4+, `gh`, a
 current `multipad4-tests.exe`, a scratch directory supporting hard links and
@@ -88,10 +98,9 @@ The supplied release candidates used Release and SSE4.2.
 
 ## Recovery and retirement
 
-1. Preserve the last known good release, tag, workflow and matching ZIPs before
-   switching. If a regression appears before publishing any new channels,
-   leave the switch unset. Once a channel has shipped, its name must remain
-   available too. Rebuild the last working sources with the correction,
+1. Preserve the last known good release, tag, workflow and matching ZIPs.
+   Keep both published channel names available even during recovery.
+   Rebuild the last working sources with the correction,
    a **higher** file version and matching tag. Rehearse both hops again and
    publish both channels and all 24 aliases together. An older tag cannot
    auto-repair newer clients.
