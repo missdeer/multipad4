@@ -4,7 +4,9 @@
 
 **MultiPad4** 是面向 Windows x64 的标签式 MDI 文本编辑器，使用 C++20、Win32 和 notepad4 优化版 Scintilla。它将 notepad4 的编辑功能扩展到多文档工作流，支持按需大文件编辑、Notepad++ 风格的查找界面和可停靠插件面板。
 
-从当前源码构建的程序在“关于”对话框中显示 `v0.8`，Windows 可执行文件的版本信息为 `0.8.0.0`。
+从当前源码构建的程序在“关于”对话框中显示 `v0.8.1`，Windows 可执行文件的版本信息为 `0.8.1.0`。
+
+**从 MinGW 旧版更新前**，请先安装 [Microsoft Visual C++ x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。两个正式包都需要此运行库。详见[更新与恢复说明](config/UPDATE.md)，解压后也可离线查看 `config/UPDATE.md`。
 
 官方发布版本会自动检查更新。可通过 **帮助 → 检查更新** 手动检查，或通过 **帮助 → 自动检查更新** 更改设置。确认更新后，MultiPad4 将使用 GitHub 提供的 SHA-256 校验当前安装渠道的更新包，然后关闭并重启。安装目录需要可写。
 
@@ -121,7 +123,7 @@ ctest --preset msvc-x64
 
 [Windows Build 工作流](.github/workflows/msvc-build.yml) 通常用 MSVC、clang-cl、Intel oneAPI、MINGW64 GCC/Clang、UCRT64 GCC/Clang 和 CLANG64 构建 SSE4.2 基线的 x64 Release。前三种运行完整 CTest，五种 MSYS2 构建启动打包后的编辑器，检查九个插件并编辑、保存文件。普通 CI 构建不绑定更新渠道。手动触发时可勾选 `specialized`，另构建 AVX2 和 AVX512 版用于对照。
 
-满足[切换条件](docs/performance/ISA_CHANNELS.md)前，标签发布仍提供 24 份 `multipad4-<toolchain>-x64-<SIMD>.zip`。当发布页提供新包名时，建议下载 **multipad4-x64.zip**（clang-cl），也可选 **multipad4-x64-intel.zip**（oneAPI）。两版均以 SSE4.2 为基线。届时旧包名均为上述两版的兼容副本。请一并保留注册表助手、插件、配置、运行库和许可文件。
+从 [v0.8](https://github.com/missdeer/multipad4/releases/tag/v0.8) 起，建议下载 **multipad4-x64.zip**（clang-cl），也可选 **multipad4-x64-intel.zip**（oneAPI）。两版均以 SSE4.2 为基线。为支持旧版跳过中间版本更新，每次发布均保留 [24 个旧名副本](docs/performance/ISA_UPGRADE.md)，其中 3 个 oneAPI 旧名与 Intel 版逐字节一致，其余 21 个与通用版逐字节一致。请一并保留注册表助手、插件、配置、运行库和许可文件。
 
 ### MinGW-w64
 

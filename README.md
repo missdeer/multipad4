@@ -4,7 +4,9 @@ English | [简体中文](README_zh.md)
 
 **MultiPad4** is a Windows x64 tabbed MDI text editor built with C++20, Win32, and notepad4's optimized Scintilla. It brings notepad4's editing features to a multi-document workflow with on-demand large-file editing, Notepad++-style search, and dockable plugin panes.
 
-Builds from the current source show `v0.8` in the About dialog and report `0.8.0.0` in Windows executable metadata.
+Builds from the current source show `v0.8.1` in the About dialog and report `0.8.1.0` in Windows executable metadata.
+
+**Before updating from MinGW**, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe). Both release packages require it. See [update and recovery instructions](config/UPDATE.md), also available offline in `config/UPDATE.md`.
 
 Official release builds check for updates automatically. Use **Help → Check for Updates** to check on demand or **Help → Check for Updates Automatically** to change the preference. If you accept an update, MultiPad4 verifies the package for the installed channel against the SHA-256 published by GitHub, then closes and restarts. The installation directory must be writable.
 
@@ -129,7 +131,7 @@ The `msvc-release` preset enables link-time optimization in Release builds. The 
 
 [Windows Build](.github/workflows/msvc-build.yml) normally builds x64 Release at SSE4.2 with MSVC, clang-cl, Intel oneAPI, MINGW64 GCC/Clang, UCRT64 GCC/Clang and CLANG64. The first three run CTest. The five MSYS2 jobs start the packaged editor, check all nine plugins and edit and save a file. Ordinary CI builds have no update channel. Manual dispatch with `specialized` also builds AVX2 and AVX512 for comparisons.
 
-Tag builds still publish the 24 dedicated `multipad4-<toolchain>-x64-<SIMD>.zip` files until the [release gates](docs/performance/ISA_CHANNELS.md) pass. In a release offering the new names, choose **multipad4-x64.zip** (clang-cl) or optionally **multipad4-x64-intel.zip** (oneAPI). Both target SSE4.2. Older package names then point to identical copies of one of those two builds. Keep the bundled helper, plugins, configuration, runtimes and notices alongside the editor.
+Starting with [v0.8](https://github.com/missdeer/multipad4/releases/tag/v0.8), choose **multipad4-x64.zip** (clang-cl) or optionally **multipad4-x64-intel.zip** (oneAPI). Both target SSE4.2. Each release keeps [24 legacy names](docs/performance/ISA_UPGRADE.md) so older clients can skip versions. The three oneAPI names deliver exact copies of the Intel package and the other 21 deliver exact copies of the standard package. Keep the bundled helper, plugins, configuration, runtimes and notices alongside the editor.
 
 ### MinGW-w64
 

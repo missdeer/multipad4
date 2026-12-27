@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 env:
-  # Leave the repository variable unset until the hardware and upgrade gates pass.
+  # Keep MULTIPAD4_RELEASE_MODE=channels from v0.8 onward so installed clients retain both new names and all 24 aliases.
   LEGACY_TAG: ${{ startsWith(github.ref, 'refs/tags/') && vars.MULTIPAD4_RELEASE_MODE != 'channels' }}
 
 jobs:
@@ -536,7 +536,7 @@ jobs:
           gh run download "$RUN_ID" --name channel-clang-cl --name channel-oneapi --dir channels
           python3 tools/release_packages.py channels release-assets
 
-      - name: Preserve the dedicated release path until cutover
+      - name: Prepare dedicated archives in legacy mode
         if: env.LEGACY_TAG == 'true'
         shell: bash
         run: |
