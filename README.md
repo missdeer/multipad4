@@ -2,26 +2,44 @@
 
 English | [简体中文](README_zh.md)
 
-**MultiPad4** has a Windows x64 editor and a native macOS port in progress. Both platforms build the same modified Scintilla core and C++ lexers. The macOS app uses Swift, AppKit and a Cocoa backend. See [macOS functionality and differences](docs/MACOS.md) before relying on Windows feature parity.
+**MultiPad4** is a native multi-document text editor for **Windows and macOS**. Edit files side by side, search across open tabs and folders, and work with large files on demand. Each document keeps its own selection, undo history, encoding and language settings.
 
-## Build on macOS
+| Platform | Windows | macOS |
+| --- | --- | --- |
+| Supported systems | Windows 10 and 11, x64 | macOS 13 or later, Apple Silicon and Intel |
+| Native interface | C++20 and Win32, tabbed MDI windows | Swift and AppKit, native windows and tabs |
+| Tools | Bundled plugins and compatible Notepad++ DLLs | Built-in tools and dockable sidebars |
+| Guides | [Using the editor](#windows) · [Build](#build-on-windows) | [Using the editor](#macos) · [Build and package](#build-on-macos) |
 
-Use Xcode, CMake 3.25+ and Ninja. Scintilla and the Cocoa backend are in the repository. The first configure downloads and verifies Google Highway 1.4.0.
+## Features on both platforms
 
-```sh
-cmake --preset macos
-cmake --build --preset macos
-ctest --preset macos
-open cmake-macos-build/MultiPad4.app
-```
+- **Editing** — Use multiple selections, bookmarks, code folding, syntax highlighting and customizable themes.
+- **Search** — Find and replace plain text or regular expressions in a selection, across tabs or throughout a folder. Jump from a result to the matching line.
+- **Files** — Work with UTF-8, UTF-16 and legacy encodings, preserve line endings and restore unsaved drafts with session recovery enabled.
+- **Large files** — By default, supported files of 300 MiB or more open in an on-demand editor. Edit a section, search the entire file and save the full document.
+- **Projects and code** — Organize files into projects, inspect Git history and connect an external language server for completion, navigation and formatting.
 
-Build both Intel and Apple Silicon slices with `cmake -P cmake/macOS/Universal.cmake`. The locally signed app is in `out/universal/MultiPad4.app`. See [macOS build and verification](docs/MACOS.md) for the current limitations.
+## Screenshots
 
-[Editor screenshot](docs/screenshots/macos-editor.png) · [Search panel](docs/screenshots/macos-editor-search.png)
+| Windows · Code completion | macOS · File browser and search results |
+| --- | --- |
+| [![C++ completion and signature help on Windows](screenshots/lsp-calltip.png)](screenshots/lsp-calltip.png) | [![Editor with file browser and search results on macOS](docs/screenshots/macos-editor-results.png)](docs/screenshots/macos-editor-results.png) |
 
-## Windows edition
+[Windows Git Blame](screenshots/git.png) · [macOS editor](docs/screenshots/macos-editor.png) · [macOS search panel](docs/screenshots/macos-editor-search.png)
 
-**MultiPad4** is a Windows x64 tabbed MDI text editor built with C++20, Win32, and notepad4's optimized Scintilla. It brings notepad4's editing features to a multi-document workflow with on-demand large-file editing, Notepad++-style search, and dockable plugin panes.
+## macOS
+
+Press ⌘O to open a file, ⌘N for a new tab or ⇧⌘N for a separate window. Drag a tab out to move it to its own window. Use ⌘F to find text, ⌥⌘F to replace it and ⇧⌘F to search files in a folder.
+
+MultiPad4 stores preferences in UserDefaults and keeps sessions, drafts and language server settings in `~/Library/Application Support/MultiPad4/`. For portable mode, place an empty `.portable` file next to `MultiPad4.app` in a writable folder. The app then uses the adjacent `data` folder.
+
+Project management, the language server client, Git tools and text conversions are built into the Mac app. It does not load Windows plugin DLLs. See the [macOS guide](docs/MACOS.md) for shortcuts, configuration and platform differences.
+
+## Windows
+
+Press Ctrl+O to open a file and Ctrl+Tab to switch documents. Tile or cascade document windows to compare files. Use Ctrl+F to find text, Ctrl+H to replace it and Ctrl+Shift+F to search files in a folder.
+
+### Releases, updates and settings
 
 Builds from the current source show `v0.8.1` in the About dialog and report `0.8.1.0` in Windows executable metadata.
 
@@ -35,13 +53,7 @@ Settings normally live in `%APPDATA%/MultiPad4/MultiPad4.ini`; `MULTIPAD4_SETTIN
 
 Behavioral parity with notepad4 is still being verified. See [project scope](docs/PROJECT_SCOPE.md), [migration history](docs/MIGRATION_STATUS.md), and [acceptance checks](docs/MIGRATION_ACCEPTANCE.md).
 
-## Screenshots
-
-| LSP code completion | Git Blame commit details |
-| --- | --- |
-| [![C++ member suggestions and function signatures in MultiPad4](screenshots/lsp-calltip.png)](screenshots/lsp-calltip.png) | [![Inline blame annotation with the commit message and changed files](screenshots/git.png)](screenshots/git.png) |
-
-## Current features
+### Windows features
 
 - **Multiple documents and docking.** Real MDI child windows, tab switching and drag reordering, independent undo stacks, Ctrl+Tab, and cascading/tiling. Tabs have individual close buttons. Right-click a tab to close it, close tabs to one side, close other tabs, or close all tabs. Tabs backed by an existing file also offer Windows Shell commands. Search results and plugin panes can dock, float, or hide. Use **Settings → Document Tab Settings** to choose the tab title font, size, and variable or fixed width. Maximized documents show the file type icon beside the menu bar.
 - **Files and encodings.** Open multiple files, drag and drop, use command-line arguments or single-instance reuse, and use Save, Save As, Save Copy, or Save All. The editor detects and converts UTF-8, UTF-16, and code pages, preserves BOMs and line endings, and supports file variables, backups, history, and favorites. If automatic decoding fails, ISO-8859-1 (Latin-1) lets the editor open the file as text and preserve the original bytes when saved without edits in that encoding. Explicitly selected UTF-8 still requires valid UTF-8. MultiPad4 watches every open file for external changes. It reloads clean documents automatically and asks before discarding unsaved edits.
@@ -102,7 +114,7 @@ LSP attaches only to documents with a saved path, using UTF-8 Scintilla buffers 
 
 **Plugins → GitBlame** toggles inline annotations, refreshes attribution, or opens commit details. Hover over the note for details, click to keep the card open, and use **Open Commit** to open the full diff in a read-only tab. Blame includes unsaved edits without changing the saved file. Queries run in the background and require a tracked file in a Git repository with an existing HEAD. UTF-16, CR-only line endings, and snapshots above 16 MiB are excluded; external commits or checkouts may require a refresh. [Behavior and limits](docs/GIT_BLAME.md)
 
-![Current-line Git blame](docs/screenshots/git-blame-inline.png)
+![Git Blame and commit details on Windows](screenshots/git.png)
 
 ### Notepad++ plugins and plugin management
 
@@ -112,28 +124,51 @@ Unicode x64 plugins are loaded from `plugins/<name>/<name>.dll` under the execut
 
 The compatibility layer implements only part of the Notepad++ API. **A plugin's presence in the catalogue does not establish compatibility.** The catalogue is a pinned snapshot and does not refresh automatically over the network. External lexers, dual views, and the complete dark-theme API are among the features not provided. Loading diagnostics are written to `plugins/Config/MultiPad4-plugin-load.log`. See [PLUGINS.md](docs/PLUGINS.md) for the compatibility layer; the newer [PLUGIN_ADMIN.md](docs/PLUGIN_ADMIN.md) takes precedence for plugin management.
 
-## Frameworks and source
+## Build on macOS
 
-- notepad4 application source and resource baseline: `3rdparty/notepad4`.
-- notepad4's optimized Scintilla: `3rdparty/notepad4-scintilla/scintilla`.
-- Matepath Shell directory list: `3rdparty/matepath`.
-- Notepad++ search/plugin-management reference resources and plugin API: `3rdparty/notepad-plus-plus`, `3rdparty/notepad-plus-plus-plugin-api`.
+Install Xcode, CMake 3.25+ and Ninja. Run the commands below from the repository root. The repository includes Scintilla and the Cocoa backend. The first configure downloads and verifies Google Highway 1.4.0.
 
-The main frame and document windows use the native MDI API. A Windows common control provides document tabs. The host lays out docked and floating panes with Win32 windows and restores the existing plugin layout settings.
+### Build and test on your Mac
 
-`cmake/Matepath.cmake` generates the host-compatible Matepath source in the build directory. The notepad4 application/configuration baseline is `3fcfb70fd0d3c8802100c85f7293ccb326aa8b64`; its Scintilla fork is separately synchronized to `94f2fd3fabd9af0e02b881eeb1670bb19346297b` (2026-12-16), retaining MultiPad4's completion and calltip extensions. LSP Client and Git Blame are native Win32 implementations informed by Kate, with no Qt/KDE runtime dependency. See [THIRD_PARTY.md](THIRD_PARTY.md) for provenance, pinned revisions, and licenses.
+```sh
+cmake --preset macos
+cmake --build --preset macos
+ctest --preset macos
+open cmake-macos-build/MultiPad4.app
+```
 
-## License
+Run the window tests in a logged-in graphical session. The [macOS test guide](docs/MACOS.md#验证) covers file handling, document isolation, window behavior, printing, built-in tools and large files.
 
-Independent documentation and selected standalone benchmark scripts have
-separate terms. The editor and its build inputs keep their existing licenses.
-See [NO CLAUDE Reciprocal License 1.0](NO-CLAUDE.md) for the exact scope.
+### Build a Universal Release
 
-MultiPad4's original editor code is licensed under GNU GPL version 3 or later (GPL-3.0-or-later). Third-party code, data and assets retain their original license terms. [GPL text](LICENSE)
+For a single app that runs on Apple Silicon (`arm64`) and Intel (`x86_64`) Macs running macOS 13 or later, run the following commands. You can skip the local build above.
 
-The third-party license review documents redistribution terms and open questions for the bundled themes, plugin catalog, and toolbar assets. [Third-party license review](THIRD_PARTY.md#redistribution-status)
+```sh
+./build-universal-release.sh
+open out/universal/MultiPad4.app
+```
 
-## Building
+The script builds both architectures in Release mode, combines them with `lipo` and verifies the ad hoc signature. You can run the app locally without a Developer ID certificate.
+
+### Sign and notarize a DMG for distribution
+
+You need a Developer ID Application signing identity. If you don't already have a Keychain profile for notarization, create one and follow the prompts.
+
+```sh
+xcrun notarytool store-credentials multipad4
+```
+
+Set `NOTARY_PROFILE` to the profile name. Set `SIGN_ID` if your signing identity differs from the default in [package-macos.sh](package-macos.sh).
+
+```sh
+NOTARY_PROFILE=multipad4 ./package-macos.sh
+```
+
+The script uses `out/universal/MultiPad4.app` by default. To package another build, pass its path as the first argument, for example `cmake-macos-build/MultiPad4.app`. If `dmg-background.tiff` is present, allow your terminal to control Finder when prompted so it can arrange the DMG window.
+
+The script signs the app and DMG, submits each to Apple for notarization and staples both tickets. After both succeed, it writes `out/dist-macos/MultiPad4.app` and `out/dist-macos/MultiPad4.dmg`. Review the [third-party notices](THIRD_PARTY.md) before distribution.
+
+## Build on Windows
 
 Requires Windows 10/11, VS 2022 Desktop development with C++ (including the Windows SDK), CMake 3.25+, Ninja, and C++20. Qt and MFC are not required.
 
@@ -182,7 +217,7 @@ For example, configure with `cmake --preset msvc-x64 -DMULTIPAD4_SIMD=AVX2` in a
 
 Application-side SIMD is used for UTF-8/UTF-16/ASCII detection, line-ending statistics, indentation detection, and some graphics operations. See [SIMD_MIGRATION.md](docs/SIMD_MIGRATION.md) for boundary regression checks and scope.
 
-## Validation
+## Windows testing and validation
 
 Integration tests and QA/benchmark commands run in `multipad4-tests.exe` (built with `BUILD_TESTING=ON`). The shipped editor excludes these test entry points.
 
@@ -228,3 +263,26 @@ python tools/check_migration.py tmp/migration-status-check.json
 ```
 
 Resource counts and command routing establish entry-point coverage only. Window rendering and automated regression checks do not replace interactive acceptance testing. Behavioral parity across all languages, dialogs, and dynamic menus, mouse dragging, IME input, multi-monitor DPI, actual printing, and real system integration still require individual verification.
+
+## Frameworks and source
+
+Both platforms use the same Scintilla core and C++ lexers from notepad4. They also share the on-demand document model in [LazyDocument.cpp](src/LazyDocument.cpp). The macOS app uses [Swift and AppKit](macOS/) with the [Cocoa backend](macOS/Cocoa/).
+
+- notepad4 application source and resource baseline: `3rdparty/notepad4`.
+- notepad4's optimized Scintilla: `3rdparty/notepad4-scintilla/scintilla`.
+- Matepath Shell directory list: `3rdparty/matepath`.
+- Notepad++ search/plugin-management reference resources and plugin API: `3rdparty/notepad-plus-plus`, `3rdparty/notepad-plus-plus-plugin-api`.
+
+On Windows, the main frame and document windows use the native MDI API. A Windows common control provides document tabs. The host lays out docked and floating panes with Win32 windows and restores the existing plugin layout settings.
+
+`cmake/Matepath.cmake` generates the host-compatible Matepath source in the build directory. The notepad4 application/configuration baseline is `3fcfb70fd0d3c8802100c85f7293ccb326aa8b64`; its Scintilla fork is separately synchronized to `94f2fd3fabd9af0e02b881eeb1670bb19346297b` (2026-12-16), retaining MultiPad4's completion and calltip extensions. LSP Client and Git Blame are native Win32 implementations informed by Kate, with no Qt/KDE runtime dependency. See [THIRD_PARTY.md](THIRD_PARTY.md) for provenance, pinned revisions, and licenses.
+
+## License
+
+Independent documentation and selected standalone benchmark scripts have
+separate terms. The editor and its build inputs keep their existing licenses.
+See [NO CLAUDE Reciprocal License 1.0](NO-CLAUDE.md) for the exact scope.
+
+MultiPad4's original editor code is licensed under GNU GPL version 3 or later (GPL-3.0-or-later). Third-party code, data and assets retain their original license terms. [GPL text](LICENSE)
+
+The third-party license review documents redistribution terms and open questions for the bundled themes, plugin catalog, and toolbar assets. [Third-party license review](THIRD_PARTY.md#redistribution-status)

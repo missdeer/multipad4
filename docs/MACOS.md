@@ -1,6 +1,8 @@
 # MultiPad4 for macOS
 
-Mac 版仍在移植中。除第三方插件和确实依赖 Windows 独有能力的功能外，现有 Windows 宿主和项目九个自带插件的全部功能均在验收范围内。不能用菜单数量、编译成功或单次截图判断功能一致性。
+MultiPad4 是支持 Windows 和 macOS 的原生多文档文本编辑器。macOS 版使用 Swift 和 AppKit，支持 Apple Silicon 和 Intel Mac。两个平台共用编辑核心，窗口、菜单和系统集成分别采用各自的原生框架。
+
+macOS 版将 Windows 版随附的九个插件所提供的功能作为内置工具的验收范围，第三方插件和依赖 Windows 独有能力的功能除外。已实现的功能和仍需验证的差异见[实现与差异](#实现与差异)。
 
 ## 构建与启动
 
@@ -27,12 +29,18 @@ Highway 静态链接到应用。普通文件还使用 Highway 统计换行和无
 
 ### Universal 本地构建
 
-用下列命令分别编译 arm64 和 x86_64，再用 `lipo` 合并。脚本仅进行本机 ad hoc 签名和校验。
+`build-universal-release.sh` 调用 `cmake -P cmake/macOS/Universal.cmake`，使用 Release 预设分别编译 arm64 和 x86_64，再用 `lipo` 合并。脚本仅进行本机 ad hoc 签名和校验。
 
 ```sh
-cmake -P cmake/macOS/Universal.cmake
+./build-universal-release.sh
 open out/universal/MultiPad4.app
 ```
+
+### 发行打包
+
+准备好 Developer ID Application 证书，并用 `xcrun notarytool store-credentials` 保存公证凭据。将 `NOTARY_PROFILE` 设为钥匙串中的凭据名称，可通过 `SIGN_ID` 指定签名身份。运行 `./package-macos.sh` 会将应用和 DMG 分别提交给 Apple 公证，通过后输出到 `out/dist-macos/MultiPad4.app` 和 `out/dist-macos/MultiPad4.dmg`。
+
+默认输入为上一步的 `out/universal/MultiPad4.app`。若需打包其他构建，可显式传入路径，例如 `./package-macos.sh cmake-macos-build/MultiPad4.app`。
 
 ## 使用
 
@@ -71,7 +79,7 @@ open out/universal/MultiPad4.app
 | 搜索 | 普通、转义和正则模式，标记、计数、选区、跨标签及目录搜索替换，结果快照和索引临时存储、每页 64 条、侧栏跳转、最近 10 组普通结果历史、按文件折叠、命中高亮、最多 8 个目录搜索任务及取消、按需文件参与目录查找和替换 | 重复零宽匹配、ICU 与 Windows 正则差异、极端密集匹配性能待对照 |
 | 大文件 | 共用 `src/LazyDocument.cpp` 的分段树、编辑日志接口和行索引。macOS 用定位读取和临时日志，显示约 128 KiB。支持 UTF-8 和 UTF-16、跨区段滚动、字面量和正则查找、标记、计数、分页、异步替换及取消 | 按需模式使用 Boost.Regex，普通模式使用 ICU，正则语法、单词边界及捕获替换细节仍需对照。超长匹配只选中当前窗口可见部分。会话恢复前须保存大文件修改 |
 | 内置工具 | 文件浏览、打开文档、项目库管理、LSP 共享服务器、增量同步、诊断、补全、代码导航、格式化、Git 行内归属、提交详情和提交差异、Base64、选区操作、文字转换、可配置选区操作、共享 CSS/JS/JSON 格式化与压缩 | 侧栏联动、LSP 提示窗口细节、Git 卡片鼠标命中与转写多音字、各命令的边界与取消流程 |
-| 系统 | AppKit 打开与保存面板、访达定位、文件关联、NSWorkspace、命令执行、重启、更新检查与下载校验 | 完整的更新安装、回滚、发行签名与公证流程。Windows 记事本注册表替换和 Win32 渲染后端仅适用于 Windows |
+| 系统 | AppKit 打开与保存面板、访达定位、文件关联、NSWorkspace、命令执行、重启、更新检查与下载校验 | 完整的更新安装与回滚。发行签名和公证脚本仍需用正式凭据验证。Windows 记事本注册表替换和 Win32 渲染后端仅适用于 Windows |
 
 ## 验证
 

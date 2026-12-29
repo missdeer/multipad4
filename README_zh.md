@@ -2,26 +2,44 @@
 
 [English](README.md) | 简体中文
 
-**MultiPad4** 提供 Windows x64 版本，也在移植原生 macOS 版本。两端共用修改版 Scintilla 核心和 C++ 词法分析器。Mac 版使用 Swift、AppKit 和 Cocoa 后端。已实现的功能和与 Windows 版的差异见 [macOS 移植说明](docs/MACOS.md)。
+**MultiPad4** 是一款支持 **Windows 和 macOS** 的原生多文档文本编辑器。你可以并排编辑多个文件，跨标签页和目录查找替换，也可以按需编辑大文件。每个文档独立保留选区、撤销历史、编码和语言设置。
 
-## 在 macOS 上构建
+| 平台 | Windows | macOS |
+| --- | --- | --- |
+| 支持系统 | Windows 10 和 11，x64 | macOS 13 及以上，Apple Silicon 和 Intel |
+| 原生界面 | C++20 和 Win32，标签式 MDI 子窗口 | Swift 和 AppKit，原生窗口与标签页 |
+| 工具与扩展 | 随附插件及兼容的 Notepad++ 插件 DLL | 内置工具与可停靠侧栏 |
+| 使用与构建 | [Windows 使用说明](#windows) · [构建](#在-windows-上构建) | [macOS 使用说明](#macos) · [构建与打包](#在-macos-上构建) |
 
-需要 Xcode、CMake 3.25 及以上版本和 Ninja。Scintilla 和 Cocoa 后端随仓库提供。首次配置会下载并校验 Google Highway 1.4.0 的源码。
+## 双平台共有功能
 
-```sh
-cmake --preset macos
-cmake --build --preset macos
-ctest --preset macos
-open cmake-macos-build/MultiPad4.app
-```
+- **文本编辑**支持多选区、书签、代码折叠、语法高亮和自定义主题。
+- **查找替换**支持纯文本和正则表达式，可在选区、多个标签页或整个目录中搜索，从结果直接跳转到匹配行。
+- **文件与会话**支持 UTF-8、UTF-16 和多种传统编码，保留原有换行符。开启会话恢复后，可在下次启动时继续编辑未保存的草稿。
+- **大文件编辑**支持分段编辑、全文搜索和完整保存。对于支持按需编辑的文件，默认从 300 MiB 起按需加载。
+- **项目与代码**支持按项目组织文件、查看 Git 历史，以及接入外部语言服务器进行代码补全、导航和格式化。
 
-使用 `cmake -P cmake/macOS/Universal.cmake` 构建 Intel 和 Apple Silicon 双架构应用，输出到 `out/universal/MultiPad4.app`。该包使用本地临时签名，尚未公证。
+## 界面截图
 
-[编辑器截图](docs/screenshots/macos-editor.png) · [查找面板截图](docs/screenshots/macos-editor-search.png)
+| Windows · 代码补全 | macOS · 文件浏览与搜索结果 |
+| --- | --- |
+| [![Windows 下的 C++ 补全列表和参数提示](screenshots/lsp-calltip.png)](screenshots/lsp-calltip.png) | [![macOS 编辑器、文件浏览器和搜索结果](docs/screenshots/macos-editor-results.png)](docs/screenshots/macos-editor-results.png) |
 
-## Windows 版本
+[Windows Git 行归属与提交详情](screenshots/git.png) · [macOS 编辑器](docs/screenshots/macos-editor.png) · [macOS 查找面板](docs/screenshots/macos-editor-search.png)
 
-**MultiPad4** 是面向 Windows x64 的标签式 MDI 文本编辑器，使用 C++20、Win32 和 notepad4 优化版 Scintilla。它将 notepad4 的编辑功能扩展到多文档工作流，支持按需大文件编辑、Notepad++ 风格的查找界面和可停靠插件面板。
+## macOS
+
+按 ⌘O 打开文件，⌘N 新建标签页，⇧⌘N 新建独立窗口。将标签页拖出标签栏即可分离为独立窗口。按 ⌘F 查找，⌥⌘F 替换，⇧⌘F 在文件中查找。
+
+应用偏好存于 UserDefaults，会话、草稿和语言服务器配置保存在 `~/Library/Application Support/MultiPad4/`。如需便携模式，在可写目录中将空文件 `.portable` 放在 `MultiPad4.app` 旁，应用就会使用同级的 `data` 目录。
+
+macOS 版内置项目管理、语言服务器客户端、Git 工具和文本转换功能，不加载 Windows 插件 DLL。快捷键、配置方法和平台差异见 [macOS 使用说明](docs/MACOS.md)。
+
+## Windows
+
+按 Ctrl+O 打开文件，Ctrl+Tab 切换文档。需要对照多个文件时，可平铺或层叠文档窗口。按 Ctrl+F 查找，Ctrl+H 替换，Ctrl+Shift+F 在文件中查找。
+
+### 版本、更新与设置
 
 从当前源码构建的程序在“关于”对话框中显示 `v0.8.1`，Windows 可执行文件的版本信息为 `0.8.1.0`。
 
@@ -35,7 +53,7 @@ open cmake-macos-build/MultiPad4.app
 
 与 notepad4 的行为一致性仍在逐项验收。参见[项目范围](docs/PROJECT_SCOPE.md)、[迁移记录](docs/MIGRATION_STATUS.md)和[验收清单](docs/MIGRATION_ACCEPTANCE.md)。
 
-## 当前功能
+### Windows 版功能
 
 - **多文档与停靠。** 支持真实 MDI 子窗口、标签切换和拖动排序、独立撤销栈、Ctrl+Tab、层叠和平铺，每个标签提供关闭按钮。右键单击标签可关闭当前、左侧、右侧、其他或全部标签。已有磁盘文件的标签还提供 Windows Shell 命令。搜索结果和插件面板可停靠、浮动或隐藏。通过**设置 → 文档标签设置**调整标签标题字体、字号和宽度，可启用固定宽度。文档最大化时，菜单栏旁显示文件类型图标。
 - **文件与编码。** 支持多文件打开、拖放、命令行参数、单实例复用、保存、另存为、保存副本和全部保存。支持 UTF-8、UTF-16 和代码页检测与转换，保留 BOM 和换行符，并支持文件变量、备份、历史和收藏夹。自动解码失败时，编辑器使用 ISO-8859-1（Latin-1）将文件作为文本打开，未编辑的内容以该编码保存时保留原始字节。显式选择 UTF-8 时仍会严格校验。所有已打开的文件都会检测外部修改。文件变化时，未编辑的文档自动重载，有未保存编辑的文档会先询问。
@@ -96,7 +114,7 @@ LSP 仅接入已有保存路径、使用 UTF-8 Scintilla 缓冲区且不超过 8
 
 通过**插件 → GitBlame**切换行尾注释、刷新归属或打开提交详情。悬停注释查看详情，单击将卡片保持打开，再通过 **Open Commit** 在只读标签中查看完整提交差异。Blame 包含未保存修改，不改动磁盘文件。查询在后台执行，需要文件已由 Git 跟踪且仓库存在 HEAD。UTF-16、仅 CR 换行和超过 16 MiB 的快照不提供注释；外部提交或切换版本后可能需要手动刷新。[行为与限制](docs/GIT_BLAME.md)
 
-![当前行 Git Blame](docs/screenshots/git-blame-inline.png)
+![Windows 上的 Git 行归属与提交详情](screenshots/git.png)
 
 ### Notepad++ 插件与插件管理
 
@@ -106,26 +124,51 @@ LSP 仅接入已有保存路径、使用 UTF-8 Scintilla 缓冲区且不超过 8
 
 兼容层仅实现部分 Notepad++ API，**目录中列出插件不代表该插件已兼容**。目录使用固定版本快照，不会自动联网刷新；外部 lexer、双视图和完整暗色主题 API 等尚未提供。加载诊断位于 `plugins/Config/MultiPad4-plugin-load.log`。兼容层说明见 [PLUGINS.md](docs/PLUGINS.md)，插件管理以更新的 [PLUGIN_ADMIN.md](docs/PLUGIN_ADMIN.md) 为准。
 
-## 框架与源码
+## 在 macOS 上构建
 
-- notepad4 应用源码与资源基线：`3rdparty/notepad4`。
-- notepad4 优化版 Scintilla：`3rdparty/notepad4-scintilla/scintilla`。
-- Matepath Shell 目录列表：`3rdparty/matepath`。
-- Notepad++ 查找/插件管理参考资源与插件 API：`3rdparty/notepad-plus-plus`、`3rdparty/notepad-plus-plus-plugin-api`。
+安装 Xcode、CMake 3.25 及以上版本和 Ninja，在仓库根目录运行以下命令。Scintilla 和 Cocoa 后端随仓库提供。首次配置会下载并校验 Google Highway 1.4.0 的源码。
 
-主窗口和文档窗口使用 Windows 原生 MDI API，文档标签使用 Windows 通用控件。停靠和浮动面板使用 Win32 窗口布局，并沿用插件原有的布局设置。
+### 本机构建与测试
 
-`cmake/Matepath.cmake` 在构建目录中生成适配宿主的 Matepath 源码。notepad4 应用与配置基线为 `3fcfb70fd0d3c8802100c85f7293ccb326aa8b64`；Scintilla 分支单独同步至 `94f2fd3fabd9af0e02b881eeb1670bb19346297b`（2026-12-16），保留 MultiPad4 的补全与参数提示扩展。LSP Client 和 Git Blame 参考 Kate，以原生 Win32 实现，无需 Qt/KDE 运行库。来源、版本和许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+```sh
+cmake --preset macos
+cmake --build --preset macos
+ctest --preset macos
+open cmake-macos-build/MultiPad4.app
+```
 
-## 许可证
+窗口测试需要在已登录的图形会话中运行。文件读写、文档隔离、窗口交互、打印、内置工具和大文件等测试的覆盖范围见 [macOS 测试说明](docs/MACOS.md#验证)。
 
-独立编写的文档和部分独立性能测试脚本适用[单独的 NO CLAUDE 许可证](NO-CLAUDE.md)。编辑器及其构建所需的源码保留原授权。
+### 构建双架构 Release 版本
 
-MultiPad4 编辑器原创代码采用 GNU GPL 第 3 版或任何后续版本（GPL-3.0-or-later）。第三方代码、数据和资源沿用原许可条款。[GPL 原文](LICENSE)
+如需生成同时支持 Apple Silicon（`arm64`）和 Intel（`x86_64`）的应用，可跳过上面的本机构建，直接运行以下命令。最低系统版本为 macOS 13。
 
-第三方许可清单记录了随附主题、插件目录和工具栏资源的再分发条款及待确认事项。[第三方许可核查](THIRD_PARTY.md#redistribution-status)
+```sh
+./build-universal-release.sh
+open out/universal/MultiPad4.app
+```
 
-## 构建
+脚本分别编译两个架构的 Release 版本，用 `lipo` 合并，再进行临时签名和校验。本地运行无需 Developer ID 证书。
+
+### 签名、公证与 DMG 发行打包
+
+发行打包需要 Developer ID Application 签名证书及对应的私钥。如果钥匙串中还没有公证凭据，请运行以下命令并按提示完成配置。
+
+```sh
+xcrun notarytool store-credentials multipad4
+```
+
+将 `NOTARY_PROFILE` 设为钥匙串中的凭据名称。如果使用的签名身份与 [package-macos.sh](package-macos.sh) 中的默认值不同，请通过环境变量 `SIGN_ID` 指定。
+
+```sh
+NOTARY_PROFILE=multipad4 ./package-macos.sh
+```
+
+脚本默认使用 `out/universal/MultiPad4.app`。要打包其他构建，可将应用路径作为第一个参数传入，例如 `cmake-macos-build/MultiPad4.app`。如果仓库根目录有 `dmg-background.tiff`，请在系统提示时允许终端控制访达，以便设置 DMG 窗口布局。
+
+脚本会分别为应用和 DMG 签名、提交 Apple 公证并附加公证票据。两者都通过后，生成 `out/dist-macos/MultiPad4.app` 和 `out/dist-macos/MultiPad4.dmg`。分发前请核对[第三方许可说明](THIRD_PARTY.md)。
+
+## 在 Windows 上构建
 
 需要 Windows 10/11、VS 2022 的 C++ 桌面开发组件（含 Windows SDK）、CMake 3.25+、Ninja 和 C++20。无需 Qt 或 MFC。
 
@@ -172,7 +215,7 @@ ctest --test-dir cmake-mingw64-build --output-on-failure
 
 应用侧 SIMD 已用于 UTF-8/UTF-16/ASCII 检测、换行统计、缩进检测和部分图形操作，边界回归与适用范围见 [SIMD_MIGRATION.md](docs/SIMD_MIGRATION.md)。
 
-## 验证
+## Windows 测试与验证
 
 集成测试和 QA/性能测试命令改由 `multipad4-tests.exe` 执行（`BUILD_TESTING=ON` 时构建），正式编辑器不包含这些测试入口。
 
@@ -218,3 +261,24 @@ python tools/check_migration.py tmp/migration-status-check.json
 ```
 
 资源数量和命令路由只证明入口覆盖；窗口渲染与自动回归也不替代真实交互验收。全部语言/对话框/动态菜单的行为一致性、鼠标拖动、输入法、多显示器 DPI、实际打印及真实系统集成仍需逐项验证。
+
+## 框架与源码
+
+两个平台共用 notepad4 优化版 Scintilla 核心、C++ 词法分析器，以及 [LazyDocument.cpp](src/LazyDocument.cpp) 中的按需文档模型。macOS 版使用 [Swift 和 AppKit](macOS/) 构建原生界面，通过 [Cocoa 后端](macOS/Cocoa/) 接入编辑核心。
+
+- notepad4 应用源码与资源基线：`3rdparty/notepad4`。
+- notepad4 优化版 Scintilla：`3rdparty/notepad4-scintilla/scintilla`。
+- Matepath Shell 目录列表：`3rdparty/matepath`。
+- Notepad++ 查找/插件管理参考资源与插件 API：`3rdparty/notepad-plus-plus`、`3rdparty/notepad-plus-plus-plugin-api`。
+
+Windows 版的主窗口和文档窗口使用原生 MDI API，文档标签使用 Windows 通用控件。停靠和浮动面板使用 Win32 窗口布局，并沿用插件原有的布局设置。
+
+`cmake/Matepath.cmake` 在构建目录中生成适配宿主的 Matepath 源码。notepad4 应用与配置基线为 `3fcfb70fd0d3c8802100c85f7293ccb326aa8b64`；Scintilla 分支单独同步至 `94f2fd3fabd9af0e02b881eeb1670bb19346297b`（2026-12-16），保留 MultiPad4 的补全与参数提示扩展。LSP Client 和 Git Blame 参考 Kate，以原生 Win32 实现，无需 Qt/KDE 运行库。来源、版本和许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
+## 许可证
+
+独立编写的文档和部分独立性能测试脚本适用[单独的 NO CLAUDE 许可证](NO-CLAUDE.md)。编辑器及其构建所需的源码保留原授权。
+
+MultiPad4 编辑器原创代码采用 GNU GPL 第 3 版或任何后续版本（GPL-3.0-or-later）。第三方代码、数据和资源沿用原许可条款。[GPL 原文](LICENSE)
+
+第三方许可清单记录了随附主题、插件目录和工具栏资源的再分发条款及待确认事项。[第三方许可核查](THIRD_PARTY.md#redistribution-status)
