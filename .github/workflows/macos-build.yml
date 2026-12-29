@@ -40,3 +40,18 @@ jobs:
           test -s Resources/Codecs.csv
           test -s Resources/Hanja.txt
           test -s Resources/Unicode-License.txt
+      - name: Package unsigned DMG
+        run: |
+          staging="$RUNNER_TEMP/dmg"
+          mkdir -m 755 "$staging"
+          ditto out/macos/MultiPad4.app "$staging/MultiPad4.app"
+          ln -s /Applications "$staging/Applications"
+          hdiutil create -volname MultiPad4 -srcfolder "$staging" -fs HFS+ -format UDZO out/MultiPad4.dmg
+          hdiutil verify out/MultiPad4.dmg
+      - name: Upload DMG
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MultiPad4-macos-${{ runner.arch }}-unsigned
+          path: out/MultiPad4.dmg
+          compression-level: 0
+          if-no-files-found: error
