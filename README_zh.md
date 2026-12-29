@@ -2,6 +2,25 @@
 
 [English](README.md) | 简体中文
 
+**MultiPad4** 提供 Windows x64 版本，也在移植原生 macOS 版本。Mac 版使用 Swift、AppKit、Scintilla Cocoa 和项目现有的 C++ 词法分析器。已实现的功能和与 Windows 版的差异见 [macOS 移植说明](docs/MACOS.md)。
+
+## 在 macOS 上构建
+
+需要 Xcode、CMake 3.25 及以上版本和 Ninja。首次配置会下载固定版本的 Scintilla 源码。
+
+```sh
+cmake --preset macos
+cmake --build --preset macos
+ctest --preset macos
+open cmake-macos-build/MultiPad4.app
+```
+
+使用 `cmake -P cmake/macOS/Universal.cmake` 构建 Intel 和 Apple Silicon 双架构应用，输出到 `out/universal/MultiPad4.app`。该包使用本地临时签名，尚未公证。
+
+[编辑器截图](docs/screenshots/macos-editor.png) · [查找面板截图](docs/screenshots/macos-editor-search.png)
+
+## Windows 版本
+
 **MultiPad4** 是面向 Windows x64 的标签式 MDI 文本编辑器，使用 C++20、Win32 和 notepad4 优化版 Scintilla。它将 notepad4 的编辑功能扩展到多文档工作流，支持按需大文件编辑、Notepad++ 风格的查找界面和可停靠插件面板。
 
 从当前源码构建的程序在“关于”对话框中显示 `v0.8.1`，Windows 可执行文件的版本信息为 `0.8.1.0`。

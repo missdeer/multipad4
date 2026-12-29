@@ -2,6 +2,25 @@
 
 English | [简体中文](README_zh.md)
 
+**MultiPad4** has a Windows x64 editor and a native macOS port in progress. The macOS app uses Swift, AppKit, Scintilla Cocoa and the project's C++ lexers. See [macOS functionality and differences](docs/MACOS.md) before relying on Windows feature parity.
+
+## Build on macOS
+
+Use Xcode, CMake 3.25+ and Ninja. The first configure downloads the pinned Scintilla source archive.
+
+```sh
+cmake --preset macos
+cmake --build --preset macos
+ctest --preset macos
+open cmake-macos-build/MultiPad4.app
+```
+
+Build both Intel and Apple Silicon slices with `cmake -P cmake/macOS/Universal.cmake`. The locally signed app is in `out/universal/MultiPad4.app`. See [macOS build and verification](docs/MACOS.md) for the current limitations.
+
+[Editor screenshot](docs/screenshots/macos-editor.png) · [Search panel](docs/screenshots/macos-editor-search.png)
+
+## Windows edition
+
 **MultiPad4** is a Windows x64 tabbed MDI text editor built with C++20, Win32, and notepad4's optimized Scintilla. It brings notepad4's editing features to a multi-document workflow with on-demand large-file editing, Notepad++-style search, and dockable plugin panes.
 
 Builds from the current source show `v0.8.1` in the About dialog and report `0.8.1.0` in Windows executable metadata.

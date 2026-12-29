@@ -486,49 +486,16 @@ void CodePretty(std::string& output, const MultiPadLexerMetadata* pLex, const ch
 
 } // namespace
 
-void FormatDocumentCode(HWND editor, const MultiPadLexerMetadata& styles, bool pretty)
+std::string FormatStyledCode(const MultiPadLexerMetadata& styles, const char* styled, size_t length,
+                             bool pretty, unsigned eol, bool useTabs, unsigned tabWidth)
 {
-    if (!editor)
-    {
-        return;
-    }
     const auto* lexer = &styles;
-    const auto direct = reinterpret_cast<SciFnDirect>(SendMessageW(editor, SCI_GETDIRECTFUNCTION, 0, 0));
-    const auto pointer = direct ? SendMessageW(editor, SCI_GETDIRECTPOINTER, 0, 0) : 0;
-    const auto send = [editor, direct, pointer](UINT message, WPARAM w = 0, LPARAM l = 0) -> LRESULT
-    {
-        return (direct && pointer) ? direct(pointer, message, w, l) : SendMessageW(editor, message, w, l);
-    };
-    auto start = send(SCI_GETSELECTIONSTART), end = send(SCI_GETSELECTIONEND);
-    if (start == end)
-    {
-        start = 0;
-        end = send(SCI_GETLENGTH);
-    }
-    if (start >= end)
-    {
-        return;
-    }
-    send(SCI_COLOURISE, 0, end);
-    const auto length = static_cast<size_t>(end - start);
-    if (length > ((std::numeric_limits<size_t>::max)() - 2) / 2)
-    {
-        return;
-    }
-    // Native notepad4 Scintilla packs N style bytes + NUL followed by N text bytes + NUL.
-    auto styled = std::make_unique_for_overwrite<char[]>(length * 2 + 2);
-    Sci_TextRangeFull range{{start, end}, styled.get()};
-    if (send(SCI_GETSTYLEDTEXTFULL, 0, reinterpret_cast<LPARAM>(&range)) != static_cast<LRESULT>(length))
-    {
-        return;
-    }
-    const char* text = styled.get() + length + 1;
+    const char* text = styled + length + 1;
     std::string output;
     output.reserve(length);
     if (pretty)
     {
-        CodePretty(output, lexer, styled.get(), length, static_cast<unsigned>(send(SCI_GETEOLMODE)),
-                   send(SCI_GETUSETABS) != 0, static_cast<unsigned>(send(SCI_GETTABWIDTH)));
+        CodePretty(output, lexer, styled, length, eol, useTabs, tabWidth);
     }
     else
     {
@@ -561,6 +528,48 @@ void FormatDocumentCode(HWND editor, const MultiPadLexerMetadata& styles, bool p
             previousStyle = style;
         }
     }
+    return output;
+}
+
+#ifdef _WIN32
+void FormatDocumentCode(HWND editor, const MultiPadLexerMetadata& styles, bool pretty)
+{
+    if (!editor)
+    {
+        return;
+    }
+    const auto direct = reinterpret_cast<SciFnDirect>(SendMessageW(editor, SCI_GETDIRECTFUNCTION, 0, 0));
+    const auto pointer = direct ? SendMessageW(editor, SCI_GETDIRECTPOINTER, 0, 0) : 0;
+    const auto send = [editor, direct, pointer](UINT message, WPARAM w = 0, LPARAM l = 0) -> LRESULT
+    {
+        return (direct && pointer) ? direct(pointer, message, w, l) : SendMessageW(editor, message, w, l);
+    };
+    auto start = send(SCI_GETSELECTIONSTART), end = send(SCI_GETSELECTIONEND);
+    if (start == end)
+    {
+        start = 0;
+        end = send(SCI_GETLENGTH);
+    }
+    if (start >= end)
+    {
+        return;
+    }
+    send(SCI_COLOURISE, 0, end);
+    const auto length = static_cast<size_t>(end - start);
+    if (length > ((std::numeric_limits<size_t>::max)() - 2) / 2)
+    {
+        return;
+    }
+    // Native notepad4 Scintilla packs N style bytes + NUL followed by N text bytes + NUL.
+    auto styled = std::make_unique_for_overwrite<char[]>(length * 2 + 2);
+    Sci_TextRangeFull range{{start, end}, styled.get()};
+    if (send(SCI_GETSTYLEDTEXTFULL, 0, reinterpret_cast<LPARAM>(&range)) != static_cast<LRESULT>(length))
+    {
+        return;
+    }
+    const char* text = styled.get() + length + 1;
+    const auto output = FormatStyledCode(styles, styled.get(), length, pretty, static_cast<unsigned>(send(SCI_GETEOLMODE)),
+                                         send(SCI_GETUSETABS) != 0, static_cast<unsigned>(send(SCI_GETTABWIDTH)));
     if (output == std::string_view(text, length))
     {
         return;
@@ -571,3 +580,4 @@ void FormatDocumentCode(HWND editor, const MultiPadLexerMetadata& styles, bool p
     send(SCI_SETSEL, start, start + output.size());
     send(SCI_ENDUNDOACTION);
 }
+#endif

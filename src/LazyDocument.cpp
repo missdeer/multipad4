@@ -1,6 +1,10 @@
 #include "highway/Storage.h"
 #include "LazyDocument.h"
+#ifdef __APPLE__
+#include "PosixJournal.h"
+#else
 #include <windows.h>
+#endif
 #include <algorithm>
 #include <map>
 #include <mutex>
@@ -69,6 +73,9 @@ constexpr size_t AppendBlockBytes = 64 * 1024;
 #ifdef MULTIPAD4_APPEND_TEST
 #include "../tests/hooks/LazyDocument.cpp.02.inc"
 #endif
+#ifndef __APPLE__
+using JournalHandle = HANDLE;
+const JournalHandle NoReader = INVALID_HANDLE_VALUE;
 class Journal
 {
     HANDLE file = INVALID_HANDLE_VALUE;
@@ -222,6 +229,7 @@ class Journal
         return bytes;
     }
 };
+#endif
 struct Counters
 {
     std::atomic<Position> read{0}, added{0}, blocks{0}, nodes{0};
@@ -229,7 +237,8 @@ struct Counters
 class Source;
 struct JournalSession
 {
-    HANDLE file = INVALID_HANDLE_VALUE;
+    JournalHandle file = NoReader;
+#ifndef __APPLE__
     ~JournalSession()
     {
         if (file != INVALID_HANDLE_VALUE)
@@ -237,6 +246,7 @@ struct JournalSession
             CloseHandle(file);
         }
     }
+#endif
 };
 struct ReadSessions
 {
@@ -499,11 +509,11 @@ class Source
         // Coalesced journal runs may extend past this Source into the same backing journal.
         if (journal)
         {
-            HANDLE reader = INVALID_HANDLE_VALUE;
+            JournalHandle reader = NoReader;
             if (sessions)
             {
                 auto& session = sessions->journals[journal.get()];
-                if (session.file == INVALID_HANDLE_VALUE)
+                if (session.file == NoReader)
                 {
                     session.file = journal->ReadHandle();
                 }
@@ -584,7 +594,7 @@ class Source
         if (sessions)
         {
             auto& reader = sessions->journals[journal.get()].file;
-            if (reader == INVALID_HANDLE_VALUE)
+            if (reader == NoReader)
             {
                 reader = journal->ReadHandle();
             }

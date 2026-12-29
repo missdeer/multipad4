@@ -1,0 +1,41 @@
+name: macOS Build
+
+on:
+  push:
+    branches: [master, main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Configure
+        run: |
+          command -v ninja || brew install ninja
+          cmake --preset macos
+      - name: Build application and tests
+        run: cmake --build --preset macos
+      - name: Test
+        run: ctest --preset macos
+      - name: Check installed bundle
+        run: |
+          cmake --install cmake-macos-build --prefix "$PWD/out/macos"
+          cd out/macos/MultiPad4.app/Contents
+          plutil -lint Info.plist
+          test -x MacOS/MultiPad4
+          xcrun vtool -show-build MacOS/MultiPad4 | grep -E 'minos 13\.0$'
+          test -s Resources/MultiPad4.icns
+          test -s Resources/default.xml
+          test -s Resources/License.txt
+          test -s Resources/Lexer-License.txt
+          test -s Resources/ICU-Data-License.txt
+          test -s Resources/CodePages.bin
+          test -s Resources/Codecs.csv
+          test -s Resources/Hanja.txt
+          test -s Resources/Unicode-License.txt

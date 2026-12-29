@@ -20,6 +20,38 @@ notices and the search-result lexer's GPL-2.0-or-later notice.
   [GPLv3 sections 1, 5 and 6](https://www.gnu.org/licenses/gpl-3.0.html)
   [Package workflow](.github/workflows/msvc-build.yml)
 
+## macOS editor
+
+The macOS build downloads [Scintilla 5.5.7](https://www.scintilla.org/scintilla557.tgz)
+with SHA-256 `b37e1a239ff8c77cebd72db6ce25264b35cbecbbffad60f9ce7e838f5195a21e`.
+It uses the upstream core and Cocoa view under the Scintilla license. The
+application bundle includes the upstream `License.txt`, the fork's
+`Lexer-License.txt` and `Lexer-Notepad4-License.txt`, and the existing
+Notepad4 and Notepad++ notices. The notepad4 fork supplies the lexers,
+LaTeX and emoji input tables. The theme redistribution questions below also
+apply to macOS packages. The macOS build does not link Highway or load DLLs.
+
+### macOS code pages
+
+`config/CodePages.bin` is derived from the exact round-trip records in the
+[Unicode ICU charset data](https://github.com/unicode-org/icu-data/tree/main/charset/data/ucm).
+The source files are `windows-720-2000.ucm`, `windows-1140-2000.ucm`,
+`windows-38598-2000.ucm` and `windows-20000-2000.ucm`. Copyright (C) 2001–2002
+International Business Machines Corporation and others. All Rights Reserved.
+The [ICU data license and notices](config/ICU-Data-License.txt) are included
+in the application. To reproduce the table, place these files in one directory
+and run `python3 tools/generate_mac_codepages.py /path/to/ucm`.
+The generator checks each input's SHA-256 digest before packing it.
+CMake generates the bundled alias list from `src/FileEncodingAliases.inc`.
+
+### macOS Korean readings
+
+`config/Hanja.txt` contains the first kHangul reading for each character
+with that property in [Unicode 16.0.0 Unihan](https://www.unicode.org/Public/16.0.0/ucd/Unihan.zip).
+Run `python3 tools/generate_hanja.py /path/to/Unihan.zip` to regenerate the
+table from the pinned archive. The application includes the
+[Unicode License v3](config/Unicode-License.txt) with this data.
+
 ## Google Highway
 
 The editor and linked Scintilla and file tests use a static build of

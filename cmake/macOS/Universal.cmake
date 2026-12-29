@@ -1,0 +1,28 @@
+# Run from the repository root with cmake -P cmake/macOS/Universal.cmake.
+cmake_minimum_required(VERSION 3.25)
+if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
+  message(FATAL_ERROR "A macOS SDK and the Apple Swift toolchain are required.")
+endif()
+get_filename_component(source "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+set(root "${source}/cmake-universal-build")
+set(destination "${source}/out/universal")
+function(run)
+  execute_process(COMMAND ${ARGV} WORKING_DIRECTORY "${source}" COMMAND_ERROR_IS_FATAL ANY)
+endfunction()
+foreach(cpu arm64 x86_64)
+  run("${CMAKE_COMMAND}" --preset macos -B "${root}/${cpu}"
+      "-DCMAKE_OSX_ARCHITECTURES=${cpu}" -DBUILD_TESTING=OFF ${shared})
+  run("${CMAKE_COMMAND}" --build "${root}/${cpu}")
+  set(shared "-DFETCHCONTENT_SOURCE_DIR_SCINTILLA=${root}/arm64/_deps/scintilla-src")
+endforeach()
+run("${CMAKE_COMMAND}" --install "${root}/arm64" --prefix "${destination}")
+set(binary MultiPad4.app/Contents/MacOS/MultiPad4)
+run(xcrun lipo -create "${root}/arm64/${binary}" "${root}/x86_64/${binary}" -output "${destination}/${binary}")
+execute_process(COMMAND xcrun lipo -archs "${destination}/${binary}"
+  OUTPUT_VARIABLE arches OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+if(NOT arches MATCHES "^(arm64 x86_64|x86_64 arm64)$")
+  message(FATAL_ERROR "Expected both architectures, got ${arches}")
+endif()
+# Local execution only. This does not request a Developer ID identity.
+run(/usr/bin/codesign --force --sign - "${destination}/MultiPad4.app")
+run(/usr/bin/codesign --verify --strict "${destination}/MultiPad4.app")

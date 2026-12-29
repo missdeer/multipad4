@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include "LexerMetadata.h"
 // MultiPad4 extensions to the Unicode Notepad++ plugin protocol.
 // Optional export BOOL multipadCommandEnabled(UINT commandId) controls menu and dispatch.
 // Optional export void multipadPopulateEditorContextMenu(HMENU) appends commands
@@ -35,13 +36,6 @@ constexpr UINT MPM_OPENFOLDER = WM_USER + 1000 + 955;
 constexpr UINT MPM_RUNCOMMAND = WM_USER + 1000 + 956;
 // lParam receives metadata from the active document's lexer configuration.
 constexpr UINT MPM_GETLEXERMETADATA = WM_USER + 1000 + 957;
-struct MultiPadLexerMetadata
-{
-    int iLexer;
-    unsigned lexerAttr;
-    unsigned commentStyleMarker, escapeCharacterStyle, operatorStyle, operatorStyle2;
-    unsigned stringStyleFirst, stringStyleLast;
-};
 // Returns the active full editor's native HWND, or zero if unavailable.
 // Configures pending lexer/styles without colourising to EOF; styled reads must colourise their range.
 constexpr UINT MPM_GETEDITORWINDOW = WM_USER + 1000 + 958;

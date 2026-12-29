@@ -2,6 +2,18 @@
   "version": 6,
   "configurePresets": [
     {
+      "name": "macos",
+      "displayName": "macOS (Swift + AppKit)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/cmake-macos-build",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+      "cacheVariables": {
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
       "name": "msvc-x64",
       "displayName": "MSVC x64 (Developer Command Prompt)",
       "generator": "Ninja",
@@ -38,6 +50,10 @@
   ],
   "buildPresets": [
     {
+      "name": "macos",
+      "configurePreset": "macos"
+    },
+    {
       "name": "msvc-x64",
       "configurePreset": "msvc-x64"
     },
@@ -51,6 +67,11 @@
     }
   ],
   "testPresets": [
+    {
+      "name": "macos",
+      "configurePreset": "macos",
+      "output": { "outputOnFailure": true }
+    },
     {
       "name": "msvc-x64",
       "configurePreset": "msvc-x64",
