@@ -1497,7 +1497,7 @@ void ScintillaCocoa::StartDrag() {
 	paintingAllText = true;
 	CGContextRef gcsw = sw->GetContext();
 	CGContextTranslateCTM(gcsw, -client.left, -client.top);
-	Paint(sw.get(), client);
+	PaintDocument(*sw, client);
 	paintState = PaintState::notPainting;
 	vs.selection.visible = lastSelectionVisible;
 
@@ -1870,27 +1870,40 @@ bool ScintillaCocoa::HaveMouseCapture() const noexcept {
 
 //--------------------------------------------------------------------------------------------------
 
+// Elastic scrolling can expose space above line zero. Paint that strip
+// separately so EditView never treats a negative display line as a document
+// line (-1 also means no line layout has been retrieved yet).
+void ScintillaCocoa::PaintDocument(Surface &surface, PRectangle rc) {
+	if (rc.top < 0) {
+		PRectangle above = rc;
+		above.bottom = std::min<XYPOSITION>(0, rc.bottom);
+		surface.FillRectangle(above, vs.styles[StyleDefault].back);
+		rc.top = 0;
+	}
+	if (!rc.Empty())
+		Paint(&surface, rc);
+}
+
 /**
  * Synchronously paint a rectangle of the window.
  */
-bool ScintillaCocoa::SyncPaint(void *gc, PRectangle rc) {
+bool ScintillaCocoa::SyncPaint(Surface &surface, CGContextRef gc, PRectangle rc) {
 	paintState = PaintState::painting;
 	rcPaint = rc;
 	PRectangle rcText = GetTextRectangle();
 	paintingAllText = rcPaint.Contains(rcText);
-	std::unique_ptr<Surface> sw(Surface::Allocate(Technology::Default));
-	CGContextSetAllowsAntialiasing((CGContextRef)gc,
+	CGContextSetAllowsAntialiasing(gc,
 				       vs.extraFontFlag != FontQuality::QualityNonAntialiased);
-	CGContextSetAllowsFontSmoothing((CGContextRef)gc,
+	CGContextSetAllowsFontSmoothing(gc,
 					vs.extraFontFlag == FontQuality::QualityLcdOptimized);
-	CGContextSetAllowsFontSubpixelPositioning((CGContextRef)gc,
+	CGContextSetAllowsFontSubpixelPositioning(gc,
 			vs.extraFontFlag == FontQuality::QualityDefault ||
 			vs.extraFontFlag == FontQuality::QualityLcdOptimized);
-	sw->Init(gc, wMain.GetID());
-	sw->SetMode(CurrentSurfaceMode());
-	Paint(sw.get(), rc);
+	surface.Init(gc, wMain.GetID());
+	surface.SetMode(CurrentSurfaceMode());
+	PaintDocument(surface, rc);
 	const bool succeeded = paintState != PaintState::abandoned;
-	sw->Release();
+	surface.Release();
 	paintState = PaintState::notPainting;
 	if (!succeeded) {
 		NSView *marginView = (__bridge NSView *)(wMargin.GetID());
@@ -1920,7 +1933,16 @@ void ScintillaCocoa::PaintMargin(NSRect aRect) {
 				vs.extraFontFlag == FontQuality::QualityLcdOptimized);
 		sw->Init(gc, wMargin.GetID());
 		sw->SetMode(CurrentSurfaceMode());
-		PaintSelMargin(sw.get(), rc);
+		// The ruler uses viewport coordinates, unlike the document surface.
+		const XYPOSITION firstLineY = -GetVisibleOriginInMain().y;
+		if (rc.top < firstLineY) {
+			PRectangle above = rc;
+			above.bottom = std::min(firstLineY, rc.bottom);
+			sw->FillRectangle(above, vs.styles[StyleLineNumber].back);
+			rc.top = firstLineY;
+		}
+		if (!rc.Empty())
+			PaintSelMargin(sw.get(), rc);
 		sw->Release();
 	}
 }
@@ -1933,6 +1955,8 @@ void ScintillaCocoa::PaintMargin(NSRect aRect) {
  * @param rect The area that will be drawn, given in the sender's coordinate system.
  */
 void ScintillaCocoa::WillDraw(NSRect rect) {
+	if (NSMaxY(rect) <= 0)
+		return;
 	RefreshStyleData();
 	PRectangle rcWillDraw = NSRectToPRectangle(rect);
 	const Sci::Position posAfterArea = PositionAfterArea(rcWillDraw);
@@ -2208,7 +2232,8 @@ void ScintillaCocoa::IdleTimerFired() {
  * @param gc The context we can use to paint.
  */
 bool ScintillaCocoa::Draw(NSRect rect, CGContextRef gc) {
-	return SyncPaint(gc, NSRectToPRectangle(rect));
+	SurfaceImpl surface;
+	return SyncPaint(surface, gc, NSRectToPRectangle(rect));
 }
 
 //--------------------------------------------------------------------------------------------------

@@ -25,6 +25,22 @@ open -a "$PWD/out/macos/MultiPad4.app" README.md macOS/Editor.swift
 
 `macOS/Cocoa` 保留 Scintilla 5.5.7 的原生视图及平台后端，负责窗口、输入法、拖放、剪贴板和 CoreText 绘制。每个标签拥有独立文档和撤销栈。缩放值为百分比，恢复旧会话时会换算原字号偏移量。混合换行按出现次数选择新增行的换行符，保留已有行尾。无换行符时沿用 macOS 的 LF 默认值。
 
+### 编辑器渲染
+
+正文默认通过 Metal 和 CAMetalLayer 显示。Core Text 负责排版和字形绘制，Quartz 把文字与复杂图形栅格化到临时纹理图集，Metal 按顺序绘制矩形并合成图集。每个编辑视图独立保存可见区域的纹理，局部更新时保留其他区域。行号栏、打印和位图快照仍使用原有绘制路径。
+
+Metal 不可用时会回退到 Quartz。如需排查显示问题，可以用以下命令单独启动 Quartz 版本。
+
+```sh
+MULTIPAD4_RENDERER=quartz cmake-macos-build/MultiPad4.app/Contents/MacOS/MultiPad4
+```
+
+`macos_metal` 测试在有 Metal 设备的 Mac 上读回 GPU 纹理，与同一视图的 Quartz 输出比较。在仓库根目录运行 `MULTIPAD4_SCREENSHOT="$PWD/tmp/render" ctest --preset macos -R macos_metal` 可在已有的 `tmp/` 目录中保存两组图片。
+
+![Metal 纹理读回，含中文预编辑、标记和 Emoji](screenshots/macos-metal.png)
+
+### SIMD 优化
+
 Highway 静态链接到应用。普通文件还使用 Highway 统计换行和无 BOM UTF-16 样本中奇偶位置的零字节，大文件按需建立 UTF-8 和 UTF-16 行索引。词法分析器用 Highway 将 ASCII 关键字转为小写。关键字计数在 Apple Silicon 上使用手写 NEON，在 Intel Mac 上由 Highway 选择指令集。许可证随应用放在 `Contents/Resources/Highway.License.txt`。
 
 ### Universal 本地构建

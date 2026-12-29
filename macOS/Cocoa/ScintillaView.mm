@@ -25,6 +25,8 @@
 #import "Platform.h"
 #import "ScintillaView.h"
 #import "ScintillaCocoa.h"
+#import "MetalLayer.h"
+#import <QuartzCore/CATransaction.h>
 
 #if !__has_feature(objc_arc)
 #error ARC must be enabled
@@ -219,6 +221,8 @@ static NSCursor *cursorFromEnum(Window::Cursor cursor) {
 	ScintillaView *__weak mOwner;
 	NSCursor *mCurrentCursor;
 	NSTrackingArea *trackingArea;
+	SCIMetalLayer *metalLayer;
+	BOOL useMetal;
 
 	// Set when we are in composition mode and partial input is displayed.
 	NSRange mMarkedTextRange;
@@ -232,7 +236,9 @@ static NSCursor *cursorFromEnum(Window::Cursor cursor) {
 	self = [super initWithFrame: frame];
 
 	if (self != nil) {
-		// Some initialization for our view.
+		useMetal = ![NSProcessInfo.processInfo.environment[@"MULTIPAD4_RENDERER"] isEqualToString:@"quartz"];
+		if (useMetal)
+			self.wantsLayer = YES;
 		mCurrentCursor = [NSCursor arrowCursor];
 		trackingArea = nil;
 		mMarkedTextRange = NSMakeRange(NSNotFound, 0);
@@ -370,12 +376,37 @@ static NSCursor *cursorFromEnum(Window::Cursor cursor) {
 
 //--------------------------------------------------------------------------------------------------
 
-/**
- * Gets called by the runtime when the view needs repainting.
- */
-- (void) drawRect: (NSRect) rect {
-	CGContextRef context = CGContextCurrent();
+- (BOOL)displayMetal:(NSRect)dirty {
+	if (!self.layer || !self.window || NSIsEmptyRect(self.visibleRect))
+		return NO;
+	[CATransaction begin];
+	[CATransaction setDisableActions:YES];
+	if (!metalLayer) {
+		metalLayer = [SCIMetalLayer new];
+		useMetal = metalLayer != nil;
+	}
+	if (metalLayer && metalLayer.superlayer != self.layer)
+		[self.layer insertSublayer:metalLayer atIndex:0];
+	const BOOL painted = [metalLayer paint:mOwner.backend inView:self dirty:dirty];
+	if (!painted && metalLayer) {
+		[self discardMetalLayer];
+		// The Quartz backing store may have missed earlier partial updates.
+		if (!NSContainsRect(dirty, self.visibleRect))
+			dispatch_async(dispatch_get_main_queue(), ^{ self.needsDisplay = YES; });
+	}
+	[CATransaction commit];
+	return painted;
+}
 
+// Quartz drawing for print, bitmap snapshots and fallback.
+- (void) drawRect: (NSRect) rect {
+	if (!mOwner.backend)
+		return;
+	CGContextRef context = CGContextCurrent();
+	// AppKit reports some bitmap snapshots as drawing to the screen.
+	if (useMetal && NSGraphicsContext.currentContext.isDrawingToScreen &&
+		!CGBitmapContextGetData(context) && [self displayMetal:rect])
+		return;
 	if (!mOwner.backend->Draw(rect, context)) {
 		dispatch_async(dispatch_get_main_queue(), ^ {
 			[self setNeedsDisplay: YES];
@@ -394,6 +425,38 @@ static NSCursor *cursorFromEnum(Window::Cursor cursor) {
  */
 - (BOOL) isFlipped {
 	return YES;
+}
+
+- (void)viewportChanged {
+	if (useMetal)
+		[self setNeedsDisplayInRect:self.visibleRect];
+}
+
+- (void)viewDidChangeBackingProperties {
+	[super viewDidChangeBackingProperties];
+	self.needsDisplay = YES;
+}
+
+- (void)discardMetalLayer {
+	[metalLayer removeFromSuperlayer];
+	metalLayer = nil;
+}
+
+- (void)viewDidMoveToWindow {
+	[super viewDidMoveToWindow];
+	[self discardMetalLayer];
+	if (self.window)
+		self.needsDisplay = YES;
+}
+
+- (void)viewDidHide {
+	[super viewDidHide];
+	[self discardMetalLayer];
+}
+
+- (void)viewDidUnhide {
+	[super viewDidUnhide];
+	self.needsDisplay = YES;
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -1507,6 +1570,9 @@ static NSCursor *cursorFromEnum(Window::Cursor cursor) {
 			       name: NSSystemColorsDidChangeNotification
 			     object: self.window];
 
+		[scrollView.contentView setPostsFrameChangedNotifications:YES];
+		[center addObserver:self selector:@selector(clipResized:) name:NSViewFrameDidChangeNotification
+			object:scrollView.contentView];
 		[scrollView.contentView setPostsBoundsChangedNotifications: YES];
 		[center addObserver: self
 			   selector: @selector(scrollerAction:)
@@ -1619,13 +1685,14 @@ static NSCursor *cursorFromEnum(Window::Cursor cursor) {
 
 //--------------------------------------------------------------------------------------------------
 
-/**
- * Triggered by one of the scrollers when it gets manipulated by the user. Notify the backend
- * about the change.
- */
+- (void)clipResized:(NSNotification *)notification {
+	[mContent viewportChanged];
+}
+
 - (void) scrollerAction: (id) sender {
 #pragma unused(sender)
 	mBackend->UpdateForScroll();
+	[mContent viewportChanged];
 }
 
 //--------------------------------------------------------------------------------------------------

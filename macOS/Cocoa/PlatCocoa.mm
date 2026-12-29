@@ -1184,10 +1184,9 @@ void SurfaceImpl::DrawTextNoClip(PRectangle rc, const Font *font_, XYPOSITION yb
 
 void SurfaceImpl::DrawTextClipped(PRectangle rc, const Font *font_, XYPOSITION ybase, std::string_view text,
 				  ColourRGBA fore, ColourRGBA back) {
-	CGContextSaveGState(gc);
-	CGContextClipToRect(gc, PRectangleToCGRect(rc));
+	SetClip(rc);
 	DrawTextNoClip(rc, font_, ybase, text, fore, back);
-	CGContextRestoreGState(gc);
+	PopClip();
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -1265,7 +1264,7 @@ void SurfaceImpl::DrawTextTransparent(PRectangle rc, const Font *font_, XYPOSITI
 	CGColorRelease(color);
 
 	QuartzTextLayout layoutDraw(text, encoding, style);
-	layoutDraw.draw(gc, rc.left, ybase);
+	DrawLayout(layoutDraw, rc.left, ybase);
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -1356,10 +1355,9 @@ void SurfaceImpl::DrawTextNoClipUTF8(PRectangle rc, const Font *font_, XYPOSITIO
 
 void SurfaceImpl::DrawTextClippedUTF8(PRectangle rc, const Font *font_, XYPOSITION ybase, std::string_view text,
 				  ColourRGBA fore, ColourRGBA back) {
-	CGContextSaveGState(gc);
-	CGContextClipToRect(gc, PRectangleToCGRect(rc));
+	SetClip(rc);
 	DrawTextNoClipUTF8(rc, font_, ybase, text, fore, back);
-	CGContextRestoreGState(gc);
+	PopClip();
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -1382,7 +1380,7 @@ void SurfaceImpl::DrawTextTransparentUTF8(PRectangle rc, const Font *font_, XYPO
 	CGColorRelease(color);
 
 	QuartzTextLayout layoutDraw(text, encoding, style);
-	layoutDraw.draw(gc, rc.left, ybase);
+	DrawLayout(layoutDraw, rc.left, ybase);
 }
 
 //--------------------------------------------------------------------------------------------------

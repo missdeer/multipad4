@@ -67,6 +67,11 @@ private:
 	bool UnicodeMode() const noexcept;
 	void Clear();
 
+protected:
+	virtual void DrawLayout(QuartzTextLayout &layout, CGFloat x, CGFloat baseline) {
+		layout.draw(gc, x, baseline);
+	}
+
 public:
 	SurfaceImpl();
 	SurfaceImpl(const SurfaceImpl *surface, int width, int height);

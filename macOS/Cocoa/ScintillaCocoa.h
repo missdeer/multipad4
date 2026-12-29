@@ -112,6 +112,7 @@ private:
 
 	bool enteredSetScrollingSize;
 
+	void PaintDocument(Surface &surface, PRectangle rc);
 	bool GetPasteboardData(NSPasteboard *board, SelectionText *selectedText) const;
 	void SetPasteboardData(NSPasteboard *board, const SelectionText &selectedText) const;
 	Sci::Position TargetAsUTF8(char *text) const;
@@ -156,7 +157,7 @@ public:
 	NSScrollView *ScrollContainer() const;
 	SCIContentView *ContentView() const;
 
-	bool SyncPaint(void *gc, PRectangle rc);
+	bool SyncPaint(Surface &surface, CGContextRef gc, PRectangle rc);
 	bool Draw(NSRect rect, CGContextRef gc);
 	void PaintMargin(NSRect aRect);
 

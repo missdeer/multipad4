@@ -21,14 +21,14 @@ target_include_directories(mac_lexers PRIVATE cmake/macOS "${SCI_LEXLIB_DIR}" "$
 target_link_libraries(mac_lexers PRIVATE multipad_simd)
 
 add_library(cocoa_editor STATIC ${SCI_CORE_SOURCES}
-  macOS/Cocoa/InfoBar.mm macOS/Cocoa/PlatCocoa.mm macOS/Cocoa/ScintillaCocoa.mm macOS/Cocoa/ScintillaView.mm
+  macOS/Cocoa/InfoBar.mm macOS/Cocoa/MetalLayer.mm macOS/Cocoa/PlatCocoa.mm macOS/Cocoa/ScintillaCocoa.mm macOS/Cocoa/ScintillaView.mm
   macOS/FileScans.mm macOS/WebFormat.mm macOS/LaTeX.cpp macOS/Store.mm macOS/PosixFile.cpp macOS/RegionSearch.cpp
   src/LazyDocument.cpp src/ScintillaHost.cpp)
 target_include_directories(cocoa_editor PRIVATE cmake/macOS "${SCI_INSTRUMENTED_DIR}" "${SCI_LEXLIB_DIR}" macOS
   PUBLIC "${sci_api}" "${SCI_ROOT}/include" macOS/Cocoa)
 set_source_files_properties("${SCI_INSTRUMENTED_DIR}/Document.cxx" PROPERTIES COMPILE_DEFINITIONS BOOST_REGEX_STANDALONE)
 target_compile_options(cocoa_editor PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
-target_link_libraries(cocoa_editor PUBLIC mac_lexers "-framework Cocoa" "-framework QuartzCore" "-framework CoreText"
+target_link_libraries(cocoa_editor PUBLIC mac_lexers "-framework Cocoa" "-framework Metal" "-framework QuartzCore" "-framework CoreText"
   PRIVATE multipad_simd hwy)
 
 set(mac_icon "${PROJECT_BINARY_DIR}/MultiPad4.icns")
@@ -86,6 +86,11 @@ if(BUILD_TESTING)
   target_include_directories(simd_tests PRIVATE cmake/macOS "${SCI_LEXLIB_DIR}")
   target_link_libraries(simd_tests PRIVATE mac_lexers multipad_simd hwy)
   add_test(NAME simd_boundaries COMMAND simd_tests)
+  add_executable(metal_tests MACOSX_BUNDLE tests/macOS/MetalTests.mm ${cocoa_images})
+  target_compile_options(metal_tests PRIVATE -fobjc-arc)
+  target_link_libraries(metal_tests PRIVATE cocoa_editor)
+  add_test(NAME macos_metal COMMAND metal_tests)
+  set_tests_properties(macos_metal PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30 ENVIRONMENT "MULTIPAD4_RENDERER=metal")
   mac_app(multipad4-tests tests/macOS/Tests.swift)
   add_test(NAME fileio_roundtrip COMMAND multipad4-tests files)
   add_test(NAME editor_integration COMMAND multipad4-tests editor)
