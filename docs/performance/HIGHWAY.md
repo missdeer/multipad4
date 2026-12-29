@@ -9,7 +9,7 @@ production entry point. The old report describes the prototype only.
 
 ## Compatibility
 
-The CPU floor remains x64 SSE4.2. Highway selects targets using CPU and OS
+The Windows CPU floor remains x64 SSE4.2. See [macOS](../MACOS.md) for the Apple Silicon and Intel paths. Highway selects targets using CPU and OS
 state. `HWY_DISABLE_PCLMUL_AES` applies to Highway and its consumers. The
 fixed-size point, colour, width and mask helpers use the binary's static
 target. Longer loops dispatch outside the scan. The brace matcher and URL
@@ -23,6 +23,25 @@ the existing configuration files. Older updaters reject unexpected files
 in the root. The test binary notice is still generated in the build tree.
 The pinned archive SHA-256 is checked by [CMake](../../cmake/Highway.cmake).
 Highway itself requires no additional runtime DLL.
+
+## Apple Silicon measurements
+
+On an Apple M4, both implementations used AppleClang 21, arm64, C++20,
+`-O3 -DNDEBUG` and deployment target 13.0. The baseline was the scalar
+`macOS/PosixFile.cpp` index and the scalar counting loop from the lexer
+`WordList.cxx` at `1772598`. The timed input was the first 65,536 bytes of
+the repeated ASCII line
+`alpha beta gamma delta keyword_0123456789 Apple ARM64 vector text test line`
+followed by CRLF. The index reused its output capacity on each call.
+
+| Operation | Scalar median | New median |
+| --- | ---: | ---: |
+| UTF-8 line offsets, Highway | 33.65 µs | 5.62 µs |
+| Keyword starts, NEON | 10.43 µs | 1.57 µs |
+
+Each median covers 15 batches of 500 calls after two warm-up batches,
+alternating the order of the two implementations and checking agreement
+on offsets and counts. These times cover only the two scans.
 
 ## Reproduction
 

@@ -34,6 +34,7 @@ jobs:
           test -s Resources/default.xml
           test -s Resources/License.txt
           test -s Resources/Lexer-License.txt
+          cmp Resources/Highway.License.txt "$GITHUB_WORKSPACE/config/Highway.License.txt"
           test -s Resources/ICU-Data-License.txt
           test -s Resources/CodePages.bin
           test -s Resources/Codecs.csv

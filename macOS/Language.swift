@@ -228,7 +228,7 @@ enum Themes {
 extension Editor {
     func setLanguage(_ language: Language) {
         self.language = language
-        send(SCI_SETILEXER, 0, MPCreateLexer(Int32(language.lexer)))
+        send(SCI_SETLEXER, language.lexer)
         view.setLexerProperty("fold", value: "1")
         var value = language.dialect
         if language.id == "csv" && value == 0 { value = 0x222c }
@@ -244,7 +244,7 @@ extension Editor {
         applyStyles()
         applyWords()
         send(SCI_CLEARDOCUMENTSTYLE)
-        send(SCI_COLOURISE, 0, send(SCI_POSITIONFROMLINE, min(500, send(SCI_GETLINECOUNT) - 1)))
+        send(SCI_COLOURISE, 0, send(SCI_GETLINECOUNT) > 500 ? send(SCI_POSITIONFROMLINE, 500) : -1)
     }
 
     func applyStyles() {
@@ -256,22 +256,26 @@ extension Editor {
         let bg = theme["editor.default"]?.bg ?? 0xffffff
         send(SCI_STYLERESETDEFAULT)
         let fontKey = language.codeFont ? "font" : "textFont"
-        string(SCI_STYLESETFONT, 32, defaults.string(forKey: fontKey) ?? defaults.string(forKey: "font") ?? "Menlo")
-        send(SCI_STYLESETSIZE, 32, max(8, defaults.object(forKey: "size") as? Int ?? 14))
-        send(SCI_STYLESETFORE, 32, fg)
-        send(SCI_STYLESETBACK, 32, bg)
-        theme["editor.default"]?.apply(self, index: 32)
+        string(SCI_STYLESETFONT, Int(STYLE_DEFAULT), defaults.string(forKey: fontKey) ?? defaults.string(forKey: "font") ?? "Menlo")
+        send(SCI_STYLESETSIZE, Int(STYLE_DEFAULT), max(8, defaults.object(forKey: "size") as? Int ?? 14))
+        send(SCI_STYLESETFORE, Int(STYLE_DEFAULT), fg)
+        send(SCI_STYLESETBACK, Int(STYLE_DEFAULT), bg)
+        theme["editor.default"]?.apply(self, index: Int(STYLE_DEFAULT))
         send(SCI_STYLECLEARALL)
-        send(SCI_STYLESETFORE, 33, theme["global.marginlinenumber"]?.fg ?? 0x918679)
-        send(SCI_STYLESETBACK, 33, theme["global.marginlinenumber"]?.bg ?? bg)
+        send(SCI_STYLESETFORE, Int(STYLE_LINENUMBER), theme["global.marginlinenumber"]?.fg ?? 0x918679)
+        send(SCI_STYLESETBACK, Int(STYLE_LINENUMBER), theme["global.marginlinenumber"]?.bg ?? bg)
         send(SCI_STYLESETFORE, 34, 0x47aa28)
         send(SCI_STYLESETFORE, 35, 0x2929ef)
-        send(SCI_SETCARETFORE, fg)
-        send(SCI_SETSELBACK, 1, theme["editor.selection"]?.bg ?? 0xff9025)
-        send(SCI_SETSELALPHA, 95)
-        send(SCI_SETCARETLINEBACK, 0xf0ab57)
-        send(SCI_SETCARETLINEBACKALPHA, 23)
-        send(SCI_SETCARETLINEVISIBLE, 1)
+        send(SCI_SETELEMENTCOLOUR, Int(SC_ELEMENT_CARET), fg | 0xff000000)
+        send(SCI_SETELEMENTCOLOUR, Int(SC_ELEMENT_CARET_ADDITIONAL), fg | 0xff000000)
+        send(SCI_SETSELECTIONLAYER, Int(SC_LAYER_OVER_TEXT))
+        let selection = (theme["editor.selection"]?.bg ?? 0xff9025) | (95 << 24)
+        for element in [SC_ELEMENT_SELECTION_BACK, SC_ELEMENT_SELECTION_ADDITIONAL_BACK,
+                        SC_ELEMENT_SELECTION_SECONDARY_BACK, SC_ELEMENT_SELECTION_INACTIVE_BACK] {
+            send(SCI_SETELEMENTCOLOUR, Int(element), selection)
+        }
+        send(SCI_SETCARETLINELAYER, Int(SC_LAYER_UNDER_TEXT))
+        highlightCurrentLine = true
         send(SCI_SETFOLDMARGINCOLOUR, 1, bg)
         send(SCI_SETFOLDMARGINHICOLOUR, 1, bg)
         let changes = overrides.styles
@@ -293,6 +297,10 @@ extension Editor {
             }
             changes[key]?.apply(self, index)
         }
+        let link = Int(STYLE_LINK)
+        send(SCI_STYLESETFORE, link, theme["global.link"]?.fg ?? 0xeb8324)
+        send(SCI_STYLESETUNDERLINE, link, 1)
+        send(SCI_STYLESETHOTSPOT, link, 1)
     }
 }
 

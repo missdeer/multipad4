@@ -22,6 +22,13 @@ final class Editor: NSObject, ScintillaNotificationProtocol {
         get { send(SCI_GETREADONLY) != 0 }
         set { send(SCI_SETREADONLY, newValue ? 1 : 0) }
     }
+    var highlightCurrentLine: Bool {
+        get { send(SCI_GETELEMENTISSET, Int(SC_ELEMENT_CARET_LINE_BACK)) != 0 }
+        set {
+            send(newValue ? SCI_SETELEMENTCOLOUR : SCI_RESETELEMENTCOLOUR,
+                 Int(SC_ELEMENT_CARET_LINE_BACK), (23 << 24) | 0xf0ab57)
+        }
+    }
     var length: Int { send(SCI_GETLENGTH) }
     var caret: Int { send(SCI_GETCURRENTPOS) }
     var line: Int { send(SCI_LINEFROMPOSITION, caret) }
@@ -45,9 +52,9 @@ final class Editor: NSObject, ScintillaNotificationProtocol {
         send(SCI_SETMARGINMASKN, 1, 1 | (15 << 21))
         send(SCI_SETMARGINSENSITIVEN, 1, 1)
         send(SCI_MARKERDEFINE, 0, Int(SC_MARK_BOOKMARK))
-        send(SCI_MARKERSETBACK, 0, 0xeb8425)
-        send(SCI_MARKERSETBACK, Int(SC_MARKNUM_HISTORY_MODIFIED), 0xee8420)
-        send(SCI_MARKERSETBACK, Int(SC_MARKNUM_HISTORY_SAVED), 0x40aa30)
+        send(SCI_MARKERSETBACKTRANSLUCENT, 0, 0xffeb8425)
+        send(SCI_MARKERSETBACKTRANSLUCENT, Int(SC_MARKNUM_HISTORY_MODIFIED), 0xffee8420)
+        send(SCI_MARKERSETBACKTRANSLUCENT, Int(SC_MARKNUM_HISTORY_SAVED), 0xff40aa30)
         send(SCI_SETMARGINWIDTHN, 2, 16)
         send(SCI_SETMARGINMASKN, 2, Int(SC_MASK_FOLDERS))
         send(SCI_SETMARGINSENSITIVEN, 2, 1)
@@ -56,8 +63,8 @@ final class Editor: NSObject, ScintillaNotificationProtocol {
             SC_MARK_LCORNER, SC_MARK_VLINE, SC_MARK_BOXPLUS, SC_MARK_BOXMINUS,
         ].enumerated() {
             send(SCI_MARKERDEFINE, 25 + offset, Int(shape))
-            send(SCI_MARKERSETFORE, 25 + offset, 0xffffff)
-            send(SCI_MARKERSETBACK, 25 + offset, 0x9a8a77)
+            send(SCI_MARKERSETFORETRANSLUCENT, 25 + offset, 0xffffffff)
+            send(SCI_MARKERSETBACKTRANSLUCENT, 25 + offset, 0xff9a8a77)
         }
         send(SCI_SETAUTOMATICFOLD, Int(SC_AUTOMATICFOLD_SHOW | SC_AUTOMATICFOLD_CHANGE))
         send(SCI_SETSCROLLWIDTHTRACKING, 1)
@@ -67,14 +74,14 @@ final class Editor: NSObject, ScintillaNotificationProtocol {
         send(SCI_INDICSETSTYLE, 9, Int(INDIC_STRAIGHTBOX))
         send(SCI_INDICSETFORE, 9, 0x55bc56)
         send(SCI_INDICSETALPHA, 9, 30)
-        send(SCI_INDICSETSTYLE, 10, Int(INDIC_PLAIN))
-        send(SCI_INDICSETFORE, 10, 0xeb8324)
         send(SCI_SETMODEVENTMASK, Int(SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))
     }
     deinit { view.delegate = nil }
 
     @discardableResult func send(_ command: Int32, _ w: Int = 0, _ l: Int = 0) -> Int {
-        view.message(UInt32(command), wParam: UInt(bitPattern: w), lParam: l)
+        // Match EditorDocument::Send. The fork treats 0 as a hint to use the first line.
+        let parameter = command == SCI_GETCOLUMN && l == 0 ? -1 : l
+        return view.message(UInt32(command), wParam: UInt(bitPattern: w), lParam: parameter)
     }
     @discardableResult func string(_ command: Int32, _ w: Int, _ value: String) -> Int {
         value.withCString { send(command, w, Int(bitPattern: $0)) }
@@ -91,7 +98,9 @@ final class Editor: NSObject, ScintillaNotificationProtocol {
         send(SCI_SETUNDOCOLLECTION, 0)
         send(SCI_CLEARALL)
         codec = contents.codec
-        eol = EOL.detect(contents.text)
+        let endings = EOL.analyze(contents.text)
+        eol = endings.mode
+        send(SCI_ALLOCATELINES, endings.lines)
         string(SCI_ADDTEXT, contents.text.utf8.count, contents.text)
         send(SCI_SETUNDOCOLLECTION, 1)
         send(SCI_EMPTYUNDOBUFFER)
@@ -172,8 +181,6 @@ final class Editor: NSObject, ScintillaNotificationProtocol {
         }
     }
 
-    private static let links = try! NSRegularExpression(
-        pattern: #"(?i)\b(?:(?:https?://|www\.)[^\s<>"']+|[\w.+%-]+@[\w.-]+\.[a-z]{2,})"#)
     private var lastHighlight = ""
     func invalidateHighlight() {
         lastHighlight = ""
@@ -190,10 +197,11 @@ final class Editor: NSObject, ScintillaNotificationProtocol {
         lastHighlight = key
         let visible = slice(start..<end)
         let range = NSRange(location: 0, length: visible.utf16.count)
-        func mark(_ id: Int, _ regex: NSRegularExpression?) {
+        func markOccurrences(_ regex: NSRegularExpression?) {
+            let id = 9
             send(SCI_SETINDICATORCURRENT, id)
             send(SCI_INDICATORCLEARRANGE, 0, length)
-            let bookmark = id == 9 && prefs.bool(forKey: "occurrenceBookmark")
+            let bookmark = prefs.bool(forKey: "occurrenceBookmark")
             var pos = start
             var offset = 0
             regex?.enumerateMatches(in: visible, range: range) { result, _, _ in
@@ -209,29 +217,29 @@ final class Editor: NSObject, ScintillaNotificationProtocol {
                 offset = NSMaxRange(hit)
             }
         }
-        mark(10, Self.links)
         let word =
             selection.isEmpty ? send(SCI_WORDSTARTPOSITION, caret, 1)..<send(SCI_WORDENDPOSITION, caret, 1) : selection
         let enabled = !prefs.bool(forKey: "noOccurrences") && (1...256).contains(word.count)
         let pattern = enabled ? NSRegularExpression.escapedPattern(for: slice(word)) : ""
         let exact = selection.isEmpty || prefs.bool(forKey: "occurrenceWord")
         let options: NSRegularExpression.Options = prefs.bool(forKey: "occurrenceCase") ? [] : .caseInsensitive
-        mark(
-            9, enabled ? try? NSRegularExpression(pattern: exact ? "\\b\(pattern)\\b" : pattern, options: options) : nil
+        markOccurrences(
+            enabled ? try? NSRegularExpression(pattern: exact ? "\\b\(pattern)\\b" : pattern, options: options) : nil
         )
         let brace = caret - 1
         if !prefs.bool(forKey: "disableBrace"), brace >= 0,
             [40, 41, 91, 93, 123, 125].contains(send(SCI_GETCHARAT, brace))
         {
-            let other = send(SCI_BRACEMATCH, brace)
+            let other = send(SCI_BRACEMATCH, brace, -1)
             if other >= 0 { send(SCI_BRACEHIGHLIGHT, brace, other) } else { send(SCI_BRACEBADLIGHT, brace) }
         } else {
             send(SCI_BRACEHIGHLIGHT, -1, -1)
         }
     }
     private func openLink(_ pos: Int) {
-        guard send(SCI_INDICATORVALUEAT, 10, pos) != 0 else { return }
-        let link = slice(send(SCI_INDICATORSTART, 10, pos)..<send(SCI_INDICATOREND, 10, pos))
+        let indicator = Int(INDICATOR_LINK)
+        guard pos >= 0, pos < length, send(SCI_INDICATORVALUEAT, indicator, pos) != 0 else { return }
+        let link = slice(send(SCI_INDICATORSTART, indicator, pos)..<send(SCI_INDICATOREND, indicator, pos))
         let prefix = link.lowercased().hasPrefix("www.") ? "https://" : link.contains("://") ? "" : "mailto:"
         if let url = URL(string: prefix + link), ["https", "http", "mailto"].contains(url.scheme?.lowercased()) {
             NSWorkspace.shared.open(url)

@@ -2,11 +2,11 @@
 
 English | [简体中文](README_zh.md)
 
-**MultiPad4** has a Windows x64 editor and a native macOS port in progress. The macOS app uses Swift, AppKit, Scintilla Cocoa and the project's C++ lexers. See [macOS functionality and differences](docs/MACOS.md) before relying on Windows feature parity.
+**MultiPad4** has a Windows x64 editor and a native macOS port in progress. Both platforms build the same modified Scintilla core and C++ lexers. The macOS app uses Swift, AppKit and a Cocoa backend. See [macOS functionality and differences](docs/MACOS.md) before relying on Windows feature parity.
 
 ## Build on macOS
 
-Use Xcode, CMake 3.25+ and Ninja. The first configure downloads the pinned Scintilla source archive.
+Use Xcode, CMake 3.25+ and Ninja. Scintilla and the Cocoa backend are in the repository. The first configure downloads and verifies Google Highway 1.4.0.
 
 ```sh
 cmake --preset macos

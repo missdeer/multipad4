@@ -49,7 +49,7 @@ template <typename D> HWY_INLINE uint64_t Bits(D d, hn::MFromD<D> m)
 using Bytes = hn::ScalableTag<uint8_t>;
 constexpr size_t width = hn::MaxLanes(Bytes{});
 
-// Pack whole vectors into the same 64-bit masks on all x64 targets.
+// Pack whole vectors into the same 64-bit masks on x86-64 and NEON targets.
 struct Breaks
 {
     uint64_t cr{}, lf{};
@@ -635,7 +635,7 @@ size_t CountUtf16CodeUnits(std::string_view text) noexcept
 {
     return HWY_DYNAMIC_DISPATCH(Units)(text);
 }
-void SwapUtf16(wchar_t* words, size_t count) noexcept
+void SwapUtf16(Utf16Unit* words, size_t count) noexcept
 {
     HWY_DYNAMIC_DISPATCH(Swap)(words, count);
 }
@@ -654,7 +654,7 @@ void BlendBitmap(uint8_t* dst, size_t count, uint32_t bg, uint8_t alpha, bool me
 {
     HWY_DYNAMIC_DISPATCH(Blend)(dst, count, bg, alpha, merge);
 }
-void NarrowTag(const wchar_t* text, size_t n, char* dst) noexcept
+void NarrowTag(const Utf16Unit* text, size_t n, char* dst) noexcept
 {
     HWY_DYNAMIC_DISPATCH(Narrow)(text, n, dst);
 }

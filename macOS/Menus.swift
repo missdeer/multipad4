@@ -464,13 +464,15 @@ extension Application: NSMenuDelegate {
             (tr("Line Endings", "显示换行符"), SCI_GETVIEWEOL, SCI_SETVIEWEOL, 1),
             (tr("Indentation Guides", "缩进参考线"), SCI_GETINDENTATIONGUIDES, SCI_SETINDENTATIONGUIDES, 3),
             (tr("Wrap Symbols", "换行标记"), SCI_GETWRAPVISUALFLAGS, SCI_SETWRAPVISUALFLAGS, 1),
-            (tr("Highlight Current Line", "高亮当前行"), SCI_GETCARETLINEVISIBLE, SCI_SETCARETLINEVISIBLE, 1),
             (tr("Long Line Marker", "长行标记"), SCI_GETEDGEMODE, SCI_SETEDGEMODE, 1),
             (tr("Multiple Selection", "多重选区"), SCI_GETMULTIPLESELECTION, SCI_SETMULTIPLESELECTION, 1),
         ] {
             menu.add(title, check: { self.active?.editor.send(get) == on }) {
                 if let e = self.active?.editor { e.send(set, e.send(get) == 0 ? on : 0) }
             }
+        }
+        menu.add(tr("Highlight Current Line", "高亮当前行"), check: { self.active?.editor.highlightCurrentLine == true }) {
+            self.active?.editor.highlightCurrentLine.toggle()
         }
         menu.toggle(tr("Highlight Occurrences", "标记匹配项"), "noOccurrences", inverse: true) {
             self.documents.forEach { $0.editor.invalidateHighlight() }
@@ -531,7 +533,7 @@ extension Application: NSMenuDelegate {
         menu.separator()
         menu.add(tr("Zoom In", "放大"), "=") { self.active?.editor.send(SCI_ZOOMIN) }
         menu.add(tr("Zoom Out", "缩小"), "-") { self.active?.editor.send(SCI_ZOOMOUT) }
-        menu.add(tr("Actual Size", "实际大小"), "0") { self.active?.editor.send(SCI_SETZOOM, 0) }
+        menu.add(tr("Actual Size", "实际大小"), "0") { self.active?.editor.send(SCI_SETZOOM, 100) }
         menu.add(tr("Show Search Results", "显示搜索结果"), check: { self.active?.resultDock.visible == true }) {
             guard let doc = self.active else { return }
             if doc.resultDock.results.rows.isEmpty { self.search.showHistory() } else { doc.resultDock.toggle() }

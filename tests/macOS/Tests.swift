@@ -90,6 +90,28 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
         try check((try? first.save()) == nil)
         try check(Preferences(portable.file).integer(forKey: "font") == 20)
 
+        for n in 0...130 {
+            let prefix = String(repeating: "x", count: n)
+            try check(EOL.detect(prefix) == .lf)
+            try check(EOL.detect(prefix + "\r") == .cr)
+            try check(EOL.detect(prefix + "\r\n\n\n") == .lf)
+            try check(EOL.detect(prefix + "\n\r\n") == .crlf)
+            try check(EOL.detect(prefix + "\r中\n") == .cr)
+        }
+        // Exactly one extra zero per eight bytes does not trigger UTF-16 detection.
+        for n in [1, 4, 5, 512] {
+            let bytes = Data(String(repeating: "a\0bcdefg", count: n).utf8)
+            try check(try FileText(bytes).codec == .utf8)
+        }
+        for n in [2, 7, 8, 15, 16, 17, 31, 32, 33, 2047, 2048, 2049] {
+            let text = String(repeating: "A", count: n) + "中😄"
+            for codec in [Codec.unicode[4], Codec.unicode[5]] {
+                let bytes = try codec.encode(text)
+                let slice = (Data([0xcc]) + bytes).dropFirst()
+                let decoded = try FileText(slice)
+                try check(decoded.codec == codec && decoded.text == text, "UTF-16 sample \(n) \(codec.name)")
+            }
+        }
         let sample = "甲😄\r\nabc\n\0尾\r"
         for codec in Codec.unicode {
             try saveFile(sample, to: file, codec: codec)
@@ -165,7 +187,16 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
         b.load(try FileText(Data("other".utf8)))
         try check(a.language.id == "swift")
         try check(a.text == text && a.eol == .crlf)
-        try check(a.send(SCI_GETSTYLEAT, 0) == 22, "Swift keyword style \(a.send(SCI_GETSTYLEAT, 0))")
+        try check(a.send(SCI_GETSTYLEINDEXAT, 0) == 22, "Swift keyword style \(a.send(SCI_GETSTYLEINDEXAT, 0))")
+        try check(a.send(SCI_GETZOOM) == 100 && b.send(SCI_GETZOOM) == 100)
+        a.send(SCI_SETZOOM, 175)
+        try check(a.send(SCI_GETZOOM) == 175 && b.send(SCI_GETZOOM) == 100)
+        a.send(SCI_SETZOOM, 100)
+        a.highlightCurrentLine = false
+        try check(!a.highlightCurrentLine && b.highlightCurrentLine)
+        a.highlightCurrentLine = true
+        try check(a.send(SCI_GETELEMENTCOLOUR, Int(SC_ELEMENT_SELECTION_BACK)) >> 24 & 255 == 95)
+        try check(a.send(SCI_STYLEGETSIZE, Int(STYLE_DEFAULT)) > 0)
         let originalColor = a.send(SCI_STYLEGETFORE, 22)
         var overrides = LanguageOverride()
         overrides.styles["swift.keyword"] = StyleOverride(foreground: 0x123456, size: 18, bold: true)
@@ -182,6 +213,42 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
         b.replace(0..<5, with: "edited")
         a.send(SCI_UNDO)
         try check(a.text == text && !a.dirty && b.text == "edited")
+        let links = "https://example.org/a name@example.org"
+        b.load(try FileText(Data(links.utf8)))
+        for pos in [0, 24] {
+            try check(b.send(SCI_INDICATORVALUEAT, Int(INDICATOR_LINK), pos) != 0, "Link at \(pos)")
+        }
+        b.replace(0..<5, with: "other")
+        b.send(SCI_COLOURISE, 0, -1)
+        try check(a.send(SCI_INDICATORVALUEAT, Int(INDICATOR_LINK), 0) == 0)
+        let columns = "MultiPad4 shared editor\n中文输入与拖选检查\n"
+        b.load(try FileText(Data(columns.utf8)))
+        let second = b.send(SCI_POSITIONFROMLINE, 1)
+        b.select(second..<(second + 12))
+        try check(b.selected == "中文输入" && b.send(SCI_GETCOLUMN, b.caret) == 4)
+        try check(b.send(SCI_GETCOLUMN, b.length) == 0 && b.send(SCI_FINDCOLUMN, 1, 4) == b.caret)
+        let ime = Editor()
+        ime.load(try FileText(Data("😄".utf8)))
+        ime.send(SCI_GOTOPOS, ime.length)
+        let client = ime.view.content()!
+        let unchanged = NSRange(location: NSNotFound, length: 0)
+        client.setMarkedText("zh", selectedRange: NSRange(location: 2, length: 0), replacementRange: unchanged)
+        try check(client.hasMarkedText() && ime.text == "😄zh" && a.text == text)
+        client.setMarkedText("中", selectedRange: NSRange(location: 1, length: 0), replacementRange: unchanged)
+        client.unmarkText()
+        try check(!client.hasMarkedText() && ime.text == "😄中" && ime.caret == 7)
+        ime.send(SCI_UNDO)
+        try check(ime.text == "😄" && !ime.dirty)
+        b.load(try FileText(Data("A😄B甲".utf8)))
+        b.send(SCI_SETSEARCHFLAGS, Int(SCFIND_REGEXP | SCFIND_CXX11REGEX))
+        b.send(SCI_SETTARGETRANGE, 0, b.length)
+        try check(b.string(SCI_SEARCHINTARGET, 3, "A.B") == 0 && b.send(SCI_GETTARGETEND) == 6)
+        let pair = "(" + String(repeating: "甲😄", count: 10000) + ")"
+        b.load(try FileText(Data(pair.utf8)))
+        try check(b.send(SCI_BRACEMATCH, 0, -1) == b.length - 1)
+        try check(b.send(SCI_BRACEMATCH, b.length - 1, -1) == 0)
+        try check(b.send(SCI_COUNTCODEUNITS, 0, b.length) == pair.utf16.count)
+        b.load(try FileText(Data("other".utf8)))
         for language in Language.all {
             b.setLanguage(language)
             b.send(SCI_COLOURISE, 0, -1)
@@ -237,7 +304,7 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
         configured.load(try FileText(Data("project_keyword value".utf8)))
         configured.setLanguage(cpp)
         configured.send(SCI_COLOURISE, 0, -1)
-        try check(configured.send(SCI_GETSTYLEAT, 0) == 8 && configured.send(SCI_GETTABWIDTH) == 2)
+        try check(configured.send(SCI_GETSTYLEINDEXAT, 0) == 8 && configured.send(SCI_GETTABWIDTH) == 2)
         try Data(xml.replacingOccurrences(of: "defaultTabWidth", with: "iLexer").utf8).write(to: overrides)
         try check((try? Configuration.merged(merged, files: [overrides])) == nil)
         try check(configured.send(SCI_GETTABWIDTH) == 2 && !configured.dirty)
@@ -578,11 +645,116 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
         NotificationCenter.default.removeObserver(launch)
     }
 
+    static func startupBlank(_ app: Application, _ file: URL) throws {
+        guard let blank = app.active else { throw Failure("Missing startup document") }
+        try check(app.documents == [blank] && blank.url == nil && !blank.dirty)
+        let dismiss = Timer(timeInterval: 0.1, repeats: true) { _ in
+            if NSApp.modalWindow != nil { NSApp.abortModal() }
+        }
+        RunLoop.main.add(dismiss, forMode: .modalPanel)
+        let failed = app.open(file)
+        dismiss.invalidate()
+        try check(failed == nil && app.documents == [blank] && app.active === blank)
+
+        try saveFile("let greeting = \"你好，MultiPad4\"\n", to: file, codec: .utf8)
+        func checkPreserved(separate: Bool = false) throws {
+            guard let opened = app.open(file, separate: separate) else { throw Failure("File open failed") }
+            try check(app.documents.contains(blank) && opened.editor.text.contains("你好，MultiPad4"))
+            opened.window.close()
+            blank.focus()
+        }
+        try checkPreserved(separate: true)
+        let extra = app.new()
+        try checkPreserved()
+        extra.window.close()
+        let original = blank.editor.codec
+        blank.editor.codec = original == .utf8 ? .latin : .utf8
+        try checkPreserved()
+        blank.editor.codec = original
+        blank.editor.insert("draft")
+        try checkPreserved()
+        try check(blank.editor.text == "draft")
+        blank.editor.send(SCI_UNDO)
+        try check(!blank.dirty && blank.editor.length == 0)
+        blank.editor.load(try FileText(Data("clean content".utf8)))
+        try checkPreserved()
+        blank.editor.load(try FileText(Data()))
+        blank.url = file.appendingPathExtension("empty")
+        try checkPreserved()
+        blank.url = nil
+
+        let settings = app.tabSettings
+        for fixed in [false, true] {
+            app.setTabs(TabSettings(fixed: fixed))
+            app.createStartupDocumentIfNeeded()
+            guard let initial = app.active, let opened = app.open(file) else { throw Failure("Missing document") }
+            try check(opened !== initial && app.documents == [opened] && opened.tabs == [opened])
+            try check(app.active === opened && opened.window.isVisible && !initial.window.isVisible)
+            try check(app.open(file) === opened && app.documents == [opened])
+            if let path = ProcessInfo.processInfo.environment["MULTIPAD4_SCREENSHOT"] {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+                try capture(opened.window, path + (fixed ? "-startup-fixed" : "-startup"))
+            }
+            opened.window.close()
+        }
+        app.setTabs(settings)
+        let manual = app.new()
+        guard let opened = app.open(file) else { throw Failure("Missing file tab") }
+        try check(app.documents == [manual, opened])
+        opened.window.close()
+        manual.focus()
+    }
+
     static func exercise(_ app: Application, _ file: URL) throws {
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        try startupBlank(app, file)
         guard let a = app.active else { throw Failure("Missing window count \(app.documents.count)") }
         let separate = app.new(separate: true)
         try check(separate.window.tabbedWindows?.count ?? 1 == 1)
+        let wrapping = separate.editor
+        wrapping.load(try FileText(Data("abc 中文".utf8)))
+        separate.window.displayIfNeeded()
+        let content = wrapping.view.content()!
+        func mouse(_ type: NSEvent.EventType, _ position: Int) throws -> NSEvent {
+            let x = wrapping.send(SCI_POINTXFROMPOSITION, 0, position)
+            let y = wrapping.send(SCI_POINTYFROMPOSITION, 0, position) + wrapping.send(SCI_TEXTHEIGHT, 0) / 2
+            // SCI_POINTXFROMPOSITION includes the ruler outside the content view.
+            let point = content.enclosingScrollView!.convert(NSPoint(x: x, y: y), to: nil)
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: separate.window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+            ) else { throw Failure("Mouse event") }
+            return event
+        }
+        content.mouseDown(with: try mouse(.leftMouseDown, 0))
+        content.mouseDragged(with: try mouse(.leftMouseDragged, 3))
+        content.mouseUp(with: try mouse(.leftMouseUp, 3))
+        try check(wrapping.selected == "abc", "Cocoa drag selection \(wrapping.selection)")
+        wrapping.send(SCI_GOTOPOS, 0)
+        wrapping.send(SCI_AUTOCSETSEPARATOR, 10)
+        wrapping.send(SCI_AUTOCSETTYPESEPARATOR, 0)
+        wrapping.string(SCI_AUTOCSHOW, 0, "alpha\nbeta")
+        try check(wrapping.send(SCI_AUTOCACTIVE) == 1)
+        wrapping.string(SCI_AUTOCSELECT, 0, "bet")
+        try check(wrapping.send(SCI_AUTOCGETCURRENT) == 1)
+        wrapping.send(SCI_AUTOCCANCEL)
+        wrapping.string(SCI_CALLTIPSHOW, 0, "call(中文)")
+        try check(wrapping.send(SCI_CALLTIPACTIVE) == 1)
+        wrapping.send(SCI_CALLTIPCANCEL)
+        let rows = String(repeating: String(repeating: "中文 abc ", count: 32) + "\r\n", count: 1024)
+        wrapping.send(SCI_SETWRAPMODE, Int(SC_WRAP_WORD))
+        wrapping.load(try FileText(Data(rows.utf8)))
+        separate.window.displayIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        try check(wrapping.send(SCI_GETLINECOUNT) == 1025 && wrapping.send(SCI_WRAPCOUNT, 0) > 1)
+        wrapping.send(SCI_SETZOOM, 125)
+        wrapping.replace(0..<6, with: "a")
+        wrapping.send(SCI_UNDO)
+        try check(wrapping.text == rows && a.editor.send(SCI_GETZOOM) == 100)
+        wrapping.send(SCI_SETWRAPMODE, Int(SC_WRAP_NONE))
+        wrapping.load(try FileText(Data(String(repeating: "a", count: 131073).utf8)))
+        separate.window.displayIfNeeded()
+        try check(wrapping.send(SCI_POSITIONAFTER, 131071) == 131072)
         separate.window.close()
         a.focus()
         a.editor.insert("abc\r\n😀甲x")

@@ -150,7 +150,7 @@ extension Application {
             select.add(title) {
                 guard let e = self.active?.editor else { return }
                 for p in [e.caret, e.caret - 1] where p >= 0 {
-                    let target = e.send(SCI_BRACEMATCH, p)
+                    let target = e.send(SCI_BRACEMATCH, p, -1)
                     if target >= 0 {
                         e.send(SCI_SETSEL, i == 0 ? target : p, target)
                         break
@@ -319,7 +319,7 @@ extension Editor {
         let rich = NSMutableAttributedString()
         var cursor = range.lowerBound
         let end = range.upperBound
-        let size = CGFloat(send(SCI_STYLEGETSIZE, 32)) * CGFloat(zoom) / 100
+        let size = CGFloat(send(SCI_STYLEGETSIZE, Int(STYLE_DEFAULT))) * CGFloat(zoom) / 100
         let base =
             NSFont(name: prefs.string(forKey: "font") ?? "Menlo", size: size)
             ?? .monospacedSystemFont(ofSize: size, weight: .regular)
@@ -330,9 +330,9 @@ extension Editor {
         }
         var styles = [Int: [NSAttributedString.Key: Any]]()
         while cursor < end {
-            let style = send(SCI_GETSTYLEAT, cursor) & 255
+            let style = send(SCI_GETSTYLEINDEXAT, cursor) & 255
             var next = cursor + 1
-            while next < end && send(SCI_GETSTYLEAT, next) & 255 == style { next += 1 }
+            while next < end && send(SCI_GETSTYLEINDEXAT, next) & 255 == style { next += 1 }
             if styles[style] == nil {
                 var traits = NSFontTraitMask()
                 if send(SCI_STYLEGETBOLD, style) != 0 { traits.insert(.boldFontMask) }
@@ -353,7 +353,7 @@ extension Editor {
                     bg = .white
                 case 3, 4:
                     if fg.brightnessComponent > 0.86 && fg.saturationComponent < 0.35 { fg = .black }
-                    if colors == 3 || send(SCI_STYLEGETBACK, style) == send(SCI_STYLEGETBACK, 32) { bg = .white }
+                    if colors == 3 || send(SCI_STYLEGETBACK, style) == send(SCI_STYLEGETBACK, Int(STYLE_DEFAULT)) { bg = .white }
                 default: break
                 }
                 styles[style] = [

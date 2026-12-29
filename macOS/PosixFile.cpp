@@ -1,6 +1,5 @@
 #include "LazyDocument.h"
 #include "PosixJournal.h"
-#include "highway/Storage.h"
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -151,29 +150,3 @@ void WriteAtomicChunks(const std::filesystem::path& path, const std::function<vo
     }
 }
 } // namespace files
-
-void simd::IndexLines(std::string_view bytes, unsigned width, bool little, std::vector<uint32_t>& ends)
-{
-    const auto unit = [&](size_t i)
-    {
-        const auto first = static_cast<unsigned char>(bytes[i]);
-        if (width == 1)
-        {
-            return int(first);
-        }
-        const auto next = static_cast<unsigned char>(bytes[i + 1]);
-        return little ? first | next << 8 : next | first << 8;
-    };
-    for (size_t i = 0; i < bytes.size(); i += width)
-    {
-        const int c = unit(i);
-        if (c == '\r' && i + width < bytes.size() && unit(i + width) == '\n')
-        {
-            continue;
-        }
-        if (c == '\r' || c == '\n')
-        {
-            ends.push_back(i + width);
-        }
-    }
-}

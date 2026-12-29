@@ -13,7 +13,7 @@ foreach(cpu arm64 x86_64)
   run("${CMAKE_COMMAND}" --preset macos -B "${root}/${cpu}"
       "-DCMAKE_OSX_ARCHITECTURES=${cpu}" -DBUILD_TESTING=OFF ${shared})
   run("${CMAKE_COMMAND}" --build "${root}/${cpu}")
-  set(shared "-DFETCHCONTENT_SOURCE_DIR_SCINTILLA=${root}/arm64/_deps/scintilla-src")
+  set(shared "-DFETCHCONTENT_SOURCE_DIR_HIGHWAY=${root}/arm64/_deps/highway-src")
 endforeach()
 run("${CMAKE_COMMAND}" --install "${root}/arm64" --prefix "${destination}")
 set(binary MultiPad4.app/Contents/MacOS/MultiPad4)

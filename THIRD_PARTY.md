@@ -22,14 +22,16 @@ notices and the search-result lexer's GPL-2.0-or-later notice.
 
 ## macOS editor
 
-The macOS build downloads [Scintilla 5.5.7](https://www.scintilla.org/scintilla557.tgz)
-with SHA-256 `b37e1a239ff8c77cebd72db6ce25264b35cbecbbffad60f9ce7e838f5195a21e`.
-It uses the upstream core and Cocoa view under the Scintilla license. The
-application bundle includes the upstream `License.txt`, the fork's
-`Lexer-License.txt` and `Lexer-Notepad4-License.txt`, and the existing
-Notepad4 and Notepad++ notices. The notepad4 fork supplies the lexers,
-LaTeX and emoji input tables. The theme redistribution questions below also
-apply to macOS packages. The macOS build does not link Highway or load DLLs.
+The macOS and Windows builds use the same notepad4 Scintilla core,
+lexers, LaTeX and emoji input tables. The platform backend in
+`macOS/Cocoa` adapts the Cocoa sources and cursor and info bar images from
+[Scintilla 5.5.7](https://www.scintilla.org/scintilla557.tgz)
+(archive SHA-256 `b37e1a239ff8c77cebd72db6ce25264b35cbecbbffad60f9ce7e838f5195a21e`).
+The [Scintilla license](macOS/Cocoa/License.txt) applies to this backend.
+The macOS bundle includes that `License.txt`, the fork's `Lexer-License.txt`
+and `Lexer-Notepad4-License.txt`, Highway's notice and the existing Notepad4
+and Notepad++ notices. The theme redistribution questions below also apply
+to macOS packages.
 
 ### macOS code pages
 
@@ -58,7 +60,7 @@ The editor and linked Scintilla and file tests use a static build of
 [Highway 1.4.0](https://github.com/google/highway/tree/2607d3b5b0113992fe84d3848859eae13b3b52c1)
 from the verified source archive. The upstream [license](https://github.com/google/highway/blob/2607d3b5b0113992fe84d3848859eae13b3b52c1/LICENSE)
 offers Apache-2.0 or BSD-3-Clause for the library. Contrib is disabled.
-Editor archives include [the complete notice](config/Highway.License.txt) in the existing configuration directory for compatibility with older updaters. Distribute the generated `Highway.License.txt` with standalone test binaries.
+Windows archives include [the complete notice](config/Highway.License.txt) in the existing configuration directory for compatibility with older updaters. macOS bundles include the same notice at `Contents/Resources/Highway.License.txt`. Distribute the generated `Highway.License.txt` with standalone test binaries.
 
 ## notepad4 and its Scintilla fork
 

@@ -108,7 +108,7 @@ extension Application {
                     case "/": e.toggleComment(block: false)
                     case "=", "+": e.send(SCI_ZOOMIN)
                     case "-": e.send(SCI_ZOOMOUT)
-                    case "\\": e.send(SCI_SETZOOM, 0)
+                    case "\\": e.send(SCI_SETZOOM, 100)
                     case "3", "6", "9":
                         let delimiter = String(repeating: key == "3" ? "'" : key == "6" ? "\"" : "\u{60}", count: 3)
                         e.wrap(delimiter, delimiter)

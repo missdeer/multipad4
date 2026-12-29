@@ -2,11 +2,11 @@
 
 [English](README.md) | 简体中文
 
-**MultiPad4** 提供 Windows x64 版本，也在移植原生 macOS 版本。Mac 版使用 Swift、AppKit、Scintilla Cocoa 和项目现有的 C++ 词法分析器。已实现的功能和与 Windows 版的差异见 [macOS 移植说明](docs/MACOS.md)。
+**MultiPad4** 提供 Windows x64 版本，也在移植原生 macOS 版本。两端共用修改版 Scintilla 核心和 C++ 词法分析器。Mac 版使用 Swift、AppKit 和 Cocoa 后端。已实现的功能和与 Windows 版的差异见 [macOS 移植说明](docs/MACOS.md)。
 
 ## 在 macOS 上构建
 
-需要 Xcode、CMake 3.25 及以上版本和 Ninja。首次配置会下载固定版本的 Scintilla 源码。
+需要 Xcode、CMake 3.25 及以上版本和 Ninja。Scintilla 和 Cocoa 后端随仓库提供。首次配置会下载并校验 Google Highway 1.4.0 的源码。
 
 ```sh
 cmake --preset macos

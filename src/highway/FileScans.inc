@@ -80,7 +80,7 @@ size_t Units(std::string_view text)
     return units;
 }
 
-void Swap(wchar_t* words, size_t count)
+void Swap(Utf16Unit* words, size_t count)
 {
     const Bytes d;
     const hn::Repartition<uint16_t, Bytes> pairs;

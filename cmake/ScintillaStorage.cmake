@@ -24,6 +24,10 @@ const size_t words = simd::WordCount(wordlist, slen);
     "while (i < len && static_cast<unsigned char>(*words[i]) == indexChar)")
   scintilla_replace("lenS + 1 + 32*NP2_USE_AVX2" "lenS + 1")
   scintilla_replace("diff == 0 || diff == static_cast<unsigned char>(marker)" "(!*a || *a == marker) && !*b")
+  if(APPLE)
+    scintilla_replace("simd::WordCount(wordlist, slen)" "CountKeywordStarts(wordlist, slen)")
+    scintilla_range("char *p = list;" "\n\t}\n\n\trange_t len = 0;" "simd::FoldAscii(list, lenS);")
+  endif()
 elseif(name STREQUAL "CellBuffer.cxx")
   string(PREPEND text "#include \"highway/Storage.h\"\n")
   scintilla_range("// set EditDetectEOLMode()" "// Unicode line endings is not enabled" [=[

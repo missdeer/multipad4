@@ -31,6 +31,7 @@ struct Snapshot: Codable {
     let language: String
     let caret: Int
     let zoom: Int
+    let zoomPercent: Int?
     let region: Int?
     let dialect: Int?
     let locked: Bool
@@ -65,7 +66,10 @@ struct Snapshot: Codable {
         region = doc.large?.region.lowerBound
         dialect = e.language.dialect
         caret = e.caret
-        zoom = e.send(SCI_GETZOOM)
+        let percent = e.send(SCI_GETZOOM)
+        zoomPercent = percent
+        let base = max(1, e.send(SCI_STYLEGETSIZE, Int(STYLE_DEFAULT)))
+        zoom = (base * percent + 50) / 100 - base
         locked = e.readOnly
         var values = [Int]()
         var pos = e.send(SCI_MARKERNEXT, 0, 1)
@@ -79,6 +83,7 @@ struct Snapshot: Codable {
 
 final class Application: NSObject, NSApplicationDelegate {
     var documents: [Document] = []
+    private weak var startupBlank: Document?
     var arguments: [String] = []
     var serial = 0
     var tabSettings = TabSettings()
@@ -190,7 +195,7 @@ final class Application: NSObject, NSApplicationDelegate {
         }
         if prefs.bool(forKey: "automaticUpdates") { checkUpdates(automatic: true) }
         do { try commandLine(arguments) } catch { report(error) }
-        if documents.isEmpty { new() }
+        createStartupDocumentIfNeeded()
         NSApp.activate(ignoringOtherApps: true)
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }
     }
@@ -225,6 +230,9 @@ final class Application: NSObject, NSApplicationDelegate {
             doc.lsp?.sync()
             doc.autosave()
         }
+    }
+    func createStartupDocumentIfNeeded() {
+        if documents.isEmpty { startupBlank = new() }
     }
     @discardableResult func new(separate: Bool = false) -> Document {
         serial += 1
@@ -276,8 +284,14 @@ final class Application: NSObject, NSApplicationDelegate {
         do {
             let doc = Document(app: self, title: url.lastPathComponent)
             try doc.read(url, as: codec)
+            // Only the sole launch placeholder is eligible. Showing a tab can trigger
+            // window callbacks, so check its current contents immediately before closing.
+            let blank = !separate && documents.count == 1 ? startupBlank : nil
             show(doc, separate: separate)
             remember(url)
+            if let blank, documents.contains(blank), blank.url == nil, !blank.dirty, blank.editor.length == 0 {
+                blank.window.close()
+            }
             return doc
         } catch {
             report(error)
@@ -367,7 +381,10 @@ final class Application: NSObject, NSApplicationDelegate {
                     }
                     e.setLanguage(lang)
                 }
-                e.send(SCI_SETZOOM, min(100, max(-10, state.zoom)))
+                // Older sessions stored the point delta from the default font.
+                let base = max(1, e.send(SCI_STYLEGETSIZE, Int(STYLE_DEFAULT)))
+                let legacy = (base + min(100, max(-10, state.zoom))) * 100 / base
+                e.send(SCI_SETZOOM, min(500, max(10, state.zoomPercent ?? legacy)))
                 if let wrap = state.wrapMode { e.send(SCI_SETWRAPMODE, min(3, max(0, wrap))) }
                 if let width = state.tabWidth, (1...64).contains(width) { e.send(SCI_SETTABWIDTH, width) }
                 if let tabs = state.useTabs { e.send(SCI_SETUSETABS, tabs ? 1 : 0) }

@@ -241,7 +241,6 @@ final class Document: NSObject, NSWindowDelegate, NSToolbarDelegate {
             finalLine - e.send(SCI_LINEFROMPOSITION, selection.lowerBound)
             + (e.send(SCI_POSITIONFROMLINE, finalLine) == selection.upperBound ? 0 : 1)
         let zoom = e.send(SCI_GETZOOM)
-        let base = max(1, e.send(SCI_STYLEGETSIZE, 32))
         let ch = e.caret < e.length ? e.slice(e.caret..<e.send(SCI_POSITIONAFTER, e.caret)).unicodeScalars.first : nil
         let values = [
             tr("Ln", "行") + " \(e.line + 1)/\(e.send(SCI_GETLINECOUNT))",
@@ -255,7 +254,7 @@ final class Document: NSObject, NSWindowDelegate, NSToolbarDelegate {
             ch.map { String(format: "U+%04X", $0.value) } ?? "EOF",
             selection.isEmpty ? "" : String(selectedLines) + tr(" lines", " 行"),
             findRevision == e.revision ? findSummary : "",
-            String((base + zoom) * 100 / base) + "%",
+            String(zoom) + "%",
         ]
         for case let button as NSButton in status.arrangedSubviews where button.title != values[button.tag] {
             button.title = values[button.tag]
@@ -278,7 +277,7 @@ final class Document: NSObject, NSWindowDelegate, NSToolbarDelegate {
         case 10: editor.characterInfo()
         case 11: editor.select(editor.lines)
         case 12: app.search.show()
-        case 13: editor.send(SCI_SETZOOM, 0)
+        case 13: editor.send(SCI_SETZOOM, 100)
         case 8: editor.send(SCI_SETOVERTYPE, 1 - editor.send(SCI_GETOVERTYPE))
         case 1: if let path = url { NSWorkspace.shared.activateFileViewerSelecting([path]) }
         case 2: editor.send(SCI_SELECTALL)

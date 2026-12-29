@@ -1,9 +1,10 @@
 #import "ScintillaView.h"
 #include "../plugins/LexerMetadata.h"
-intptr_t MPCreateLexer(int language);
 NSData* _Nonnull MPBytes(ScintillaView* _Nonnull view, NSInteger start, NSInteger end);
 
 NS_ASSUME_NONNULL_BEGIN
+FOUNDATION_EXPORT int MPAnalyzeEOL(const uint8_t* _Nullable bytes, size_t length, size_t* lines);
+FOUNDATION_EXPORT int MPZeroByteBalance(const void* bytes, size_t length);
 NSData* _Nullable MPConvert(NSData* bytes, NSString* from, NSString* to);
 FOUNDATION_EXPORT NSData* _Nullable MPFormat(ScintillaView* view, struct MultiPadLexerMetadata styles, NSRange range,
                                              BOOL pretty);

@@ -171,10 +171,10 @@ extension Application {
                 title,
                 check: {
                     guard let e = self.active?.editor else { return false }
-                    return i == (e.send(SCI_GETCARETLINEVISIBLE) == 0 ? 0 : e.send(SCI_GETCARETLINEFRAME) == 0 ? 1 : 2)
+                    return i == (!e.highlightCurrentLine ? 0 : e.send(SCI_GETCARETLINEFRAME) == 0 ? 1 : 2)
                 }
             ) {
-                self.active?.editor.send(SCI_SETCARETLINEVISIBLE, i == 0 ? 0 : 1)
+                self.active?.editor.highlightCurrentLine = i != 0
                 self.active?.editor.send(SCI_SETCARETLINEFRAME, i == 2 ? 2 : 0)
             }
         }
@@ -198,11 +198,10 @@ extension Application {
         }
         menu.add(tr("Zoom Level…", "缩放比例…")) {
             guard let e = self.active?.editor else { return }
-            let base = max(1, e.send(SCI_STYLEGETSIZE, 32))
-            if let value = prompt(tr("Scale (%)", "缩放比例 (%)"), String((base + e.send(SCI_GETZOOM)) * 100 / base)),
+            if let value = prompt(tr("Scale (%)", "缩放比例 (%)"), String(e.send(SCI_GETZOOM))),
                 let n = Int(value), (10...500).contains(n)
             {
-                e.send(SCI_SETZOOM, max(1, (base * n + 50) / 100) - base)
+                e.send(SCI_SETZOOM, n)
             }
         }
     }

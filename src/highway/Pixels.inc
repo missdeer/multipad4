@@ -76,7 +76,7 @@ void Blend(uint8_t* pixels, size_t count, uint32_t bg, uint8_t opacity, bool mer
     }
 }
 
-void Narrow(const wchar_t* text, size_t n, char* dst)
+void Narrow(const Utf16Unit* text, size_t n, char* dst)
 {
     const hn::ScalableTag<int16_t> d;
     const hn::Repartition<uint8_t, decltype(d)> source;

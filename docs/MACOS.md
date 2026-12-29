@@ -15,7 +15,15 @@ open out/macos/MultiPad4.app
 open -a "$PWD/out/macos/MultiPad4.app" README.md macOS/Editor.swift
 ```
 
-预设使用 Release、当前机器架构和 macOS 13 部署目标。首次配置下载 Scintilla 5.5.7 并校验 SHA-256。离线环境可在配置命令后加 `-DFETCHCONTENT_SOURCE_DIR_SCINTILLA=/path/to/scintilla`，目录中应有原版的 `cocoa`、`src`、`include` 和 `License.txt`。本机开发构建未做发行签名和公证。发布前还需核对 [第三方说明](../THIRD_PARTY.md) 中有关主题等资源的分发条件。
+预设使用 Release、当前机器架构和 macOS 13 部署目标。首次配置下载 Google Highway 1.4.0 并校验 SHA-256。离线环境可在配置命令后加 `-DFETCHCONTENT_SOURCE_DIR_HIGHWAY=/path/to/highway`，指向对应版本的源码根目录。本机开发构建未做发行签名和公证。发布前还需核对 [第三方说明](../THIRD_PARTY.md) 中有关主题等资源的分发条件。
+
+### 共享编辑核心
+
+两端从 `3rdparty/notepad4-scintilla/scintilla` 编译同一套文档、撤销、折叠、布局和词法分析代码。`cmake/ScintillaInstrumentation.cmake` 在构建目录生成适配副本，复用 Highway 的行扫描、括号匹配、链接识别和等宽字体排版。`cmake/macOS/Scintilla.cmake` 处理内存分配、并行排版、计时和字符转换差异，同时从修改版消息头生成 Swift 和 Objective-C 使用的 C 接口。
+
+`macOS/Cocoa` 保留 Scintilla 5.5.7 的原生视图及平台后端，负责窗口、输入法、拖放、剪贴板和 CoreText 绘制。每个标签拥有独立文档和撤销栈。缩放值为百分比，恢复旧会话时会换算原字号偏移量。混合换行按出现次数选择新增行的换行符，保留已有行尾。无换行符时沿用 macOS 的 LF 默认值。
+
+Highway 静态链接到应用。普通文件还使用 Highway 统计换行和无 BOM UTF-16 样本中奇偶位置的零字节，大文件按需建立 UTF-8 和 UTF-16 行索引。词法分析器用 Highway 将 ASCII 关键字转为小写。关键字计数在 Apple Silicon 上使用手写 NEON，在 Intel Mac 上由 Highway 选择指令集。许可证随应用放在 `Contents/Resources/Highway.License.txt`。
 
 ### Universal 本地构建
 
@@ -59,7 +67,7 @@ open out/universal/MultiPad4.app
 | 文档与窗口 | 每个文档独立的 Cocoa Scintilla 视图、撤销栈、选择、编码、语言和文件状态，AppKit 标签、分离、合并、平铺和层叠，可定制工具栏、标签字体及固定宽度、状态栏、侧栏拖出和四边停靠、文件浏览和文档面板布局恢复 | 默认系统标签和固定宽度标签的右键菜单存在差异。多显示器拖动、状态栏及工具栏交互待逐项验收 |
 | 文件 | UTF-8、UTF-16、BOM、Windows 目录中的 84 个代码页和别名、Latin-1 回退、混合换行、原子保存、备份、收藏夹、文件变量、定时检查外部修改、会话、打印、草稿历史和便携模式 | 各代码页完整字符集和异常字节、无 BOM 探测规则、文件变量、实体打印、原版命令行各参数待对照 |
 | 编辑 | 多选、书签、折叠和代码块导航、缩放、矩形排序、行编号模板、按语言选择注释、脚本首行、时间戳、大小写、进制、控制字符、链接、括号匹配、修改标记、RTF、LaTeX | 嵌入语言注释、完整缩进规则、所有快捷键与对话框的边界行为待对照 |
-| 语言与外观 | 共享 89 个文档语言配置和 24 个主题，增量语言 XML、主题报告、样式预览，C++ 适配器连接 notepad4 词法分析器与 Cocoa 核心 | 每种语言的语义着色、嵌入语言覆盖和完整的跨语言预览流程待对照 |
+| 语言与外观 | 共享 89 个文档语言配置和 24 个主题，增量语言 XML、主题报告、样式预览，共享核心直接加载 notepad4 词法分析器 | 每种语言的语义着色、嵌入语言覆盖和完整的跨语言预览流程待对照 |
 | 搜索 | 普通、转义和正则模式，标记、计数、选区、跨标签及目录搜索替换，结果快照和索引临时存储、每页 64 条、侧栏跳转、最近 10 组普通结果历史、按文件折叠、命中高亮、最多 8 个目录搜索任务及取消、按需文件参与目录查找和替换 | 重复零宽匹配、ICU 与 Windows 正则差异、极端密集匹配性能待对照 |
 | 大文件 | 共用 `src/LazyDocument.cpp` 的分段树、编辑日志接口和行索引。macOS 用定位读取和临时日志，显示约 128 KiB。支持 UTF-8 和 UTF-16、跨区段滚动、字面量和正则查找、标记、计数、分页、异步替换及取消 | 按需模式使用 Boost.Regex，普通模式使用 ICU，正则语法、单词边界及捕获替换细节仍需对照。超长匹配只选中当前窗口可见部分。会话恢复前须保存大文件修改 |
 | 内置工具 | 文件浏览、打开文档、项目库管理、LSP 共享服务器、增量同步、诊断、补全、代码导航、格式化、Git 行内归属、提交详情和提交差异、Base64、选区操作、文字转换、可配置选区操作、共享 CSS/JS/JSON 格式化与压缩 | 侧栏联动、LSP 提示窗口细节、Git 卡片鼠标命中与转写多音字、各命令的边界与取消流程 |
@@ -74,10 +82,11 @@ mkdir -p tmp
 MULTIPAD4_TEST_GIT=1 MULTIPAD4_TEST_CLANGD=1 MULTIPAD4_SCREENSHOT="$PWD/tmp/macos-editor" ctest --preset macos
 ```
 
+- `simd_boundaries` 对照标量结果检查本机支持的 Highway 目标、关键字计数和转换、UTF-8 与两种字节序的 UTF-16 行索引，覆盖跨向量 CRLF 和短尾部。
 - `fileio_roundtrip` 检查编码、混合换行、无效输入、无损保存失败和备份。
-- `editor_integration` 检查词法分析器加载、Swift 关键字样式、多字节选择、查找替换、撤销隔离、文件变量、LaTeX 和分包的 LSP 消息。
+- `editor_integration` 检查词法分析器加载、Swift 关键字样式、链接和括号扫描、中文组合输入、缩放隔离、多字节选择、查找替换、撤销隔离、文件变量、LaTeX 和分包的 LSP 消息。
 - `macos_print` 使用系统打印任务保存 PDF，核对分页、首尾页内容、选区和修改状态。
-- `macos_windows` 检查原生窗口和固定宽度标签、工具栏图标、独立剪贴板、重复打开、侧栏浮动和停靠、保存与外部重载、带草稿的会话恢复、非模态查找、目录过滤、未保存缓冲区、跨标签版本冲突、分页、替换和取消。
+- `macos_windows` 检查鼠标拖选、自动补全、调用提示、长行排版、自动换行、原生窗口和固定宽度标签、工具栏图标、独立剪贴板、重复打开、侧栏浮动和停靠、保存与外部重载、带草稿的会话恢复、非模态查找、目录过滤、未保存缓冲区、跨标签版本冲突、分页、替换和取消。
 - `macos_tools` 检查项目库读写与冲突、文件过滤、Web 格式化、韩文转换、时间戳、语言注释、更新元数据和摘要校验。
 - `macos_large_file` 用 5 GiB 稀疏文件检查尾部访问，用较小的有内容文件检查跨区段编辑、UTF-16 代理对和 CRLF 边界、6 万处匹配的分页、跨块正则替换、撤销和保存的字节一致性。
 

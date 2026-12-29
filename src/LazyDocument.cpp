@@ -4,6 +4,7 @@
 #include "PosixJournal.h"
 #else
 #include <windows.h>
+#include "VectorISA.h"
 #endif
 #include <algorithm>
 #include <map>
@@ -13,7 +14,6 @@
 #include <limits>
 #include <array>
 #include <cstring>
-#include "VectorISA.h"
 namespace large
 {
 namespace

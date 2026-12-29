@@ -15,13 +15,13 @@ enum EOL: String, Codable, CaseIterable {
     var bytes: String { self == .lf ? "\n" : self == .cr ? "\r" : "\r\n" }
     var mode: Int { self == .lf ? 2 : self == .cr ? 1 : 0 }
 
-    static func detect(_ text: String) -> EOL {
-        var iterator = text.utf8.makeIterator()
-        while let c = iterator.next() {
-            if c == 10 { return .lf }
-            if c == 13 { return iterator.next() == 10 ? .crlf : .cr }
-        }
-        return .lf
+    static func detect(_ text: String) -> EOL { analyze(text).mode }
+
+    static func analyze(_ text: String) -> (mode: EOL, lines: Int) {
+        var buffer = text
+        var lines = 0
+        let mode = buffer.withUTF8 { MPAnalyzeEOL($0.baseAddress, $0.count, &lines) }
+        return (mode == SC_EOL_CRLF ? .crlf : mode == SC_EOL_CR ? .cr : .lf, lines)
     }
 }
 
@@ -146,15 +146,10 @@ struct FileText {
             return
         }
         if !prefs.bool(forKey: "skipUnicodeDetection"), data.count >= 4, data.count.isMultiple(of: 2) {
-            var even = 0
-            var odd = 0
             let limit = min(4096, data.count)
-            for i in stride(from: 0, to: limit, by: 2) {
-                if data[data.startIndex + i] == 0 { even += 1 }
-                if data[data.startIndex + i + 1] == 0 { odd += 1 }
-            }
-            if abs(even - odd) > limit / 8 {
-                let guess = Codec.unicode[odd > even ? 4 : 5]
+            let balance = data.withUnsafeBytes { Int(MPZeroByteBalance($0.baseAddress!, limit)) }
+            if abs(balance) > limit / 8 {
+                let guess = Codec.unicode[balance > 0 ? 4 : 5]
                 if let decoded = try? guess.decode(data) {
                     text = decoded
                     codec = guess
