@@ -1,6 +1,6 @@
 #pragma once
-#include "../src/AutoSave.h"
-#include "../src/MainFrame.h"
+#include "../src/win32/AutoSave.h"
+#include "../src/win32/MainFrame.h"
 #include <chrono>
 #include <fstream>
 #include <source_location>

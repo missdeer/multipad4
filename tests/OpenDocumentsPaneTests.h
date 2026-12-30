@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/MainFrame.h"
+#include "../src/win32/MainFrame.h"
 #include "../plugins/PluginApi.h"
 #include "QAArtifacts.h"
 #include <source_location>

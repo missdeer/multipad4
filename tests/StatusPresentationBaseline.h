@@ -1,7 +1,7 @@
 #pragma once
 // Development-only copy of f9d684f UpdateStatus; counters do not change its rendering or publication decisions.
-#include "../src/MainFrame.h"
-#include "../src/UpstreamUI.h"
+#include "../src/win32/MainFrame.h"
+#include "../src/win32/UpstreamUI.h"
 inline void BaselineStatusPresentation(MainFrame& frame, const wchar_t* formatOverride = nullptr) {
     auto m_hWndStatusBar = frame.m_hWndStatusBar; auto m_hWnd = frame.m_hWnd;
     auto statusVisible = frame.statusVisible;

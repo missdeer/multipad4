@@ -1,7 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <ole2.h>
-#include "../src/EditClipboard.h"
+#include "../src/win32/EditClipboard.h"
 #include <stdexcept>
 #include <string>
 #include <memory>

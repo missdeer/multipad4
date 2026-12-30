@@ -22,11 +22,11 @@ target_include_directories(mac_lexers PRIVATE cmake/macOS "${SCI_LEXLIB_DIR}" "$
 target_link_libraries(mac_lexers PRIVATE multipad_simd)
 
 add_library(cocoa_editor STATIC ${SCI_CORE_SOURCES}
-  macOS/Cocoa/InfoBar.mm macOS/Cocoa/MetalLayer.mm macOS/Cocoa/PlatCocoa.mm macOS/Cocoa/ScintillaCocoa.mm macOS/Cocoa/ScintillaView.mm
-  macOS/FileScans.mm macOS/WebFormat.mm macOS/LaTeX.cpp macOS/Store.mm macOS/PosixFile.cpp macOS/RegionSearch.cpp
+  src/macOS/Cocoa/InfoBar.mm src/macOS/Cocoa/MetalLayer.mm src/macOS/Cocoa/PlatCocoa.mm src/macOS/Cocoa/ScintillaCocoa.mm src/macOS/Cocoa/ScintillaView.mm
+  src/macOS/FileScans.mm src/macOS/WebFormat.mm src/macOS/LaTeX.cpp src/macOS/Store.mm src/macOS/PosixFile.cpp src/macOS/RegionSearch.cpp
   src/LazyDocument.cpp src/ScintillaHost.cpp)
-target_include_directories(cocoa_editor PRIVATE cmake/macOS "${SCI_INSTRUMENTED_DIR}" "${SCI_LEXLIB_DIR}" macOS
-  PUBLIC "${sci_api}" "${SCI_ROOT}/include" macOS/Cocoa)
+target_include_directories(cocoa_editor PRIVATE cmake/macOS "${SCI_INSTRUMENTED_DIR}" "${SCI_LEXLIB_DIR}" src/macOS
+  PUBLIC "${sci_api}" "${SCI_ROOT}/include" src/macOS/Cocoa)
 set_source_files_properties("${SCI_INSTRUMENTED_DIR}/Document.cxx" PROPERTIES COMPILE_DEFINITIONS BOOST_REGEX_STANDALONE)
 target_compile_options(cocoa_editor PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
 target_link_libraries(cocoa_editor PUBLIC mac_lexers "-framework Cocoa" "-framework Metal" "-framework QuartzCore" "-framework CoreText"
@@ -54,18 +54,18 @@ foreach(line IN LISTS alias_lines)
   endif()
 endforeach()
 file(CONFIGURE OUTPUT "${PROJECT_BINARY_DIR}/Codecs.csv" CONTENT "@codec_list@" @ONLY)
-file(GLOB cocoa_images CONFIGURE_DEPENDS "macOS/Cocoa/res/*.png")
+file(GLOB cocoa_images CONFIGURE_DEPENDS "src/macOS/Cocoa/res/*.png")
 set(mac_resources ${cocoa_images} "${PROJECT_BINARY_DIR}/Codecs.csv" config/Hanja.txt config/Unicode-License.txt config/CodePages.bin config/ICU-Data-License.txt config/languages/default.xml config/NOTEPAD4-LICENSE.txt
   "${PROJECT_BINARY_DIR}/Lexer-Notepad4-License.txt" "${PROJECT_BINARY_DIR}/Lexer-License.txt"
   config/NOTEPADPLUSPLUS-LICENSE.txt plugins/LSPClient/servers.example.json
-  "${PROJECT_BINARY_DIR}/Highway.License.txt" LICENSE THIRD_PARTY.md macOS/Cocoa/License.txt "${mac_icon}")
+  "${PROJECT_BINARY_DIR}/Highway.License.txt" LICENSE THIRD_PARTY.md src/macOS/Cocoa/License.txt "${mac_icon}")
 file(GLOB themes CONFIGURE_DEPENDS "config/themes/*.xml")
 set_source_files_properties(${mac_resources} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 set_source_files_properties(${themes} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/themes)
-file(GLOB mac_sources CONFIGURE_DEPENDS "macOS/*.swift")
+file(GLOB mac_sources CONFIGURE_DEPENDS "src/macOS/*.swift")
 function(mac_app target entry)
-  add_executable(${target} MACOSX_BUNDLE macOS/Bridge.m ${entry} ${mac_sources} ${mac_resources} ${themes})
-  target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library;-import-objc-header;${PROJECT_SOURCE_DIR}/macOS/Bridge.h>")
+  add_executable(${target} MACOSX_BUNDLE src/macOS/Bridge.m ${entry} ${mac_sources} ${mac_resources} ${themes})
+  target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-parse-as-library;-import-objc-header;${PROJECT_SOURCE_DIR}/src/macOS/Bridge.h>")
   # Ninja's Swift link driver otherwise defaults to the host OS version.
   if(CMAKE_GENERATOR MATCHES "Ninja" AND CMAKE_OSX_DEPLOYMENT_TARGET)
     set(cpu "${CMAKE_SYSTEM_PROCESSOR}")
@@ -77,10 +77,10 @@ function(mac_app target entry)
   endif()
   target_link_libraries(${target} PRIVATE cocoa_editor "-liconv")
   set_target_properties(${target} PROPERTIES LINKER_LANGUAGE Swift
-    MACOSX_BUNDLE_INFO_PLIST "${PROJECT_SOURCE_DIR}/macOS/Info.plist.in"
+    MACOSX_BUNDLE_INFO_PLIST "${PROJECT_SOURCE_DIR}/src/macOS/Info.plist.in"
     MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.missdeer.${target}")
 endfunction()
-mac_app(multipad4 macOS/Main/Start.swift)
+mac_app(multipad4 src/macOS/Main/Start.swift)
 set_target_properties(multipad4 PROPERTIES OUTPUT_NAME MultiPad4)
 if(BUILD_TESTING)
   add_executable(simd_tests tests/macOS/SimdTests.cpp)

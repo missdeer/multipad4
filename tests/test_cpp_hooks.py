@@ -53,12 +53,22 @@ class HookTests(unittest.TestCase):
         body = '*** Begin Patch\r\n*** Update File: src/Example.cpp\r\n*** End Patch'
         for args in (body, {'input': body}, {'patch': body}):
             self.assertEqual(hooks.edited_files({'tool_input': args}), [self.cpp])
-        self.assertIsNone(hooks.source_path(str(ROOT / 'src/main.cpp'), self.root))
+        self.assertIsNone(hooks.source_path(str(ROOT / 'src/win32/main.cpp'), self.root))
         self.assertIsNone(hooks.source_path('.', self.root))
-        self.assertIsNone(hooks.source_path('../src/main.cpp', self.root))
+        self.assertIsNone(hooks.source_path('../src/win32/main.cpp', self.root))
         if sys.platform == 'win32':
             posix = self.cpp.as_posix()
             self.assertEqual(hooks.source_path('/' + posix[0].lower() + posix[2:], self.root), self.cpp)
+
+    def test_platform_sources(self):
+        for platform, folder in [('win32', 'win32'), ('darwin', 'macOS')]:
+            path = self.root / 'src' / folder / 'Example.cpp'
+            path.parent.mkdir()
+            path.touch()
+            for host in ('win32', 'darwin'):
+                with patch.object(hooks.sys, 'platform', host):
+                    self.assertEqual(hooks.source_path(str(path), self.root), path if host == platform else None)
+                    self.assertEqual(hooks.source_path(str(self.cpp), self.root), self.cpp)
 
     def test_git_staged_untracked_and_spaces(self):
         spaced = self.root / 'src/space name.h'
@@ -85,6 +95,35 @@ class HookTests(unittest.TestCase):
 
         with patch.object(hooks.subprocess, 'run', side_effect=run):
             self.assertEqual(hooks.tidy([self.cpp, self.header]), '')
+
+    def test_resource_compiler_cannot_own_header(self):
+        self.database()
+        resource = self.root / 'src/Dialog.rc'
+        resource.write_text('#include "Resources.h"\n')
+        header = self.root / 'src/Resources.h'
+        header.touch()
+        database = hooks.compile_database()
+        entries = json.loads(database.read_text())
+        entries.append({'file': str(resource), 'command': f'rc /fo Dialog.res "{resource}"'})
+        database.write_text(json.dumps(entries))
+        with patch.object(hooks.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')) as run:
+            self.assertEqual(hooks.tidy([header]), '')
+            self.assertEqual(pathlib.Path(run.call_args.args[0][1]).suffix, '.cpp')
+
+    def test_objective_cpp_source_and_header(self):
+        source = self.root / 'src/macOS/View.mm'
+        source.parent.mkdir()
+        source.write_text('#import "View.h"\n')
+        header = source.with_suffix('.h')
+        header.write_text('@class View;\n')
+        with patch.object(hooks.sys, 'platform', 'darwin'):
+            self.assertEqual(hooks.edited_files({'tool_input': {'path': 'src/macOS/View.mm'}}), [source])
+            self.cpp = source
+            self.database(f'clang++ -fobjc-arc -c "{source}"')
+            with patch.object(hooks.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')) as run:
+                self.assertEqual(hooks.tidy([source, header]), '')
+            self.assertEqual({pathlib.Path(call.args[0][1]).name for call in run.call_args_list},
+                             {'View.mm', 'header-1.mm'})
 
     def test_macos_database_selection(self):
         with patch.object(hooks.sys, 'platform', 'darwin'):
@@ -211,7 +250,7 @@ class RegistrationTests(unittest.TestCase):
             config = json.loads((ROOT / file).read_text())
             events = config['multipad4-cpp'] if client == 'antigravity' else config['hooks']
             handler = events['PostToolUse'][0]['hooks'][0]
-            target = str(ROOT / 'src/EditNumbers.h')
+            target = str(ROOT / 'src/win32/EditNumbers.h')
             payload = {'cwd': str(ROOT), 'tool_input': {'file_path': target},
                        'toolCall': {'args': {'TargetFile': target}}}
             cwd = ROOT / '.agents' if client == 'antigravity' else ROOT / 'plugins'

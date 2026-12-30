@@ -1,5 +1,5 @@
 #include "../plugins/LSPClient/Transport.h"
-#include "../src/WinWindow.h"
+#include "../src/win32/WinWindow.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>

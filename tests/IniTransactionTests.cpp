@@ -3,7 +3,7 @@ DWORD WINAPI FinalPathDuringReplacement(HANDLE file, LPWSTR path, DWORD capacity
 void WINAPI RetryDelay(DWORD milliseconds);
 #define GetFinalPathNameByHandleW FinalPathDuringReplacement
 #define Sleep RetryDelay
-#include "../src/IniStore.cpp" // NOLINT(bugprone-suspicious-include): exercise the private transaction lock.
+#include "../src/win32/IniStore.cpp" // NOLINT(bugprone-suspicious-include): exercise the private transaction lock.
 #undef GetFinalPathNameByHandleW
 #undef Sleep
 #include <cstdio>

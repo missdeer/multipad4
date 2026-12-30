@@ -1,8 +1,8 @@
 #pragma once
-#include "../src/MainFrame.h"
-#include "../src/FileDialogs.h"
-#include "../src/EditorCommands.h"
-#include "../src/StyleManager.h"
+#include "../src/win32/MainFrame.h"
+#include "../src/win32/FileDialogs.h"
+#include "../src/win32/EditorCommands.h"
+#include "../src/win32/StyleManager.h"
 #include "QAArtifacts.h"
 #include <functional>
 

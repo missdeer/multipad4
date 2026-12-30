@@ -7,7 +7,7 @@ thread_local size_t allocationCount = 0, archiveReadCalls = 0, archiveReadBytes 
 void* operator new(size_t size) { if (countAllocations) ++allocationCount; if (auto* pointer = std::malloc(size ? size : 1)) return pointer; throw std::bad_alloc(); }
 void operator delete(void* pointer) noexcept { std::free(pointer); }
 void operator delete(void* pointer, size_t) noexcept { std::free(pointer); }
-#include "../src/LazySearch.cpp"
+#include "../src/win32/LazySearch.cpp"
 #include <fstream>
 #include <iostream>
 #include <chrono>

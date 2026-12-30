@@ -1,5 +1,5 @@
 #include "MenuStrings.h"
-#include "../../src/UiText.h"
+#include "../../src/win32/UiText.h"
 #include "MatepathPane.h"
 #include <shlobj.h>
 #include <shlwapi.h>

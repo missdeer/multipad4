@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/Printing.h"
+#include "../src/win32/Printing.h"
 #include <chrono>
 #include <fstream>
 inline void RunPrintingSeparatorTests(MainFrame& frame,const std::filesystem::path& directory) {

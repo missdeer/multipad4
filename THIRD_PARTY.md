@@ -24,10 +24,10 @@ notices and the search-result lexer's GPL-2.0-or-later notice.
 
 The macOS and Windows builds use the same notepad4 Scintilla core,
 lexers, LaTeX and emoji input tables. The platform backend in
-`macOS/Cocoa` adapts the Cocoa sources and cursor and info bar images from
+`src/macOS/Cocoa` adapts the Cocoa sources and cursor and info bar images from
 [Scintilla 5.5.7](https://www.scintilla.org/scintilla557.tgz)
 (archive SHA-256 `b37e1a239ff8c77cebd72db6ce25264b35cbecbbffad60f9ce7e838f5195a21e`).
-The [Scintilla license](macOS/Cocoa/License.txt) applies to this backend.
+The [Scintilla license](src/macOS/Cocoa/License.txt) applies to this backend.
 The macOS bundle includes that `License.txt`, the fork's `Lexer-License.txt`
 and `Lexer-Notepad4-License.txt`, Highway's notice and the existing Notepad4
 and Notepad++ notices. The theme redistribution questions below also apply
@@ -119,16 +119,16 @@ navigation history, settings and MDI dispatch are in `plugins/Matepath/MatepathP
 
 ## Notepad++ search UI and result lexer
 
-`src/OpenFileFilters.inc` adapts the default extension groups and XML order from
+`src/win32/OpenFileFilters.inc` adapts the default extension groups and XML order from
 `PowerEditor/src/langs.model.xml` at the reference revision below. English type
-descriptions in `src/UiTextResources.rc` come from `ScintillaEditView.cpp`;
+descriptions in `src/win32/UiTextResources.rc` come from `ScintillaEditView.cpp`;
 MultiPad4 adds Simplified and Traditional Chinese translations. These adaptations
 retain Notepad++'s Copyright (C) 2021 Don HO and GPL-3.0-or-later terms.
 
 Reference: user-provided `tmp/notepad-plus-plus` checkout at
 `61e17dde113e01f097939b111cac38427879864c`. Original search resource,
 resource IDs and LexSearchResult are preserved in `3rdparty/notepad-plus-plus`.
-`src/SearchDialog.rc` adapts the dialog layout (Copyright 2021 Don HO,
+`src/win32/SearchDialog.rc` adapts the dialog layout (Copyright 2021 Don HO,
 GPL-3.0-or-later); `SearchDialog.cpp` and `SearchResultsPane.cpp` adapt its
 Find/Replace/Find in Files/Mark and Finder interaction to explicit MDI documents.
 `SearchResultLexer.cpp` adapts LexSearchResult's style/fold model (Copyright
@@ -144,7 +144,7 @@ adaptations requires complying with the applicable GPL terms.
 `3rdparty/notepad-plus-plus-plugin-api` contains unmodified `PluginInterface.h`,
 `Notepad_plus_msgs.h`, and `Docking.h` from the user-provided
 `tmp/notepad-plus-plus` checkout, together with its GPL-3.0-or-later `LICENSE`.
-The headers retain their copyright and license notices. `src/PluginHost.cpp`
+The headers retain their copyright and license notices. `src/win32/PluginHost.cpp`
 implements the host adapter, using the upstream plugin loading sequence and ABI
 as references; it does not import Notepad++'s application or docking manager.
 Plugin DLLs in the generated build directory are user-provided runtime inputs,
@@ -152,7 +152,7 @@ not redistributed source dependencies. Their own licenses continue to apply.
 
 ## Notepad++ Plugins Admin
 
-`src/PluginAdmin.*` adapts the Plugins Admin menu/handler, modeless dialog,
+`src/win32/PluginAdmin.*` adapts the Plugins Admin menu/handler, modeless dialog,
 five category lists, search and checked batch operations from the same local
 Notepad++ reference. Original resources and GPL notices are retained under
 `3rdparty/notepad-plus-plus/PluginsAdmin`. Menu command IDs 48014/48015 are
@@ -179,7 +179,7 @@ validator and the original [Notepad4 license](3rdparty/notepad4/License.txt)
 still applies to its adaptations. The Scintilla storage, layout, colour
 and coordinate adapters are derived from the bundled Scintilla fork.
 
-`src/SimdGraphics.*` adapts `Helpers.cpp` bitmap alpha merge/blend and contrast
+`src/win32/SimdGraphics.*` adapts `Helpers.cpp` bitmap alpha merge/blend and contrast
 verification, plus `Edit.cpp`'s UTF-16 HTML tag packing. GraphicUtils.h and
 VectorISA.h are used directly from the pinned Scintilla fork. Adaptations
 bound input reads, pad short tails locally, handle arbitrary bitmap widths,

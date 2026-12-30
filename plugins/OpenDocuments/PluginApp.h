@@ -1,5 +1,5 @@
 #pragma once
-#include "../../src/PaneWindow.h"
+#include "../../src/win32/PaneWindow.h"
 #include "PluginInterface.h"
 #include <string>
 #include <vector>

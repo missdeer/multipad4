@@ -1256,7 +1256,7 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
         }
         if let path = ProcessInfo.processInfo.environment["MULTIPAD4_SCREENSHOT"] {
             let src = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().appendingPathComponent("macOS")
+                .deletingLastPathComponent().appendingPathComponent("src/macOS")
             for doc in app.documents { doc.window.close() }
             app.open(src.appendingPathComponent("Editor.swift"))
             guard let doc = app.open(src.appendingPathComponent("Application.swift")) else { throw Failure("UI") }
@@ -1272,7 +1272,7 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
             app.setTabs(systemTabs)
             let afterSwitch = doc.tabs.count
             app.search.filter.stringValue = "*.swift"
-            app.search.folder.stringValue = "macOS"
+            app.search.folder.stringValue = "src/macOS"
             app.search.find.stringValue = "Application"
             app.search.show()
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))

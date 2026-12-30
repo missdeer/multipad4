@@ -1,7 +1,7 @@
 #pragma once
-#include "../src/MainFrame.h"
-#include "../src/CommandLine.h"
-#include "../src/FileDialogs.h"
+#include "../src/win32/MainFrame.h"
+#include "../src/win32/CommandLine.h"
+#include "../src/win32/FileDialogs.h"
 #include <source_location>
 #include <stdexcept>
 

@@ -1,5 +1,5 @@
 #define MULTIPAD4_FILE_STREAM_TEST
-#include "../src/FileSearch.cpp"
+#include "../src/win32/FileSearch.cpp"
 #include <chrono>
 #include <cstdio>
 #include <psapi.h>

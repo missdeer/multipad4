@@ -1,7 +1,7 @@
 #pragma once
-#include "../src/MainFrame.h"
-#include "../src/StyleManager.h"
-#include "../src/EditStyleMasks.h"
+#include "../src/win32/MainFrame.h"
+#include "../src/win32/StyleManager.h"
+#include "../src/win32/EditStyleMasks.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
 #include <fstream>
 #include <iterator>

@@ -51,7 +51,7 @@ After integrating settings master `862e426`, the wrapper build linked and
 the DPI test itself took 1.11 s). The captured screenshots and metrics above
 precede that unrelated settings integration.
 
-The final test entry lives in `tests/TestMain.cpp`; production `src/main.cpp`
+The final test entry lives in `tests/TestMain.cpp`; production `src/win32/main.cpp`
 remains four lines. DPI checks still load the bundled plugins, use isolated
 settings, and retain plugin shutdown/unload checks. After this entry migration,
 the actual wrapper build linked and `frame_refresh`, `dpi_fonts`,

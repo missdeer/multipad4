@@ -14,7 +14,7 @@ cmake --build --preset macos
 ctest --preset macos
 cmake --install cmake-macos-build --prefix "$PWD/out/macos"
 open out/macos/MultiPad4.app
-open -a "$PWD/out/macos/MultiPad4.app" README.md macOS/Editor.swift
+open -a "$PWD/out/macos/MultiPad4.app" README.md src/macOS/Editor.swift
 ```
 
 预设使用 Release、当前机器架构和 macOS 13 部署目标。首次配置下载 Google Highway 1.4.0 并校验 SHA-256。离线环境可在配置命令后加 `-DFETCHCONTENT_SOURCE_DIR_HIGHWAY=/path/to/highway`，指向对应版本的源码根目录。本机开发构建未做发行签名和公证。发布前还需核对 [第三方说明](../THIRD_PARTY.md) 中有关主题等资源的分发条件。
@@ -25,7 +25,7 @@ open -a "$PWD/out/macos/MultiPad4.app" README.md macOS/Editor.swift
 
 两端从 `3rdparty/notepad4-scintilla/scintilla` 编译同一套文档、撤销、折叠、布局和词法分析代码。`cmake/ScintillaInstrumentation.cmake` 在构建目录生成适配副本，复用 Highway 的行扫描、括号匹配、链接识别和等宽字体排版。`cmake/macOS/Scintilla.cmake` 处理内存分配、并行排版、计时和字符转换差异，同时从修改版消息头生成 Swift 和 Objective-C 使用的 C 接口。
 
-`macOS/Cocoa` 保留 Scintilla 5.5.7 的原生视图及平台后端，负责窗口、输入法、拖放、剪贴板和 CoreText 绘制。每个标签拥有独立文档和撤销栈。缩放值为百分比，恢复旧会话时会换算原字号偏移量。混合换行按出现次数选择新增行的换行符，保留已有行尾。无换行符时沿用 macOS 的 LF 默认值。
+`src/macOS/Cocoa` 保留 Scintilla 5.5.7 的原生视图及平台后端，负责窗口、输入法、拖放、剪贴板和 CoreText 绘制。每个标签拥有独立文档和撤销栈。缩放值为百分比，恢复旧会话时会换算原字号偏移量。混合换行按出现次数选择新增行的换行符，保留已有行尾。无换行符时沿用 macOS 的 LF 默认值。
 
 ### 编辑器渲染
 
@@ -81,7 +81,7 @@ open out/universal/MultiPad4.app
 - “项目”菜单可建立或切换版本 1 的 `.mp4projects` 项目库，选择、编辑、加载和关闭项目。目录成员只加载直接包含的文件。跨平台共用库时请用相对路径，Windows 盘符和 UNC 路径需先转换。
 - “工具 → 选区操作”使用 `%s` 代表经过 URL 编码的选区文字。支持可配置的网页搜索和两项自定义操作。命令以当前用户身份执行。韩语汉字转写使用 Unicode 16.0 的首个 kHangul 读音，不能根据语境判断多音字。
 - 使用“设置 → 文件关联”选择示例文件，并逐类型确认更改。系统会按 UTType 设置默认应用，同类型可能包含多个扩展名。自动更新检查默认关闭。启用后在启动时检查，间隔至少一天。只接受对应架构且有 SHA-256 摘要的 GitHub Release 安装包，确认下载后校验再交给用户安装。
-- 命令行示例为 `out/macos/MultiPad4.app/Contents/MacOS/MultiPad4 -ro -g:12,3 -s swift macOS/Editor.swift`。支持输入编码、目标编码、换行、行列定位、方案、查找、只读、剪贴板、会话、打印等参数。使用 `--` 分隔选项和有歧义的文件名。
+- 命令行示例为 `out/macos/MultiPad4.app/Contents/MacOS/MultiPad4 -ro -g:12,3 -s swift src/macOS/Editor.swift`。支持输入编码、目标编码、换行、行列定位、方案、查找、只读、剪贴板、会话、打印等参数。使用 `--` 分隔选项和有歧义的文件名。
 - 300 MiB 及以上文件默认按需编辑，支持 UTF-8 和 UTF-16。滚轮和方向键到达当前区段边缘时会重新定位，跨区段前请先结束输入法组合输入及选区。使用“文件 → 大文件”切换区段、跳转到字节、撤销或重做已提交的区段编辑。⌘L 跳转到全局行号。普通撤销针对当前区域。保存和保存副本写出完整文档。文件很大时，切换到完整编辑器前需确认内存充足。
 
 ![原生标签、工具栏、目录、折叠和书签](screenshots/macos-editor.png)

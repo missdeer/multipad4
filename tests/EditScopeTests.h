@@ -1,7 +1,7 @@
 #pragma once
-#include "../src/EditNumbers.h"
-#include "../src/EditorCommands.h"
-#include "../src/StyleManager.h"
+#include "../src/win32/EditNumbers.h"
+#include "../src/win32/EditorCommands.h"
+#include "../src/win32/StyleManager.h"
 #include "EditDialogTests.h"
 #include "StyleDialogTests.h"
 #include <source_location>

@@ -84,7 +84,7 @@ def inventory():
         keyword_count += len(words)
     consumers = []
     pattern = re.compile(r"\b(?:lex[A-Z]\w*|lex2ndTextFile|lexerCatalog|LanguageDefinition|LanguageStyle|LanguageCatalog|EDITLEXER|EDITSTYLE|LPCEDITLEXER|PEDITLEXER|NP2LEX_\w+|NP2STYLE_\w+|GetDocumentLexer|GetEditStyleMasks)\b")
-    for path in sorted((ROOT / "src").glob("*")):
+    for path in sorted((ROOT / "src/win32").glob("*")):
         if path.suffix not in {".h", ".cpp"}:
             continue
         hits = [{"line": index, "symbols": sorted(set(pattern.findall(line)))}
@@ -94,10 +94,10 @@ def inventory():
     # Source ranges explicitly identify application-side rules that are not
     # members of EDITLEXER; later phases must migrate or retain these bindings.
     rules = {
-        "src/StyleManager.cpp": ["SchemeFilename", "ResolveScheme", "SchemeForCommand", "Dialect", "SelectDocumentScheme", "LoadStylePreferences", "SaveStylePreferences"],
-        "src/Session.cpp": ["Scheme", "Dialect", "Style"],
-        "src/EditStyleMasks.cpp": ["Initialize"],
-        "src/LexerDetection.cpp": ["Detect", "MatchCPPKeyword"],
+        "src/win32/StyleManager.cpp": ["SchemeFilename", "ResolveScheme", "SchemeForCommand", "Dialect", "SelectDocumentScheme", "LoadStylePreferences", "SaveStylePreferences"],
+        "src/win32/Session.cpp": ["Scheme", "Dialect", "Style"],
+        "src/win32/EditStyleMasks.cpp": ["Initialize"],
+        "src/win32/LexerDetection.cpp": ["Detect", "MatchCPPKeyword"],
     }
     bindings = []
     for filename, tokens in rules.items():

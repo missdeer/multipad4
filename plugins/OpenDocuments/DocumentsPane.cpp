@@ -1,5 +1,5 @@
 #include "MenuStrings.h"
-#include "../../src/UiText.h"
+#include "../../src/win32/UiText.h"
 #include "DocumentsPane.h"
 LRESULT DockPane::OnCreate(UINT, WPARAM, LPARAM, BOOL& handled)
 {

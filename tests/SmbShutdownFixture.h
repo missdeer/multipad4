@@ -1,6 +1,6 @@
 #pragma once
-#include "../src/FileSearch.h"
-#include "../src/SearchWork.h"
+#include "../src/win32/FileSearch.h"
+#include "../src/win32/SearchWork.h"
 #include <chrono>
 #include <thread>
 #include <source_location>

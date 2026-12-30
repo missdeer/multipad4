@@ -2,7 +2,7 @@
 #include "SessionCaptureHooks.h"
 #include "SessionFeatureTests.h"
 #include "EditTransformTests.h"
-#include "../src/StyleManager.h"
+#include "../src/win32/StyleManager.h"
 #include <source_location>
 namespace sessioncapturetest {
 inline void Require(bool ok, std::source_location at = std::source_location::current()) {

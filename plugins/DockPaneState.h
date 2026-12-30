@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/IniStore.h"
+#include "../src/win32/IniStore.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>

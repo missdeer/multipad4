@@ -1,8 +1,8 @@
 #pragma once
-#include "../src/AppSettings.h"
-#include "../src/EditorCommands.h"
-#include "../src/InfoDialog.h"
-#include "../src/resource.h"
+#include "../src/win32/AppSettings.h"
+#include "../src/win32/EditorCommands.h"
+#include "../src/win32/InfoDialog.h"
+#include "../src/win32/resource.h"
 #include "QAArtifacts.h"
 #include <functional>
 #include <source_location>

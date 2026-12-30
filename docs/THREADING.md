@@ -1,6 +1,6 @@
 # 后台任务与并行计算
 
-`src/ThreadPool.h` 是应用和文件层统一的 Windows Thread Pool 入口。
+`src/win32/ThreadPool.h` 是应用和文件层统一的 Windows Thread Pool 入口。
 业务模块使用 `work::Submit`、`work::ParallelFor` 和搜索专用 `work::SearchTask`。
 LSP Transport 每个服务器另有一个同步读线程和一个写线程，不属于此线程池。
 同步的编辑命令、UI 定时器分时任务仍在调用线程执行。

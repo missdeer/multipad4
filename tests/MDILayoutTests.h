@@ -1,7 +1,7 @@
 #pragma once
 #include <dlgs.h>
 #include "StyleDialogTests.h"
-#include "../src/MainFrame.h"
+#include "../src/win32/MainFrame.h"
 #include "QAArtifacts.h"
 #include "RuntimeDialogTests.h"
 #include <source_location>

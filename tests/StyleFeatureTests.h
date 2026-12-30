@@ -1,8 +1,8 @@
 #pragma once
-#include "../src/StyleManager.h"
-#include "../src/resource.h"
+#include "../src/win32/StyleManager.h"
+#include "../src/win32/resource.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
-#include "../src/LexerCatalog.h"
+#include "../src/win32/LexerCatalog.h"
 #include <source_location>
 #include <stdexcept>
 #include <fstream>

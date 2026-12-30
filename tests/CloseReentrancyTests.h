@@ -1,6 +1,6 @@
 #pragma once
-#include "../src/MainFrame.h"
-#include "../src/CommandLine.h"
+#include "../src/win32/MainFrame.h"
+#include "../src/win32/CommandLine.h"
 #include "../plugins/PluginApi.h"
 #include <functional>
 #include <source_location>

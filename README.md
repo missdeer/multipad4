@@ -180,7 +180,7 @@ From the repository root, run the following in an x64 VS Developer Command Promp
 cmake --preset msvc-x64
 cmake --build --preset msvc-x64
 ctest --preset msvc-x64
-.\cmake-msvc-build\multipad4.exe + .\src\MainFrame.cpp .\src\FileIO.cpp
+.\cmake-msvc-build\multipad4.exe + .\src\win32\MainFrame.cpp .\src\win32\FileIO.cpp
 ```
 
 The `msvc-release` preset enables link-time optimization in Release builds. The local development wrappers and their setup are documented in [AGENTS.md](AGENTS.md).
@@ -268,7 +268,7 @@ Resource counts and command routing establish entry-point coverage only. Window 
 
 ## Frameworks and source
 
-Both platforms use the same Scintilla core and C++ lexers from notepad4. They also share the on-demand document model in [LazyDocument.cpp](src/LazyDocument.cpp). The macOS app uses [Swift and AppKit](macOS/) with the [Cocoa backend](macOS/Cocoa/).
+Both platforms use the same Scintilla core and C++ lexers from notepad4. They also share the on-demand document model in [LazyDocument.cpp](src/LazyDocument.cpp). The Windows app uses [Win32](src/win32/). The macOS app uses [Swift and AppKit](src/macOS/) with the [Cocoa backend](src/macOS/Cocoa/).
 
 - notepad4 application source and resource baseline: `3rdparty/notepad4`.
 - notepad4's optimized Scintilla: `3rdparty/notepad4-scintilla/scintilla`.

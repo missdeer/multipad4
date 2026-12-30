@@ -1,6 +1,6 @@
 // Frozen ade667d implementation; original syntax provenance is retained below.
 // Comment syntax tables from pinned notepad4 EditAutoC.cpp; see THIRD_PARTY.md.
-#include "../src/EditComments.h"
+#include "../src/win32/EditComments.h"
 #include "../3rdparty/notepad4/src/EditLexer.h"
 #include "EditStyleMasks.h"
 #include "EditSelection.h"

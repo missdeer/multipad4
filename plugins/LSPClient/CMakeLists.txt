@@ -1,4 +1,4 @@
-add_library(LSPClient SHARED Plugin.cpp Transport.cpp ../../src/IniStore.cpp LSPClientVersion.rc)
+add_library(LSPClient SHARED Plugin.cpp Transport.cpp ../../src/win32/IniStore.cpp LSPClientVersion.rc)
 target_include_directories(LSPClient PRIVATE
   "${PROJECT_SOURCE_DIR}/3rdparty/notepad-plus-plus-plugin-api"
   "${PROJECT_SOURCE_DIR}/3rdparty/notepad4-scintilla/scintilla/include")
@@ -21,7 +21,7 @@ if(BUILD_TESTING)
   target_compile_options(lsp_tests PRIVATE ${MULTIPAD4_WARNINGS})
   add_test(NAME lsp_protocol_transport COMMAND lsp_tests)
   set_tests_properties(lsp_protocol_transport PROPERTIES TIMEOUT 30)
-  add_executable(lsp_format_tests ../../tests/LSPFormatTests.cpp Transport.cpp ../../src/IniStore.cpp)
+  add_executable(lsp_format_tests ../../tests/LSPFormatTests.cpp Transport.cpp ../../src/win32/IniStore.cpp)
   target_include_directories(lsp_format_tests PRIVATE $<TARGET_PROPERTY:LSPClient,INCLUDE_DIRECTORIES>)
   target_compile_options(lsp_format_tests PRIVATE ${MULTIPAD4_WARNINGS})
   target_link_libraries(lsp_format_tests PRIVATE multipad_files shlwapi advapi32)

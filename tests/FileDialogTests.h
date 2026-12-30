@@ -1,14 +1,14 @@
 #pragma once
-#include "../src/FileDialogs.h"
-#include "../src/Printing.h"
-#include "../src/FileCommands.h"
-#include "../src/MainFrame.h"
+#include "../src/win32/FileDialogs.h"
+#include "../src/win32/Printing.h"
+#include "../src/win32/FileCommands.h"
+#include "../src/win32/MainFrame.h"
 #include <functional>
 #include <cstdio>
 #include <source_location>
 #include <dlgs.h>
 #include "QAArtifacts.h"
-#include "../src/UiText.h"
+#include "../src/win32/UiText.h"
 #include "../plugins/Matepath/MenuStrings.h"
 #include "../plugins/OpenDocuments/MenuStrings.h"
 namespace filedialogtest {

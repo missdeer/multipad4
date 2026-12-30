@@ -2764,7 +2764,7 @@
   ],
   "consumers": [
     {
-      "path": "src/EditAdvanced.cpp",
+      "path": "src/win32/EditAdvanced.cpp",
       "references": [
         {
           "line": 724,
@@ -2788,7 +2788,7 @@
       ]
     },
     {
-      "path": "src/EditCaseMapping.cpp",
+      "path": "src/win32/EditCaseMapping.cpp",
       "references": [
         {
           "line": 183,
@@ -2800,7 +2800,7 @@
       ]
     },
     {
-      "path": "src/EditComments.cpp",
+      "path": "src/win32/EditComments.cpp",
       "references": [
         {
           "line": 183,
@@ -3659,7 +3659,7 @@
       ]
     },
     {
-      "path": "src/EditExtra.cpp",
+      "path": "src/win32/EditExtra.cpp",
       "references": [
         {
           "line": 23,
@@ -3748,7 +3748,7 @@
       ]
     },
     {
-      "path": "src/EditIndent.cpp",
+      "path": "src/win32/EditIndent.cpp",
       "references": [
         {
           "line": 101,
@@ -3873,7 +3873,7 @@
       ]
     },
     {
-      "path": "src/EditPair.cpp",
+      "path": "src/win32/EditPair.cpp",
       "references": [
         {
           "line": 31,
@@ -3929,7 +3929,7 @@
       ]
     },
     {
-      "path": "src/EditStyleMasks.cpp",
+      "path": "src/win32/EditStyleMasks.cpp",
       "references": [
         {
           "line": 7,
@@ -4175,7 +4175,7 @@
       ]
     },
     {
-      "path": "src/EditStyleMasks.h",
+      "path": "src/win32/EditStyleMasks.h",
       "references": [
         {
           "line": 7,
@@ -4199,7 +4199,7 @@
       ]
     },
     {
-      "path": "src/FileAssociations.cpp",
+      "path": "src/win32/FileAssociations.cpp",
       "references": [
         {
           "line": 132,
@@ -4210,7 +4210,7 @@
       ]
     },
     {
-      "path": "src/LanguageConfiguration.cpp",
+      "path": "src/win32/LanguageConfiguration.cpp",
       "references": [
         {
           "line": 78,
@@ -4276,7 +4276,7 @@
       ]
     },
     {
-      "path": "src/LanguageConfiguration.h",
+      "path": "src/win32/LanguageConfiguration.h",
       "references": [
         {
           "line": 13,
@@ -4330,7 +4330,7 @@
       ]
     },
     {
-      "path": "src/LexerCatalog.h",
+      "path": "src/win32/LexerCatalog.h",
       "references": [
         {
           "line": 3,
@@ -4348,7 +4348,7 @@
       ]
     },
     {
-      "path": "src/LexerDetection.cpp",
+      "path": "src/win32/LexerDetection.cpp",
       "references": [
         {
           "line": 60,
@@ -4365,7 +4365,7 @@
       ]
     },
     {
-      "path": "src/LexerDetection.h",
+      "path": "src/win32/LexerDetection.h",
       "references": [
         {
           "line": 4,
@@ -4382,7 +4382,7 @@
       ]
     },
     {
-      "path": "src/PluginHost.cpp",
+      "path": "src/win32/PluginHost.cpp",
       "references": [
         {
           "line": 707,
@@ -4393,7 +4393,7 @@
       ]
     },
     {
-      "path": "src/Session.cpp",
+      "path": "src/win32/Session.cpp",
       "references": [
         {
           "line": 79,
@@ -4422,7 +4422,7 @@
       ]
     },
     {
-      "path": "src/StyleManager.cpp",
+      "path": "src/win32/StyleManager.cpp",
       "references": [
         {
           "line": 24,
@@ -4715,7 +4715,7 @@
       ]
     },
     {
-      "path": "src/StyleManager.h",
+      "path": "src/win32/StyleManager.h",
       "references": [
         {
           "line": 4,
@@ -4733,7 +4733,7 @@
       ]
     },
     {
-      "path": "src/StyleState.h",
+      "path": "src/win32/StyleState.h",
       "references": [
         {
           "line": 10,
@@ -4744,7 +4744,7 @@
       ]
     },
     {
-      "path": "src/ThemeConfiguration.cpp",
+      "path": "src/win32/ThemeConfiguration.cpp",
       "references": [
         {
           "line": 781,
@@ -4761,7 +4761,7 @@
       ]
     },
     {
-      "path": "src/ThemeDialog.cpp",
+      "path": "src/win32/ThemeDialog.cpp",
       "references": [
         {
           "line": 79,
@@ -4796,7 +4796,7 @@
       ]
     },
     {
-      "path": "src/UpstreamUI.cpp",
+      "path": "src/win32/UpstreamUI.cpp",
       "references": [
         {
           "line": 939,
@@ -4809,8 +4809,8 @@
   ],
   "applicationBindings": [
     {
-      "path": "src/StyleManager.cpp",
-      "sha256": "3f2de31d3e2c84a1eaa5c6651403c2db80b69bdb2923ee4200af260ceac7027f",
+      "path": "src/win32/StyleManager.cpp",
+      "sha256": "c9f7cb335661c0ad16856ebfdcf9098952f3533792b690a882bd89fd626faa09",
       "rules": [
         {
           "line": 215,
@@ -4931,8 +4931,8 @@
       ]
     },
     {
-      "path": "src/Session.cpp",
-      "sha256": "a78a22f762a72f6bd0abe9ca1fc1c7660fb765c6d5f3d4ca6562db1cb044be4a",
+      "path": "src/win32/Session.cpp",
+      "sha256": "9386e2bb2272bc9c50325bd934c8649021679a0169f3f0fd70906863a9fb9592",
       "rules": [
         {
           "line": 10,
@@ -5069,8 +5069,8 @@
       ]
     },
     {
-      "path": "src/EditStyleMasks.cpp",
-      "sha256": "85cc56b76a9e5f563a8cab40d52463b81ea03cbdeedc8ebe14f2fa4081d5fdea",
+      "path": "src/win32/EditStyleMasks.cpp",
+      "sha256": "dbf46890b95d1fd6e73745a87196d2bd7c61b021f152c55cdcac2b4dcd3cd3dd",
       "rules": [
         {
           "line": 7,
@@ -5083,8 +5083,8 @@
       ]
     },
     {
-      "path": "src/LexerDetection.cpp",
-      "sha256": "ffd091511db2edaf2ff4217c25fe4297c0e0259c9113d3690850ac8f014b12bd",
+      "path": "src/win32/LexerDetection.cpp",
+      "sha256": "1d0c300d9ae8ad10e07b5d6ab4e609c7c50caa9425b588ac38fdc8fd856e472b",
       "rules": [
         {
           "line": 4,

@@ -1,4 +1,4 @@
-#include "../src/ComObject.h"
+#include "../src/win32/ComObject.h"
 // Windows ActiveScript evaluation follows notepad4 Bridge.cpp's engine order.
 #include "EditExpression.h"
 #include "FileIO.h"

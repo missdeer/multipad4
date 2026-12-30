@@ -1,6 +1,6 @@
-#include "../src/Application.h"
-#include "../src/MainFrame.h"
-#include "../src/AutoSave.h"
+#include "../src/win32/Application.h"
+#include "../src/win32/MainFrame.h"
+#include "../src/win32/AutoSave.h"
 #include "AutoSaveCaptureHooks.h"
 #include "AutoSaveCaptureTests.h"
 #include <fstream>

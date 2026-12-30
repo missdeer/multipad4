@@ -22,7 +22,7 @@ function(extract source begin end destination)
 endfunction()
 extract(plugins/Base64/Plugin.cpp "std::string Encode(" "template <UINT Command>" Base64.inc)
 extract(plugins/WebTools/Plugin.cpp "template <bool Escape> char* MapEntities(" "template <bool Escape> void ConvertEntities(" Html.inc)
-extract(src/FileSearch.cpp "void FoldAsciiInto(" "void Utf8ToWide(" Fold.inc)
+extract(src/win32/FileSearch.cpp "void FoldAsciiInto(" "void Utf8ToWide(" Fold.inc)
 include("${repo}/cmake/Highway.cmake")
 enable_testing()
 foreach(variant IN ITEMS Sse Avx)
@@ -31,9 +31,9 @@ foreach(variant IN ITEMS Sse Avx)
   else()
     set(isa AVX2)
   endif()
-  add_library(kernel${variant} STATIC Variant.cpp "${repo}/src/SimdText.cpp"
-    "${repo}/src/highway/Text.cpp" "${repo}/src/SimdGraphics.cpp")
-  target_include_directories(kernel${variant} PUBLIC "${repo}/src" "${CMAKE_CURRENT_BINARY_DIR}"
+  add_library(kernel${variant} STATIC Variant.cpp "${repo}/src/win32/SimdText.cpp"
+    "${repo}/src/highway/Text.cpp" "${repo}/src/win32/SimdGraphics.cpp")
+  target_include_directories(kernel${variant} PUBLIC "${repo}/src/win32" "${repo}/src" "${CMAKE_CURRENT_BINARY_DIR}"
     "${repo}/3rdparty/notepad4-scintilla/scintilla/include")
   target_compile_definitions(kernel${variant} PRIVATE simd=simd_${variant} ISA_RUN=Run${variant})
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${variant}")

@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/SearchDialog.h"
+#include "../src/win32/SearchDialog.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>

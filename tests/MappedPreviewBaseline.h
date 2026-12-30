@@ -1,6 +1,6 @@
 // Benchmark fixture: original mapped previews at e876e48.
 #pragma once
-#include "../src/EditorDocument.h"
+#include "../src/win32/EditorDocument.h"
 inline std::vector<SearchMatch> BaselineMappedMatches(EditorDocument& document, const large::Document::Snapshot& snapshot, const std::vector<large::SearchHit>& hits) {
     std::vector<SearchMatch> matches;
     auto shared = std::make_shared<const large::Document::Snapshot>(snapshot);

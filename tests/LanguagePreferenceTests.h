@@ -1,6 +1,6 @@
 #pragma once
-#include "../src/MainFrame.h"
-#include "../src/FrameCommands.h"
+#include "../src/win32/MainFrame.h"
+#include "../src/win32/FrameCommands.h"
 #include "QAArtifacts.h"
 #include <functional>
 #include <source_location>

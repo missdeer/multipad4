@@ -1,7 +1,7 @@
 #pragma once
-#include "../src/SystemIntegration.h"
-#include "../src/FileAssociations.h"
-#include "../src/resource.h"
+#include "../src/win32/SystemIntegration.h"
+#include "../src/win32/FileAssociations.h"
+#include "../src/win32/resource.h"
 #include <shellapi.h>
 #include <cstring>
 #include <stdexcept>

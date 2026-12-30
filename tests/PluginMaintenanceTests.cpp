@@ -1,4 +1,4 @@
-#include "../src/PluginMaintenance.h"
+#include "../src/win32/PluginMaintenance.h"
 #include "../src/FileIO.h"
 #include "../3rdparty/nlohmann-json/json.hpp"
 #include <fstream>

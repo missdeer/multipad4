@@ -8,7 +8,9 @@ Project registration:
 
 All three call `cpp-hooks.py`. File edits under `src/` and `plugins/` run
 clang-format followed by clang-tidy. Stop checks cover all modified, staged,
-and untracked C++ files, including edits made through shell commands.
+and untracked C++ and Objective-C++ (`.mm`) files, including edits made through shell commands.
+Windows checks shared sources and `src/win32/`, while macOS checks shared
+sources and `src/macOS/`. Each platform skips the other platform's source tree.
 Unchanged files and third-party sources are outside this hook's scope.
 
 On macOS, run `cmake --preset macos` to generate

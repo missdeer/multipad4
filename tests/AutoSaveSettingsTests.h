@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/AutoSave.h"
+#include "../src/win32/AutoSave.h"
 #include "RuntimeDialogTests.h"
 #include <shlobj.h>
 

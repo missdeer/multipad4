@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/MainFrame.h"
+#include "../src/win32/MainFrame.h"
 #include "../src/SimdText.h"
 #include "StatusStatisticsBaseline.h"
 #include <fstream>

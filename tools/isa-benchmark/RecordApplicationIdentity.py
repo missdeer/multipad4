@@ -9,9 +9,9 @@ ROOT = Path(__file__).resolve().parents[2]
 def main():
     if not __debug__:
         raise RuntimeError('Run without Python -O so freshness checks remain active')
-    source = 'src/SimdText.cpp'
-    product_object = 'cmake-msvc-build/CMakeFiles/multipad_files.dir/src/SimdText.cpp.obj'
-    test_object = 'cmake-msvc-build/CMakeFiles/multipad_files_tests.dir/src/SimdText.cpp.obj'
+    source = 'src/win32/SimdText.cpp'
+    product_object = 'cmake-msvc-build/CMakeFiles/multipad_files.dir/src/win32/SimdText.cpp.obj'
+    test_object = 'cmake-msvc-build/CMakeFiles/multipad_files_tests.dir/src/win32/SimdText.cpp.obj'
     product_library = 'cmake-msvc-build/multipad_files.lib'
     test_library = 'cmake-msvc-build/multipad_files_tests.lib'
     product = 'cmake-msvc-build/multipad4.exe'

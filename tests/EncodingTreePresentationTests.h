@@ -1,6 +1,6 @@
 #pragma once
 #include "FileDialogTests.h"
-#include "../src/FileEncodingGroups.h"
+#include "../src/win32/FileEncodingGroups.h"
 
 namespace encodingtreepresentationtest {
 inline void Require(bool value, std::source_location location=std::source_location::current()) {

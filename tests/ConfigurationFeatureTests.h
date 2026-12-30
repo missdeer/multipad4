@@ -1,9 +1,9 @@
 #pragma once
-#include "../src/LanguageConfiguration.h"
-#include "../src/ConfigurationXml.h"
-#include "../src/ThemeDialog.h"
-#include "../src/EditStyleMasks.h"
-#include "../src/FrameCommands.h"
+#include "../src/win32/LanguageConfiguration.h"
+#include "../src/win32/ConfigurationXml.h"
+#include "../src/win32/ThemeDialog.h"
+#include "../src/win32/EditStyleMasks.h"
+#include "../src/win32/FrameCommands.h"
 #include "../plugins/PluginApi.h"
 #include "LexerMetrics.h"
 #include "LexerBaselineTests.h"
@@ -11,7 +11,7 @@
 #include <source_location>
 #include <fstream>
 #include <chrono>
-#include "../src/LexerDetection.h"
+#include "../src/win32/LexerDetection.h"
 inline int ReferenceCSVDelimiter(const EditorDocument& d) {
     auto endPos = d.Send(SCI_GETLINECOUNT) > 2 ? d.Send(SCI_POSITIONFROMLINE, 2) : d.Send(SCI_GETLENGTH);
     if (endPos <= 0) return 0;

@@ -1,7 +1,7 @@
 #pragma once
 #include "StatusPresentationBaseline.h"
 #include "../plugins/PluginApi.h"
-#include "../src/StyleManager.h"
+#include "../src/win32/StyleManager.h"
 #include <chrono>
 #include <cstring>
 #include <algorithm>

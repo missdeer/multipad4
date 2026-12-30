@@ -1,9 +1,9 @@
 #pragma once
-#include "../src/MainFrame.h"
-#include "../src/FrameCommands.h"
-#include "../src/FileCommands.h"
-#include "../src/StyleManager.h"
-#include "../src/resource.h"
+#include "../src/win32/MainFrame.h"
+#include "../src/win32/FrameCommands.h"
+#include "../src/win32/FileCommands.h"
+#include "../src/win32/StyleManager.h"
+#include "../src/win32/resource.h"
 #include <functional>
 #include <source_location>
 #include <stdexcept>

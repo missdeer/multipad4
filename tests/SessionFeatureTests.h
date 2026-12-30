@@ -1,7 +1,7 @@
 #pragma once
-#include "../src/MainFrame.h"
-#include "../src/FileCommands.h"
-#include "../src/Session.h"
+#include "../src/win32/MainFrame.h"
+#include "../src/win32/FileCommands.h"
+#include "../src/win32/Session.h"
 #include "QAArtifacts.h"
 #include <source_location>
 #include <stdexcept>

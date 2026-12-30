@@ -4,7 +4,7 @@
 #include "../PluginApi.h"
 #include "FileIO.h"
 #include "Transport.h"
-#include "../../src/IniStore.h"
+#include "../../src/win32/IniStore.h"
 #include <shlwapi.h>
 #include <algorithm>
 #include <atomic>

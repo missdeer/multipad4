@@ -1,5 +1,5 @@
 #define MULTIPAD4_REGEX_ITERATOR_TEST
-#include "../src/LazySearch.cpp"
+#include "../src/win32/LazySearch.cpp"
 #include <source_location>
 #include <chrono>
 #include <cstdio>

@@ -1,8 +1,8 @@
 #pragma once
 // Original f19a330 auto-indent implementation, retained only for regression and paired measurement.
-#include "../src/StyleManager.h"
-#include "../src/LanguageConfiguration.h"
-#include "../src/resource.h"
+#include "../src/win32/StyleManager.h"
+#include "../src/win32/LanguageConfiguration.h"
+#include "../src/win32/resource.h"
 #include <cstdlib>
 #include <cctype>
 #include <cstring>

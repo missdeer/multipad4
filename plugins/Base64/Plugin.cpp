@@ -1,7 +1,7 @@
 #include "../PluginApi.h"
 #include "PluginInterface.h"
 #include "FileIO.h"
-#include "../../src/resource.h"
+#include "../../src/win32/resource.h"
 #include <cctype>
 #include <stdexcept>
 

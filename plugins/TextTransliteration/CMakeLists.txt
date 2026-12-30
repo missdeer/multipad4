@@ -1,7 +1,7 @@
 file(CONFIGURE OUTPUT MenuStrings.rc CONTENT "${TEXT_TRANSLITERATION_MENU_STRINGS}" @ONLY)
 add_library(TextTransliteration SHARED Plugin.cpp TextTransliterationVersion.rc "${CMAKE_CURRENT_BINARY_DIR}/MenuStrings.rc")
 target_include_directories(TextTransliteration PRIVATE
-  "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/src/win32"
   "${PROJECT_SOURCE_DIR}/3rdparty/notepad-plus-plus-plugin-api"
   "${PROJECT_SOURCE_DIR}/3rdparty/notepad4-scintilla/scintilla/include")
 target_compile_options(TextTransliteration PRIVATE ${MULTIPAD4_WARNINGS})

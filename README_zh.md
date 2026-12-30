@@ -180,7 +180,7 @@ NOTARY_PROFILE=multipad4 ./package-macos.sh
 cmake --preset msvc-x64
 cmake --build --preset msvc-x64
 ctest --preset msvc-x64
-.\cmake-msvc-build\multipad4.exe + .\src\MainFrame.cpp .\src\FileIO.cpp
+.\cmake-msvc-build\multipad4.exe + .\src\win32\MainFrame.cpp .\src\win32\FileIO.cpp
 ```
 
 `msvc-release` 预设为 Release 构建启用链接时优化。本地开发包装脚本及用法见 [AGENTS.md](AGENTS.md)。
@@ -266,7 +266,7 @@ python tools/check_migration.py tmp/migration-status-check.json
 
 ## 框架与源码
 
-两个平台共用 notepad4 优化版 Scintilla 核心、C++ 词法分析器，以及 [LazyDocument.cpp](src/LazyDocument.cpp) 中的按需文档模型。macOS 版使用 [Swift 和 AppKit](macOS/) 构建原生界面，通过 [Cocoa 后端](macOS/Cocoa/) 接入编辑核心。
+两个平台共用 notepad4 优化版 Scintilla 核心、C++ 词法分析器，以及 [LazyDocument.cpp](src/LazyDocument.cpp) 中的按需文档模型。Windows 版使用 [Win32](src/win32/) 构建界面。macOS 版使用 [Swift 和 AppKit](src/macOS/) 构建原生界面，通过 [Cocoa 后端](src/macOS/Cocoa/) 接入编辑核心。
 
 - notepad4 应用源码与资源基线：`3rdparty/notepad4`。
 - notepad4 优化版 Scintilla：`3rdparty/notepad4-scintilla/scintilla`。

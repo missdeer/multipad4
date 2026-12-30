@@ -1,7 +1,7 @@
 #pragma once
-#include "../src/EditorDialogs.h"
-#include "../src/StyleManager.h"
-#include "../src/resource.h"
+#include "../src/win32/EditorDialogs.h"
+#include "../src/win32/StyleManager.h"
+#include "../src/win32/resource.h"
 #include <functional>
 #include "QAArtifacts.h"
 #include <stdexcept>

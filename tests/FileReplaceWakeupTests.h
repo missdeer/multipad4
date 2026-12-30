@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/MainFrame.h"
+#include "../src/win32/MainFrame.h"
 #include "FileWakeupProbe.h"
 #include "ScopedTestHook.h"
 #include <algorithm>

@@ -51,7 +51,7 @@ for language in new.findall('language'):
  for name in ['variants','aliases']:
   language.append(E.fromstring(E.tostring(previous.find(name))))
 E.indent(new,space='  ');E.ElementTree(new).write('config/languages/default.xml',encoding='utf-8',xml_declaration=True)
-Path('src/LexerBindings.h').write_text('#pragma once\nstruct LexerBinding { const char* id; int engine, resource; };\ninline constexpr LexerBinding lexerBindings[] = {\n'+''.join('    {"%s", %s, %s},\n'%x for x in bindings)+'};\n',encoding='utf-8')
+Path('src/win32/LexerBindings.h').write_text('#pragma once\nstruct LexerBinding { const char* id; int engine, resource; };\ninline constexpr LexerBinding lexerBindings[] = {\n'+''.join('    {"%s", %s, %s},\n'%x for x in bindings)+'};\n',encoding='utf-8')
 p=Path('3rdparty/notepad4/doc/Notepad4 DarkTheme.ini');raw=p.read_bytes();ini=configparser.ConfigParser(interpolation=None,strict=False);ini.optionxform=str;ini.read_string(raw.decode('utf-16' if raw.startswith(b'\xff\xfe') else 'utf-8-sig'))
 for dark in [False,True]:
  t=E.Element('theme',version='1',id='dark' if dark else 'light',name='MultiPad4 Dark' if dark else 'MultiPad4 Light');E.SubElement(t,'style',id='editor.default',fg='DCDCDC' if dark else '20242A',bg='1E1E1E' if dark else 'FFFFFF')

@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/MainFrame.h"
+#include "../src/win32/MainFrame.h"
 #include "PluginShutdownFixture.h"
 
 inline LRESULT CALLBACK CountPluginWindowDestruction(HWND window, UINT message, WPARAM w, LPARAM l,

@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/PaneWindow.h"
+#include "../src/win32/PaneWindow.h"
 #include "QAArtifacts.h"
 #include <windowsx.h>
 

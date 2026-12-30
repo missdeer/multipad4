@@ -9,7 +9,9 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SUFFIXES = {'.cpp', '.h', '.cc', '.cxx', '.hpp', '.hxx'}
+SOURCE_SUFFIXES = {'.cpp', '.cc', '.cxx', '.mm'}
+HEADER_SUFFIXES = {'.h', '.hpp', '.hxx'}
+SUFFIXES = SOURCE_SUFFIXES | HEADER_SUFFIXES
 
 
 def native_path(value):
@@ -24,6 +26,9 @@ def source_path(value, cwd):
     path = (path if path.is_absolute() else cwd / path).resolve()
     relative = path.relative_to(ROOT) if path.is_relative_to(ROOT) else None
     if relative and relative.parts and relative.parts[0] in ('src', 'plugins'):
+        other_platform = 'win32' if sys.platform == 'darwin' else 'macOS'
+        if path.is_relative_to(ROOT / 'src' / other_platform):
+            return None
         if path.suffix.lower() in SUFFIXES and path.is_file():
             return path
     return None
@@ -90,8 +95,8 @@ def tidy(files):
     database = compile_database()
     entries = {}
     for entry in json.loads(database.read_text(encoding='utf-8')):
-        path = pathlib.Path(entry['file']).resolve()
-        if path.is_relative_to(ROOT) and path.relative_to(ROOT).parts[0] in ('src', 'plugins'):
+        path = source_path(entry['file'], ROOT)
+        if path and path.suffix.lower() in SOURCE_SUFFIXES:
             entries.setdefault(path, entry)
     (ROOT / 'tmp').mkdir(exist_ok=True)
     # Each invocation gets its own database and header wrappers, including concurrent clients.
@@ -99,8 +104,10 @@ def tidy(files):
         commands, inputs = [], []
         for index, path in enumerate(files):
             owner = path
-            if path.suffix in ('.h', '.hpp', '.hxx'):
+            if path.suffix.lower() in HEADER_SUFFIXES:
                 owner = path.with_suffix('.cpp')
+                if owner not in entries:
+                    owner = path.with_suffix('.mm')
                 if owner not in entries and entries:
                     owner = max(entries, key=lambda p: (path.name in p.read_text(encoding='utf-8'),
                                                         p.parent == path.parent, p.name == 'MainFrame.cpp'))
@@ -111,7 +118,7 @@ def tidy(files):
             entry['command'] = re.sub(r'\s/(?:Yu|Fp)(?:"[^"]*"|\S+)', '', entry['command'])
             target = path
             if owner != path:
-                target = pathlib.Path(directory) / f'header-{index}.cpp'
+                target = pathlib.Path(directory) / f'header-{index}{owner.suffix}'
                 target.write_text('// NOLINTBEGIN(bugprone-suspicious-include)\n'
                                   f'#include "{owner.as_posix()}"\n#include "{path.as_posix()}"\n'
                                   '// NOLINTEND(bugprone-suspicious-include)\n', encoding='utf-8')

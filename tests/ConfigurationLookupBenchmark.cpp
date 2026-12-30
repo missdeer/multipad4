@@ -1,5 +1,5 @@
-#include "../src/ConfigurationXml.h"
-#include "../src/LanguageConfiguration.h"
+#include "../src/win32/ConfigurationXml.h"
+#include "../src/win32/LanguageConfiguration.h"
 #include <windows.h>
 #include <psapi.h>
 #include <algorithm>

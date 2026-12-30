@@ -1,7 +1,7 @@
 #pragma once
-#include "../src/EditClipboard.h"
-#include "../src/EditorCommands.h"
-#include "../src/resource.h"
+#include "../src/win32/EditClipboard.h"
+#include "../src/win32/EditorCommands.h"
+#include "../src/win32/resource.h"
 #include "EditScopeTests.h"
 #include <source_location>
 #include <stdexcept>

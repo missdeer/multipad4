@@ -1,7 +1,7 @@
 #pragma once
-#include "../src/AutoSave.h"
-#include "../src/MainFrame.h"
-#include "../src/FrameCommands.h"
+#include "../src/win32/AutoSave.h"
+#include "../src/win32/MainFrame.h"
+#include "../src/win32/FrameCommands.h"
 #include <source_location>
 inline void RunAutoSaveFeatureTests(MainFrame& frame) {
     auto require = [](bool ok, std::source_location location = std::source_location::current()) {

@@ -104,7 +104,7 @@ function(multipad4_adapt_resources variable locale)
   endif()
   string(REPLACE "${help_menu}" "\n${window_menu}${help_menu}" content "${content}")
   string(REGEX REPLACE "#include \"[^\"\n]*resource\\.h\""
-    "#include \"${PROJECT_SOURCE_DIR}/src/resource.h\"" content "${content}")
+    "#include \"${PROJECT_SOURCE_DIR}/src/win32/resource.h\"" content "${content}")
   set(${variable} "${content}" PARENT_SCOPE)
 endfunction()
 

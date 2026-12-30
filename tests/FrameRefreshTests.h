@@ -1,8 +1,8 @@
 #pragma once
-#include "../src/MainFrame.h"
-#include "../src/UpstreamUI.h"
-#include "../src/FrameCommands.h"
-#include "../src/StyleManager.h"
+#include "../src/win32/MainFrame.h"
+#include "../src/win32/UpstreamUI.h"
+#include "../src/win32/FrameCommands.h"
+#include "../src/win32/StyleManager.h"
 #include "../plugins/PluginApi.h"
 #include <chrono>
 #include <source_location>

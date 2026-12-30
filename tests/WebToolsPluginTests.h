@@ -1,6 +1,6 @@
 #pragma once
-#include "../src/MainFrame.h"
-#include "../src/StyleManager.h"
+#include "../src/win32/MainFrame.h"
+#include "../src/win32/StyleManager.h"
 #include "../plugins/PluginApi.h"
 #include "QAArtifacts.h"
 #include <cstdint>
