@@ -292,9 +292,13 @@ public:
 	BOOL failed;
 }
 
++ (BOOL)supported {
+	return SharedPipeline().state != nil;
+}
+
 - (instancetype)init {
 	self = [super init];
-	if (!self || !SharedPipeline().state)
+	if (!self || ![SCIMetalLayer supported])
 		return nil;
 	self.device = SharedPipeline().device;
 	self.pixelFormat = MTLPixelFormatBGRA8Unorm;

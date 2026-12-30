@@ -29,6 +29,10 @@ function(mac_adapt_core)
     file(READ "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ParallelSupport.h" text)
   elseif(name STREQUAL "MarginView.cxx")
     scintilla_replace("sprintf(number, " "snprintf(number, sizeof(number), ")
+  elseif(name STREQUAL "ViewStyle.cxx")
+    # Cocoa uses Technology::Default but Core Text draws fractional advances.
+    # Rounding each cell shifts the next style run by the accumulated error.
+    scintilla_range("if (technology == Technology::Default" "measurements.aveCharWidth = aveCharWidth;" "")
   elseif(name STREQUAL "EditModel.h")
     scintilla_replace("void *idleTaskTimer;" "mutable IdleDeadline idleTaskTimer;")
   elseif(name STREQUAL "EditModel.cxx")

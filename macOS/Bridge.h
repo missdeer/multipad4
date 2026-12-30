@@ -1,4 +1,6 @@
 #import "ScintillaView.h"
+#include "SciLexer.h"
+enum { MPJavaScriptOffset = SCE_STYLE_OFFSET_JS, MPCSSOffset = SCE_STYLE_OFFSET_CSS };
 #include "../plugins/LexerMetadata.h"
 NSData* _Nonnull MPBytes(ScintillaView* _Nonnull view, NSInteger start, NSInteger end);
 

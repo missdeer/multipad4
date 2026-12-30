@@ -1,5 +1,16 @@
 import AppKit
 
+enum RenderingTechnology: String {
+    case quartz, metal
+
+    static func initial(preferences: Preferences, environment: [String: String]) -> Self {
+        let explicit = environment["MULTIPAD4_RENDERER"].flatMap(Self.init(rawValue:))
+        let saved = preferences.string(forKey: "renderer").flatMap(Self.init(rawValue:))
+        if (explicit ?? saved) == .quartz { return .quartz }
+        return SCIContentView.supportsMetal() ? .metal : .quartz
+    }
+}
+
 enum BlockCommand: CaseIterable {
     case start, end, previous, next, previousSibling, nextSibling, select, toggle, level
     var title: String {
@@ -174,8 +185,8 @@ extension Application {
                     return i == (!e.highlightCurrentLine ? 0 : e.send(SCI_GETCARETLINEFRAME) == 0 ? 1 : 2)
                 }
             ) {
-                self.active?.editor.highlightCurrentLine = i != 0
                 self.active?.editor.send(SCI_SETCARETLINEFRAME, i == 2 ? 2 : 0)
+                self.active?.editor.highlightCurrentLine = i != 0
             }
         }
         current.add(

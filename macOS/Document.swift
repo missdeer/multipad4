@@ -107,6 +107,7 @@ final class Document: NSObject, NSWindowDelegate, NSToolbarDelegate {
         self.app = app
         untitled = title
         super.init()
+        editor.view.content().metalEnabled = app.renderer == .metal
         window.isReleasedWhenClosed = false
         window.tabbingMode = .preferred
         window.tabbingIdentifier = "MultiPad4"
@@ -388,7 +389,7 @@ final class Document: NSObject, NSWindowDelegate, NSToolbarDelegate {
                 if url != path && large == nil {
                     lsp?.stop()
                     lsp = nil
-                    editor.setLanguage(.detect(path, prefix: editor.slice(0..<min(256, editor.length))))
+                    editor.setLanguage(editor.detectLanguage(path))
                 }
                 url = path
                 stamp = FileStamp(path)

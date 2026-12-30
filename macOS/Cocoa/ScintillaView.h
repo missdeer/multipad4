@@ -67,6 +67,9 @@ extern NSString *const SCIUpdateUINotification;
 	NSDraggingDestination,
 	NSAccessibilityStaticText>;
 
++ (BOOL)supportsMetal;
+@property(nonatomic) BOOL metalEnabled;
+
 - (void) setCursor: (int) cursor; // Needed by ScintillaCocoa
 
 @end

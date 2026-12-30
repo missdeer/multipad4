@@ -98,7 +98,7 @@ extension Application {
         for doc in documents {
             let e = doc.editor
             if var language = updated.first(where: { $0.id == e.language.id }) {
-                language.dialect = e.language.dialect
+                language.restoreVariant(e.language.variantID, dialect: e.language.dialect)
                 e.setLanguage(language)
             }
         }

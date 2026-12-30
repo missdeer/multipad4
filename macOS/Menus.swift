@@ -59,19 +59,20 @@ extension Application: NSMenuDelegate {
                     NSWorkspace.shared.open(Configuration.directory)
                 } catch { report(error) }
             }
-            menu.add(tr("Language and Style…", "语言和样式…")) { self.customizeLanguage() }
+            menu.add(tr("Language and Style…", "语言与样式…")) { self.customizeLanguage() }
             menu.separator()
             for language in Language.all {
                 if language.variants.count > 1 {
                     let group = menu.group(language.name)
-                    for (name, dialect, _) in language.variants {
+                    for (id, dialect, _) in language.variants {
                         var selected = language
                         selected.dialect = dialect
+                        selected.variantID = id
                         group.add(
-                            name,
+                            Language.variantName(id),
                             check: {
                                 self.active?.editor.language.id == selected.id
-                                    && self.active?.editor.language.dialect == dialect
+                                    && self.active?.editor.language.variantID == id
                             }
                         ) {
                             self.active?.editor.setLanguage(selected)
@@ -398,6 +399,12 @@ extension Application: NSMenuDelegate {
                 e.send(SCI_SETUSETABS, 1 - e.send(SCI_GETUSETABS))
                 self.active?.refresh()
             }
+        }
+        let advanced = settings.group(tr("Advanced Settings", "高级设置"))
+        let rendering = advanced.group(tr("Rendering Technology", "渲染技术"))
+        rendering.add("Quartz", check: { self.renderer == .quartz }) { self.setRenderer(.quartz) }
+        rendering.add("Metal", check: { self.renderer == .metal }, enabled: { SCIContentView.supportsMetal() }) {
+            self.setRenderer(.metal)
         }
         settings.add(tr("Editor Font…", "编辑器字体…"), ",") {
             let manager = NSFontManager.shared

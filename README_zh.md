@@ -31,6 +31,8 @@
 
 按 ⌘O 打开文件，⌘N 新建标签页，⇧⌘N 新建独立窗口。将标签页拖出标签栏即可分离为独立窗口。按 ⌘F 查找，⌥⌘F 替换，⇧⌘F 在文件中查找。
 
+在**设置 → 高级设置 → 渲染技术**中选择 Quartz 或 Metal，切换后所有标签页立即生效。
+
 应用偏好存于 UserDefaults，会话、草稿和语言服务器配置保存在 `~/Library/Application Support/MultiPad4/`。如需便携模式，在可写目录中将空文件 `.portable` 放在 `MultiPad4.app` 旁，应用就会使用同级的 `data` 目录。
 
 macOS 版内置项目管理、语言服务器客户端、Git 工具和文本转换功能，不加载 Windows 插件 DLL。快捷键、配置方法和平台差异见 [macOS 使用说明](docs/MACOS.md)。

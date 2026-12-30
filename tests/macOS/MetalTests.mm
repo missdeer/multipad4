@@ -1,5 +1,6 @@
 #import <Cocoa/Cocoa.h>
 #import "ScintillaView.h"
+#include "SciLexer.h"
 #import "MetalLayer.h"
 
 #include <cstring>
@@ -104,6 +105,7 @@ int main() {
 			backing:NSBackingStoreBuffered defer:NO];
 		window.releasedWhenClosed = NO;
 		auto editor = [[ScintillaView alloc] initWithFrame:frame];
+		editor.content.metalEnabled = YES;
 		window.contentView = editor;
 		[editor message:SCI_SETCODEPAGE wParam:SC_CP_UTF8];
 		[editor message:SCI_STYLESETSIZE wParam:STYLE_DEFAULT lParam:16];
@@ -155,6 +157,13 @@ int main() {
 		Check(editor.content.hasMarkedText, "IME composition");
 		Display(window);
 		Compare(editor.content, @"-marked");
+		editor.content.metalEnabled = NO;
+		Display(window);
+		Check(!FindMetal(editor.content) && editor.content.hasMarkedText, "Quartz switch lost composition or kept Metal");
+		editor.content.metalEnabled = YES;
+		Display(window);
+		Check(editor.content.hasMarkedText, "Metal switch lost composition");
+		Compare(editor.content, @"-switched");
 		[editor.content unmarkText];
 		Check(!editor.content.hasMarkedText, "IME commit");
 		auto mouse = [&](NSEventType type, CGFloat x) {
@@ -187,6 +196,7 @@ int main() {
 		Display(window);
 		Compare(editor.content, @"-zoom");
 		auto other = [[ScintillaView alloc] initWithFrame:editor.frame];
+		other.content.metalEnabled = YES;
 		window.contentView = other;
 		[other setString:@"独立文档"];
 		Display(window);
@@ -196,6 +206,37 @@ int main() {
 		Display(window);
 		Check([editor.string containsString:@"MultiPad4"] && [other.string isEqualToString:@"独立文档"], "Editor isolation");
 		Compare(editor.content, @"-restored");
+		// A style boundary after a long monospaced run must agree with Core Text's
+		// width for the whole run, even when each glyph advances a fractional point.
+		window.contentView = other;
+		[other message:SCI_SETCODEPAGE wParam:SC_CP_UTF8];
+		[other message:SCI_STYLESETFONT wParam:STYLE_DEFAULT lParam:(sptr_t)"Menlo"];
+		[other message:SCI_STYLESETSIZE wParam:STYLE_DEFAULT lParam:14];
+		[other message:SCI_STYLECLEARALL wParam:0];
+		[other message:SCI_STYLESETFORE wParam:SCE_CMAKE_COMMANDS lParam:0x0080ff];
+		[other message:SCI_STYLESETFORE wParam:SCE_CMAKE_OPERATOR lParam:0xb000b0];
+		[other message:SCI_SETLEXER wParam:SCLEX_CMAKE];
+		[other message:SCI_SETKEYWORDS wParam:1 lParam:(sptr_t)
+			"target_include_directories( target_compile_definitions( target_compile_options( target_link_libraries("];
+		[other setString:@"target_include_directories(multipad4 PRIVATE src)\n"
+			@"target_compile_definitions(multipad4 PRIVATE TEST)\n"
+			@"target_compile_options(multipad4 PRIVATE -Wall)\n"
+			@"target_link_libraries(multipad4 PRIVATE editor)\n"];
+		[other message:SCI_COLOURISE wParam:0 lParam:-1];
+		constexpr char command[] = "target_include_directories";
+		constexpr size_t paren = sizeof(command) - 1;
+		Check([other message:SCI_GETSTYLEINDEXAT wParam:paren-1] == SCE_CMAKE_COMMANDS &&
+			[other message:SCI_GETSTYLEINDEXAT wParam:paren] == SCE_CMAKE_OPERATOR, "CMake style boundary");
+		for (int zoom : {100, 125, 150}) {
+			[other message:SCI_SETZOOM wParam:zoom];
+			Display(window);
+			Compare(other.content, [NSString stringWithFormat:@"-cmake-%d", zoom]);
+			const int width = [other message:SCI_TEXTWIDTH wParam:SCE_CMAKE_COMMANDS lParam:(sptr_t)command];
+			const int advance = [other message:SCI_POINTXFROMPOSITION wParam:0 lParam:paren] -
+				[other message:SCI_POINTXFROMPOSITION wParam:0 lParam:0];
+			fprintf(stderr, "CMake %d%%: width %d pt, parenthesis at %d pt\n", zoom, width, advance);
+			Check(abs(width - advance) <= 1, "CMake command and parenthesis misaligned");
+		}
 		[window close];
 	}
 }

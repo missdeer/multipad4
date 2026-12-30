@@ -90,7 +90,7 @@ if(BUILD_TESTING)
   target_compile_options(metal_tests PRIVATE -fobjc-arc)
   target_link_libraries(metal_tests PRIVATE cocoa_editor)
   add_test(NAME macos_metal COMMAND metal_tests)
-  set_tests_properties(macos_metal PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30 ENVIRONMENT "MULTIPAD4_RENDERER=metal")
+  set_tests_properties(macos_metal PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
   mac_app(multipad4-tests tests/macOS/Tests.swift)
   add_test(NAME fileio_roundtrip COMMAND multipad4-tests files)
   add_test(NAME editor_integration COMMAND multipad4-tests editor)
@@ -105,3 +105,7 @@ endif()
 # Swift's Ninja driver places dependency files alongside the executable.
 install(DIRECTORY "$<TARGET_BUNDLE_DIR:multipad4>" DESTINATION .
   USE_SOURCE_PERMISSIONS PATTERN "*.d" EXCLUDE)
+install(CODE "
+  set(resources \"\${CMAKE_INSTALL_PREFIX}/MultiPad4.app/Contents/Resources\")
+  include(\"${PROJECT_SOURCE_DIR}/cmake/macOS/CheckResources.cmake\")
+")

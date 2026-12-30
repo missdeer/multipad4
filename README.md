@@ -31,6 +31,8 @@ English | [简体中文](README_zh.md)
 
 Press ⌘O to open a file, ⌘N for a new tab or ⇧⌘N for a separate window. Drag a tab out to move it to its own window. Use ⌘F to find text, ⌥⌘F to replace it and ⇧⌘F to search files in a folder.
 
+Choose Quartz or Metal under **Settings → Advanced Settings → Rendering Technology**. The change takes effect immediately across all tabs.
+
 MultiPad4 stores preferences in UserDefaults and keeps sessions, drafts and language server settings in `~/Library/Application Support/MultiPad4/`. For portable mode, place an empty `.portable` file next to `MultiPad4.app` in a writable folder. The app then uses the adjacent `data` folder.
 
 Project management, the language server client, Git tools and text conversions are built into the Mac app. It does not load Windows plugin DLLs. See the [macOS guide](docs/MACOS.md) for shortcuts, configuration and platform differences.

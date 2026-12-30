@@ -80,10 +80,15 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
         try check(portable.directory.lastPathComponent == "data")
         let first = Preferences(portable.file)
         first.set("dark", forKey: "theme")
+        first.set("quartz", forKey: "renderer")
         first.set(12, forKey: "font")
         try first.save()
         let other = Preferences(portable.file)
         try check(other.string(forKey: "theme") == "dark" && other.integer(forKey: "font") == 12)
+        try check(RenderingTechnology.initial(preferences: other, environment: [:]) == .quartz)
+        other.set("metal", forKey: "renderer")
+        try check(RenderingTechnology.initial(preferences: other, environment: ["MULTIPAD4_RENDERER": "quartz"]) == .quartz)
+        try check(other.string(forKey: "renderer") == "metal")
         other.set(20, forKey: "font")
         try other.save()
         first.set(2, forKey: "font")
@@ -169,7 +174,111 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
         try check(try Data(contentsOf: file.appendingPathExtension("bak")) == invalid)
     }
 
+    static func languageStyles() throws {
+        func detect(_ path: String, _ text: String = "") -> Language {
+            Language.detect(URL(fileURLWithPath: path), prefix: text)
+        }
+        for (path, text, expected) in [
+            ("GNUmakefile", "", "makefile"), ("Makefile.local", "", "makefile"), ("CMakeCache.txt", "", "cmake"),
+            ("Podfile", "", "ruby"), (".bashrc", "", "bash"), ("script", "#!/usr/bin/env node", "javascript"),
+            ("run", "#!/bin/zsh", "bash"), ("a.m", "#import <Foundation/Foundation.h>", "cpp"),
+            ("b.m", "function result = test()", "matlab"), ("c.m", "(* test *)", "mathematica"),
+            ("test.r", "REBOL []", "rebol"), ("data", "{\"a\":1}", "json"), ("page", "<!DOCTYPE html>", "html"),
+            ("config", "[section]\nkey=value", "ini"), ("a.conf", "<?xml version='1.0'?>", "xml"),
+        ] {
+            try check(detect(path, text).id == expected, "\(path) should use \(expected)")
+        }
+        try check(Language.named("C++")?.id == "cpp" && Language.named("shell")?.id == "bash")
+        try check(detect("x.m", "# octave").variantID == "matlab.octave")
+        try check(detect("x.aspx", "<%@ Page Language=\"VB\" %>").variantID == "html.aspx_vb")
+        try check(detect("a.csv", "a;b;c\r\n1;2;3\r\n").dialect == 0x223b)
+        try check(detect("a.tsv").dialect == 0x2209)
+        var xml = detect("a.xml")
+        let plist = detect("a.plist")
+        try check(xml.dialect == plist.dialect && xml.variantID != plist.variantID)
+        xml.restoreVariant(plist.variantID, dialect: plist.dialect)
+        try check(xml.variantID == "xml.property_list")
+        let editor = Editor()
+        let custom = try Themes.decode(Data("""
+            <theme version="1">
+              <style id="editor.default" fg="FFFFFF" bg="141414" size="16" font="Menlo"/>
+              <style id="cpp.default" fg="EFEFEF" />
+              <style id="cpp.comment" fg="102030" bg="334455" size="20" decorations="3"/>
+              <style id="cpp.comment.line" fg="112233" clear="size,decorations"/>
+              <style id="cpp.string" fg="556677"/>
+              <style id="editor.selection" fg="123456" bg="789ABC"/>
+              <style id="editor.caret" fg="112233"/>
+              <style id="global.link" legacy="fore:#ABCDEF; underline"/>
+              <style id="javascript.keyword" fg="13579B"/>
+              <style id="css.property" fg="2468AC"/>
+              <style id="html.htmltag" fg="112244"/>
+            </theme>
+            """.utf8))
+        editor.setLanguage(detect("a.cpp"))
+        editor.highlightCurrentLine = false
+        editor.applyStyles(custom)
+        try check(!editor.highlightCurrentLine && editor.send(SCI_GETELEMENTISSET, Int(SC_ELEMENT_CARET_LINE_BACK)) == 0)
+        try check(editor.send(SCI_STYLEGETFORE, 0) == 0xefefef && editor.send(SCI_STYLEGETFORE, 100) == 0xefefef)
+        try check(editor.send(SCI_STYLEGETFORE, Int(STYLE_LINENUMBER)) == 0xa0a0a0)
+        try check(editor.send(SCI_STYLEGETSIZE, Int(STYLE_LINENUMBER)) == 14)
+        try check(editor.send(SCI_STYLEGETFORE, Int(STYLE_LINK)) == 0xefcdab)
+        try check(editor.send(SCI_GETELEMENTCOLOUR, Int(SC_ELEMENT_CARET)) & 0xffffff == 0x332211)
+        try check(editor.send(SCI_GETELEMENTCOLOUR, Int(SC_ELEMENT_SELECTION_TEXT)) & 0xffffff == 0x563412)
+        try check(editor.send(SCI_STYLEGETFORE, 8) == 0x50b000 && editor.send(SCI_STYLEGETFORE, 50) == 0x50b000)
+        try check(editor.send(SCI_STYLEGETFORE, 1) == 0x302010 && editor.send(SCI_STYLEGETSIZE, 1) == 20)
+        try check(editor.send(SCI_STYLEGETFORE, 2) == 0x332211 && editor.send(SCI_STYLEGETSIZE, 2) == 16)
+        try check(editor.send(SCI_STYLEGETBACK, 2) == 0x554433 && editor.send(SCI_STYLEGETBOLD, 2) == 0)
+        try check(editor.send(SCI_STYLEGETFORE, 17) == 0x776655)
+        var edits = LanguageOverride()
+        edits.styles["cpp.comment"] = StyleOverride(foreground: 0x987654)
+        edits.styles["cpp.comment.line"] = StyleOverride(foreground: 0xabcdef)
+        editor.localStyles["cpp"] = edits
+        editor.applyStyles(custom)
+        try check(editor.send(SCI_STYLEGETFORE, 1) == 0x987654 && editor.send(SCI_STYLEGETFORE, 2) == 0xabcdef)
+        editor.applyStyles(Themes.Definition())
+        try check(editor.send(SCI_GETELEMENTISSET, Int(SC_ELEMENT_SELECTION_TEXT)) == 0)
+        try check(editor.send(SCI_STYLEGETFORE, Int(STYLE_LINENUMBER)) == 0xaf912b)
+        let markup = "<script>const answer = 42;</script>\n<style>p { color: red; }</style>"
+        try editor.load(FileText(Data(markup.utf8)), url: URL(fileURLWithPath: "sample.html"))
+        let js = Int(MPJavaScriptOffset) + Int(SCE_JS_WORD)
+        let css = Int(MPCSSOffset) + Int(SCE_CSS_PROPERTY)
+        try check(editor.send(SCI_GETSTYLEINDEXAT, 8) == js)
+        for ext in ["html", "xml", "php"] {
+            editor.setLanguage(detect("a." + ext))
+            editor.applyStyles(custom)
+            try check(editor.send(SCI_STYLEGETFORE, js) == 0x9b5713, ext)
+            try check(editor.send(SCI_STYLEGETFORE, css) == 0xac6824, ext)
+        }
+        editor.setLanguage(detect("a.md"))
+        editor.applyStyles(custom)
+        try check(editor.send(SCI_STYLEGETFORE, Int(SCE_H_TAG)) == 0x442211)
+        try check(editor.send(SCI_STYLEGETSTRIKE, 69) == 1)
+        try check(editor.text == markup && !editor.dirty)
+        let longRow = String(repeating: "z", count: 4500) + "|b|c\n1|2|3"
+        try editor.load(FileText(Data(longRow.utf8)), url: URL(fileURLWithPath: "sample.csv"))
+        try check(editor.language.dialect == 0x227c)
+        var local = LanguageOverride()
+        local.styles["editor.selection"] = StyleOverride(background: 0x101112)
+        local.styles["global.currentline"] = StyleOverride(background: 0x203040)
+        editor.localStyles["global"] = local
+        editor.highlightCurrentLine = true
+        editor.applyStyles(custom)
+        try check(editor.send(SCI_GETELEMENTCOLOUR, Int(SC_ELEMENT_SELECTION_BACK)) & 0xffffff == 0x101112)
+        try check(editor.send(SCI_GETELEMENTCOLOUR, Int(SC_ELEMENT_CARET_LINE_BACK)) & 0xffffff == 0x203040)
+        let theme = try Themes.decode(Data("""
+            <theme version="1"><extensions language="cpp">mycode</extensions>
+            <keywords language="cpp" slot="0" mode="append">localKeyword</keywords></theme>
+            """.utf8))
+        editor.localTheme = Themes.Selection(name: "local", definition: theme)
+        try editor.load(FileText(Data("localKeyword".utf8)), url: URL(fileURLWithPath: "a.mycode"))
+        try check(editor.language.id == "cpp" && editor.send(SCI_GETSTYLEINDEXAT, 0) == 8)
+        editor.localTheme = nil
+        editor.refreshTheme()
+        try check(editor.send(SCI_GETSTYLEINDEXAT, 0) != 8 && !editor.dirty)
+    }
+
     static func editor(_ file: URL) throws {
+        try languageStyles()
         try check(Language.all.count == 89, "\(Language.all.count) languages")
         try check(Themes.urls.count == 24)
         for url in Themes.urls { try check(try !Themes.parse(Data(contentsOf: url)).isEmpty, url.lastPathComponent) }
@@ -705,6 +814,125 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
         manual.focus()
     }
 
+    static func stylePanel(_ app: Application, _ editor: Editor, neighbor: Editor) throws {
+        let markup = """
+            <!DOCTYPE html>
+            <html lang="en">
+              <style>
+                body { color: #235789; background: white; }
+              </style>
+              <script>
+                const greeting = "你好，MultiPad4";
+                document.title = greeting;
+              </script>
+            </html>
+            """
+        try editor.load(FileText(Data(markup.utf8)), url: URL(fileURLWithPath: "preview.html"))
+        let background = editor.send(SCI_STYLEGETBACK, 0)
+        let other = neighbor.send(SCI_STYLEGETBACK, 0)
+        let verified = NSMutableSet()
+        let timer = Timer(timeInterval: 0.15, repeats: false) { _ in
+            defer { NSApp.stopModal(withCode: .alertSecondButtonReturn) }
+            guard let panel = NSApp.modalWindow, let content = panel.contentView else { return }
+            func controls(_ view: NSView) -> [NSControl] {
+                if let control = view as? NSControl { return [control] }
+                return view.subviews.flatMap(controls)
+            }
+            let items = controls(content)
+            let lists = items.compactMap { $0 as? NSPopUpButton }
+            func select(_ list: NSPopUpButton, _ title: String) {
+                list.selectItem(withTitle: title)
+                list.sendAction(list.action, to: list.target)
+            }
+            guard let theme = lists.first(where: { $0.itemTitles.contains("Monokai") }),
+                  let languages = lists.first(where: { $0.numberOfItems == 90 }),
+                  let details = items.compactMap({ $0 as? NSButton }).first(where: {
+                      $0.title == tr("Show detailed styles", "显示详细样式")
+                  }) else { return }
+            select(theme, "Monokai")
+            select(languages, "C/C++ Source")
+            details.performClick(nil)
+            guard let styles = lists.first(where: { $0.itemTitles.contains("Comment › Line") }) else { return }
+            select(styles, "Comment › Line")
+            if let bold = items.compactMap({ $0 as? NSButton }).first(where: { $0.title == tr("Bold", "粗体") }) {
+                bold.performClick(nil)
+            }
+            precondition(editor.language.id == "html" && editor.send(SCI_STYLEGETBACK, 0) == 0x222827)
+            precondition(neighbor.send(SCI_STYLEGETBACK, 0) == other && neighbor.localTheme == nil)
+            precondition(editor.localStyles["cpp"]?.styles["cpp.comment.line"]?.bold == true)
+            if let path = ProcessInfo.processInfo.environment["MULTIPAD4_SCREENSHOT"] {
+                panel.displayIfNeeded()
+                try! capture(panel, path + "-styles")
+                if let window = editor.view.window { try! capture(window, path + "-embedded") }
+            }
+            verified.add("styles")
+        }
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        let panel = StyleEditor(editor)
+        panel.run(app)
+        try check(verified.contains("styles"), "Language and Style controls")
+        try check(editor.language.id == "html" && editor.text == markup && !editor.dirty)
+        try check(editor.localTheme == nil && editor.localStyles.isEmpty && editor.send(SCI_STYLEGETBACK, 0) == background)
+    }
+
+    static func rendererMenu(_ app: Application, _ document: Document) throws {
+        guard let settings = NSApp.mainMenu?.item(withTitle: tr("Settings", "设置"))?.submenu,
+              let advanced = settings.item(withTitle: tr("Advanced Settings", "高级设置"))?.submenu,
+              let menu = advanced.item(withTitle: tr("Rendering Technology", "渲染技术"))?.submenu,
+              let quartz = menu.item(withTitle: "Quartz"), let metal = menu.item(withTitle: "Metal")
+        else { throw Failure("Missing renderer menu") }
+        let initial = app.renderer
+        let saved = prefs.object(forKey: "renderer")
+        defer {
+            app.setRenderer(initial)
+            prefs.set(saved, forKey: "renderer")
+            document.focus()
+        }
+        let editor = document.editor
+        let view = editor.view.content()!
+        let original = editor.text
+        editor.insert("test")
+        editor.select(0..<4)
+        editor.send(SCI_SETZOOM, 125)
+        menu.update()
+        try check(metal.isEnabled == SCIContentView.supportsMetal())
+        try check(view.metalEnabled == (initial == .metal))
+        menu.performActionForItem(at: menu.index(of: quartz))
+        menu.update()
+        try check(quartz.state == .on && metal.state == .off && prefs.string(forKey: "renderer") == "quartz")
+        try check(app.documents.allSatisfy { !$0.editor.view.content().metalEnabled })
+        let tab = app.new()
+        try check(!tab.editor.view.content().metalEnabled)
+        if metal.isEnabled {
+            menu.performActionForItem(at: menu.index(of: metal))
+            menu.update()
+            try check(metal.state == .on && quartz.state == .off && prefs.string(forKey: "renderer") == "metal")
+            try check(app.documents.allSatisfy { $0.editor.view.content().metalEnabled })
+            try check(tab.editor.text.isEmpty && !tab.dirty && tab.editor.send(SCI_GETZOOM) == 100)
+        }
+        tab.window.close()
+        document.focus()
+        try check(editor.view.content() === view && editor.selected == "test" && editor.dirty)
+        try check(editor.send(SCI_GETZOOM) == 125 && editor.send(SCI_CANUNDO) != 0)
+        editor.send(SCI_UNDO)
+        editor.send(SCI_SETZOOM, 100)
+        try check(editor.text == original && !editor.dirty)
+        if let path = ProcessInfo.processInfo.environment["MULTIPAD4_SCREENSHOT"] {
+            let visible = Set(NSApp.windows.filter(\.isVisible))
+            let dismiss = Timer(timeInterval: 0.3, repeats: false) { _ in
+                // AppKit can add a separate, larger window for the menu backdrop.
+                let opened = NSApp.windows.filter { $0.isVisible && !visible.contains($0) }
+                if let popup = opened.min(by: { $0.frame.width < $1.frame.width }), popup.contentView?.superview != nil {
+                    try? capture(popup, path + "-renderer")
+                }
+                menu.cancelTracking()
+            }
+            RunLoop.main.add(dismiss, forMode: .eventTracking)
+            menu.popUp(positioning: nil, at: NSPoint(x: 100, y: 100), in: editor.view)
+            dismiss.invalidate()
+        }
+    }
+
     static func exercise(_ app: Application, _ file: URL) throws {
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         try startupBlank(app, file)
@@ -712,6 +940,8 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
         let separate = app.new(separate: true)
         try check(separate.window.tabbedWindows?.count ?? 1 == 1)
         let wrapping = separate.editor
+        try stylePanel(app, wrapping, neighbor: a.editor)
+        try rendererMenu(app, separate)
         wrapping.load(try FileText(Data("abc 中文".utf8)))
         separate.window.displayIfNeeded()
         let content = wrapping.view.content()!

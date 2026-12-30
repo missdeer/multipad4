@@ -34,6 +34,8 @@ struct Snapshot: Codable {
     let zoomPercent: Int?
     let region: Int?
     let dialect: Int?
+    let variantID: String?
+    let localTheme: String?
     let locked: Bool
     let bookmarks: [Int]
     let layout: PaneLayout?
@@ -65,6 +67,8 @@ struct Snapshot: Codable {
         language = e.language.id
         region = doc.large?.region.lowerBound
         dialect = e.language.dialect
+        variantID = e.language.variantID
+        localTheme = e.localTheme?.name
         caret = e.caret
         let percent = e.send(SCI_GETZOOM)
         zoomPercent = percent
@@ -87,12 +91,22 @@ final class Application: NSObject, NSApplicationDelegate {
     var arguments: [String] = []
     var serial = 0
     var tabSettings = TabSettings()
+    private(set) var renderer = RenderingTechnology.initial(
+        preferences: prefs, environment: ProcessInfo.processInfo.environment)
     var timer: Timer?
     var watching = false
     var quitting = false
     var checkingUpdates = false
     weak var pasteTarget: Document?
     var clipboardSequence = 0
+
+    func setRenderer(_ value: RenderingTechnology) {
+        guard value == .quartz || SCIContentView.supportsMetal() else { return }
+        renderer = value
+        prefs.set(value.rawValue, forKey: "renderer")
+        for doc in documents { doc.editor.view.content().metalEnabled = value == .metal }
+    }
+
     func recordClipboard(_ board: NSPasteboard = .general) {
         guard let doc = pasteTarget, documents.contains(doc), board.changeCount != clipboardSequence else { return }
         clipboardSequence = board.changeCount
@@ -133,8 +147,7 @@ final class Application: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = true
         do { try reloadLanguages() } catch { DispatchQueue.main.async { report(error) } }
-        let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        Themes.load(prefs.string(forKey: "theme") ?? (dark ? "dark" : "light"))
+        Themes.load(prefs.string(forKey: "theme") ?? Themes.systemName)
         installMenus()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDown]) {
             [weak self] event in
@@ -177,11 +190,11 @@ final class Application: NSObject, NSApplicationDelegate {
             return nil
         }
         appearance = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
-            if prefs.string(forKey: "theme") == nil {
-                self?.documents.forEach {
-                    $0.editor.applyStyles()
-                    $0.editor.applyWords()
-                }
+            if prefs.string(forKey: "theme") == nil { Themes.load(Themes.systemName) }
+            self?.documents.forEach {
+                let editor = $0.editor
+                if editor.localTheme?.name == "" { editor.localTheme = try? Themes.selection("") }
+                if (editor.localTheme?.name ?? prefs.string(forKey: "theme") ?? "").isEmpty { editor.refreshTheme() }
             }
         }
     }
@@ -372,13 +385,12 @@ final class Application: NSObject, NSApplicationDelegate {
                 if let layout = state.layout { restored.append((doc, layout)) }
                 let e = doc.editor
                 e.localStyles = state.styles ?? [:]
+                if let name = state.localTheme { e.localTheme = try? Themes.selection(name) }
                 if let large = doc.large, let start = state.region {
                     let pos = min(max(0, start), large.store.length)
                     try large.display(e, at: pos + min(large.store.length - pos, LargeFile.window / 2))
                 } else if var lang = Language.all.first(where: { $0.id == state.language }) {
-                    if let dialect = state.dialect, lang.variants.contains(where: { $0.1 == dialect }) {
-                        lang.dialect = dialect
-                    }
+                    lang.restoreVariant(state.variantID, dialect: state.dialect)
                     e.setLanguage(lang)
                 }
                 // Older sessions stored the point delta from the default font.

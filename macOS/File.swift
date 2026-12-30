@@ -245,7 +245,7 @@ struct FileVariables {
     }
     func apply(_ editor: Editor) {
         if let mode = settings["mode"],
-            let language = Language.all.first(where: { $0.id == mode || $0.extensions.contains(mode) })
+            let language = Language.named(mode)
         {
             editor.setLanguage(language)
         }

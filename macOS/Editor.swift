@@ -3,6 +3,7 @@ import AppKit
 final class Editor: NSObject, ScintillaNotificationProtocol {
     let view = ScintillaView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
     var language = Language.all[0]
+    var localTheme: Themes.Selection?
     var localStyles = [String: LanguageOverride]()
     var codec = Codec.utf8
     var savedCodec = Codec.utf8
@@ -22,13 +23,8 @@ final class Editor: NSObject, ScintillaNotificationProtocol {
         get { send(SCI_GETREADONLY) != 0 }
         set { send(SCI_SETREADONLY, newValue ? 1 : 0) }
     }
-    var highlightCurrentLine: Bool {
-        get { send(SCI_GETELEMENTISSET, Int(SC_ELEMENT_CARET_LINE_BACK)) != 0 }
-        set {
-            send(newValue ? SCI_SETELEMENTCOLOUR : SCI_RESETELEMENTCOLOUR,
-                 Int(SC_ELEMENT_CARET_LINE_BACK), (23 << 24) | 0xf0ab57)
-        }
-    }
+    var currentLineStyle = Style()
+    var highlightCurrentLine = true { didSet { updateCurrentLine() } }
     var length: Int { send(SCI_GETLENGTH) }
     var caret: Int { send(SCI_GETCURRENTPOS) }
     var line: Int { send(SCI_LINEFROMPOSITION, caret) }
@@ -105,7 +101,7 @@ final class Editor: NSObject, ScintillaNotificationProtocol {
         send(SCI_SETUNDOCOLLECTION, 1)
         send(SCI_EMPTYUNDOBUFFER)
         send(SCI_GOTOPOS, 0)
-        setLanguage(.detect(url, prefix: String(contents.text.prefix(256))))
+        setLanguage(detectLanguage(url))
         let prefix = Data(contents.text.utf8.prefix(512))
         let suffix = contents.text.utf8.count > 512 ? Data(contents.text.utf8.suffix(512)) : Data()
         FileVariables(prefix + suffix).apply(self)

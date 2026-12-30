@@ -6,47 +6,10 @@ extension XMLElement {
     fileprivate func value(_ key: String) -> String { elements(forName: key).first?.stringValue ?? "" }
 }
 
-struct Style {
-    let fg: Int?
-    let bg: Int?
-    let bold: Bool
-    let italic: Bool
-    let font: String?
-    let size: Int?
-    let decorations: Int?
-    let clear: Set<String>
-    func apply(_ e: Editor, index: Int) {
-        if let font, NSFont(name: font, size: 12) != nil { e.string(SCI_STYLESETFONT, index, font) }
-        if let size, (2...512).contains(size) { e.send(SCI_STYLESETSIZE, index, size) }
-        if let decorations {
-            e.send(SCI_STYLESETBOLD, index, decorations & 1)
-            e.send(SCI_STYLESETITALIC, index, (decorations >> 1) & 1)
-            e.send(SCI_STYLESETUNDERLINE, index, (decorations >> 2) & 1)
-        }
-    }
-    init(_ element: XMLElement) {
-        let spec = element["legacy"].isEmpty ? element.stringValue ?? "" : element["legacy"]
-        func color(_ attribute: String, _ legacy: String) -> Int? {
-            var hex = element[attribute]
-            if hex.isEmpty, let range = spec.range(of: legacy) { hex = String(spec[range.upperBound...].prefix(6)) }
-            guard hex.count == 6, let rgb = Int(hex, radix: 16), rgb >= 0 else { return nil }
-            return rgb >> 16 | (rgb & 0xff00) | (rgb & 255) << 16
-        }
-        fg = color("fg", "fore:#")
-        bg = color("bg", "back:#")
-        font = element["font"].isEmpty ? nil : element["font"]
-        size = Int(element["size"])
-        decorations = Int(element["decorations"])
-        clear = Set(element["clear"].split(separator: ",").map(String.init))
-        let traits = decorations ?? 0
-        bold = spec.contains("bold") || traits & 1 != 0
-        italic = spec.contains("italic") || traits & 2 != 0
-    }
-}
-
 struct Language {
     let id: String
     let name: String
+    let aliases: [String]
     let lexer: Int
     var metadata: MultiPadLexerMetadata
     var extensions: [String]
@@ -57,6 +20,8 @@ struct Language {
     var codeFont: Bool
     var categories = [Int: String]()
     var dialect = 0
+    var variantID: String?
+    var styleNames = [String: String]()
     var variants: [(String, Int, [String])] = []
     var keywords: [(Int, String)] = []
     var styles: [(String, Int, Style)] = []
@@ -64,6 +29,7 @@ struct Language {
     init(_ element: XMLElement) {
         id = element["id"]
         name = element.value("name")
+        aliases = element.elements(forName: "aliases").first?.elements(forName: "alias").compactMap(\.stringValue) ?? []
         let fields = element.elements(forName: "field")
         func number(_ key: String) -> Int? { Int(fields.first { $0["name"] == key }?["value"] ?? "") }
         lexer = number("iLexer") ?? 1
@@ -82,71 +48,70 @@ struct Language {
         for item in element.elements(forName: "categories").first?.elements(forName: "category") ?? [] {
             if let index = Int(item["native"]) { categories[index] = item["id"] }
         }
-        extensions = element.value("extensions").lowercased().components(separatedBy: CharacterSet(charactersIn: "; "))
+        extensions = element.value("extensions").lowercased().split { $0 == ";" || $0.isWhitespace }.map(String.init)
         if let list = element.elements(forName: "variants").first {
             dialect = Int(list["default"]) ?? 0
             for variant in list.elements(forName: "variant") {
-                let label = variant["id"].split(separator: ".").last.map(String.init) ?? ""
-                variants.append(
-                    (
-                        label.replacingOccurrences(of: "_", with: " ").uppercased(), Int(variant["parameter"]) ?? 0,
-                        variant["extensions"].components(separatedBy: ";")
-                    ))
+                let parameter = Int(variant["parameter"]) ?? 0
+                variants.append((variant["id"], parameter, variant["extensions"].components(separatedBy: ";")))
+                if variant["command"] == list["defaultCommand"] { variantID = variant["id"] }
             }
         }
         for slot in element.elements(forName: "keywords").first?.elements(forName: "slot") ?? [] {
             let attr = Int(slot["attributes"]) ?? 0
-            if attr & 4 == 0, let index = Int(slot["index"]), let words = slot.stringValue, !words.isEmpty {
-                keywords.append((index | ((attr & 3) << 8), words))
+            if attr & 4 == 0, let index = Int(slot["index"]) {
+                keywords.append((index | ((attr & 3) << 8), slot.stringValue ?? ""))
             }
         }
         for item in element.elements(forName: "styles").first?.elements(forName: "style") ?? [] {
             var packed = Int(item["packed"]) ?? 0
+            let style = Style(item)
+            styleNames[item["id"]] = item["name"]
+            if id == "global" {
+                styles.append((item["id"], packed, style))
+                continue
+            }
             repeat {
-                styles.append((item["id"], packed & 255, Style(item)))
+                styles.append((item["id"], packed & 255, style))
                 packed >>= 8
             } while packed > 0
         }
     }
 
-    static let defaults: [Language] = {
+    private static let catalog: [Language] = {
         guard let url = Bundle.main.url(forResource: "default", withExtension: "xml"),
             let root = try? XMLDocument(contentsOf: url).rootElement()
-        else { return [Language(XMLElement(name: "text"))] }
-        return root.elements(forName: "language").filter { $0["id"] != "global" }.map(Language.init)
+        else { return [] }
+        return root.elements(forName: "language").map(Language.init)
     }()
-    static var all = defaults
-    static func detect(_ url: URL?, prefix: String) -> Language {
-        let name = url?.lastPathComponent.lowercased() ?? ""
-        let ext = url?.pathExtension.lowercased() ?? ""
-        if name == "cmakelists.txt", let lang = all.first(where: { $0.id == "cmake" }) { return lang }
-        if !ext.isEmpty, let id = prefs.string(forKey: "ext." + ext) ?? Themes.definition.extensions[ext],
-            let language = all.first(where: { $0.id == id })
-        {
-            return language
-        }
-        if var match = all.first(where: {
-            $0.extensions.contains(name) && !name.isEmpty || $0.extensions.contains(ext) && !ext.isEmpty
-        }) {
-            if let variant = match.variants.first(where: { $0.2.contains("." + ext) }) { match.dialect = variant.1 }
-            if match.id == "csv" { match.dialect = ext == "tsv" ? 0x2209 : 0x222c }
-            return match
-        }
-        let first = prefix.split(whereSeparator: \.isNewline).first ?? ""
-        if first.hasPrefix("#!") {
-            for key in ["python", "ruby", "perl", "bash", "lua", "swift"] where first.contains(key) {
-                if let lang = all.first(where: { $0.id == key }) { return lang }
-            }
-        }
-        return all[0]
+    static let global = catalog.first { $0.id == "global" } ?? Language(XMLElement(name: "global"))
+    static let globalStyles = Dictionary(global.styles.map { ($0.0, $0.2) }, uniquingKeysWith: { first, _ in first })
+    static let defaults: [Language] = {
+        let entries = catalog.filter { $0.id != "global" }
+        return entries.isEmpty ? [Language(XMLElement(name: "text"))] : entries
+    }()
+    static var all = defaults {
+        didSet { associations = index(all) }
     }
+    private static func index(_ entries: [Language]) -> [String: Int] {
+        var result = [String: Int]()
+        for (i, item) in entries.enumerated().reversed() {
+            for ext in item.extensions { result[ext] = i }
+        }
+        return result
+    }
+    static private(set) var associations = index(defaults)
 }
 
 enum Themes {
     static let urls = (Bundle.main.urls(forResourcesWithExtension: "xml", subdirectory: "themes") ?? [])
         .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     static var current = ""
-    static var palette: [String: Style] = [:]
+    static let darkBase: [String: Style] = {
+        guard let url = urls.first(where: { $0.lastPathComponent == "dark.xml" }),
+              let parsed = try? decode(Data(contentsOf: url)) else { return [:] }
+        return parsed.styles
+    }()
     static var directory: URL { support.appendingPathComponent("Themes", isDirectory: true) }
     static var installed: [URL] {
         let custom =
@@ -166,18 +131,18 @@ enum Themes {
         let root = try Configuration.root(data, tag: "theme")
         let invalid = Failure(tr("Invalid theme style, language or keyword set.", "主题样式、语言或关键词集合无效。"))
         var parsed = Definition()
+        var seen = Set<String>()
         let allowed: Set<String> = ["id", "fg", "bg", "font", "size", "decorations", "legacy", "clear", "inherit"]
         for case let node as XMLElement in root.children ?? [] {
             if node.name?.hasPrefix("x-") == true { continue }
             if node.name == "style" {
                 let id = node["id"]
                 let style = Style(node)
-                let clear = Set(node["clear"].split(separator: ",").map(String.init))
-                guard !id.isEmpty, parsed.styles[id] == nil,
+                guard !id.isEmpty, seen.insert(id).inserted, ["", "true", "false"].contains(node["inherit"]),
                     (node.attributes ?? []).allSatisfy({
                         allowed.contains($0.name ?? "") || $0.name?.hasPrefix("x-") == true
                     }),
-                    clear.isSubset(of: ["fg", "bg", "font", "size", "decorations"]),
+                    style.clear.isSubset(of: ["fg", "bg", "font", "size", "decorations"]),
                     node["fg"].isEmpty || style.fg != nil, node["bg"].isEmpty || style.bg != nil,
                     node["size"].isEmpty || (2...512).contains(Int(node["size"]) ?? -1),
                     node["decorations"].isEmpty || (0...7).contains(Int(node["decorations"]) ?? -1),
@@ -207,14 +172,23 @@ enum Themes {
         return parsed
     }
     static func parse(_ data: Data) throws -> [String: Style] { try decode(data).styles }
-    static func activate(_ name: String) throws {
-        guard let url = installed.first(where: { $0.deletingPathExtension().lastPathComponent == name }) else {
+    struct Selection {
+        let name: String
+        let definition: Definition
+    }
+    static var systemName: String {
+        NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? "dark" : "light"
+    }
+    static func selection(_ name: String) throws -> Selection {
+        let resolved = name.isEmpty ? systemName : name
+        guard let url = installed.first(where: { $0.deletingPathExtension().lastPathComponent == resolved }) else {
             throw CocoaError(.fileNoSuchFile)
         }
-        let parsed = try decode(Data(contentsOf: url))
-        definition = parsed
-        palette = parsed.styles
-        current = name
+        return Selection(name: name, definition: try decode(Data(contentsOf: url)))
+    }
+    static func activate(_ name: String) throws {
+        definition = try selection(name).definition
+        current = name.isEmpty ? systemName : name
     }
     static func load(_ name: String) {
         guard current != name else { return }
@@ -222,7 +196,6 @@ enum Themes {
             if current.isEmpty && name != "light" { try? activate("light") }
         }
     }
-
 }
 
 extension Editor {
@@ -232,75 +205,20 @@ extension Editor {
         view.setLexerProperty("fold", value: "1")
         var value = language.dialect
         if language.id == "csv" && value == 0 { value = 0x222c }
-        if value < 10 { value += 48 }
+        if value < 10 && !["html", "xml", "csv"].contains(language.id) { value += 48 }
         var bytes = UInt64(value).littleEndian
         withUnsafeBytes(of: &bytes) { buffer in
             "lexer.lang".withCString { key in
                 _ = send(SCI_SETPROPERTY, Int(bitPattern: key), Int(bitPattern: buffer.baseAddress))
             }
         }
+        send(SCI_SETUSETABS, language.metadata.lexerAttr & 1 == 0 ? 1 : 0)
         send(SCI_SETTABWIDTH, max(1, language.width))
         send(SCI_SETINDENT, language.indent)
         applyStyles()
         applyWords()
         send(SCI_CLEARDOCUMENTSTYLE)
         send(SCI_COLOURISE, 0, send(SCI_GETLINECOUNT) > 500 ? send(SCI_POSITIONFROMLINE, 500) : -1)
-    }
-
-    func applyStyles() {
-        let defaults = prefs
-        let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        Themes.load(defaults.string(forKey: "theme") ?? (dark ? "dark" : "light"))
-        let theme = Themes.palette
-        let fg = theme["editor.default"]?.fg ?? 0x30251a
-        let bg = theme["editor.default"]?.bg ?? 0xffffff
-        send(SCI_STYLERESETDEFAULT)
-        let fontKey = language.codeFont ? "font" : "textFont"
-        string(SCI_STYLESETFONT, Int(STYLE_DEFAULT), defaults.string(forKey: fontKey) ?? defaults.string(forKey: "font") ?? "Menlo")
-        send(SCI_STYLESETSIZE, Int(STYLE_DEFAULT), max(8, defaults.object(forKey: "size") as? Int ?? 14))
-        send(SCI_STYLESETFORE, Int(STYLE_DEFAULT), fg)
-        send(SCI_STYLESETBACK, Int(STYLE_DEFAULT), bg)
-        theme["editor.default"]?.apply(self, index: Int(STYLE_DEFAULT))
-        send(SCI_STYLECLEARALL)
-        send(SCI_STYLESETFORE, Int(STYLE_LINENUMBER), theme["global.marginlinenumber"]?.fg ?? 0x918679)
-        send(SCI_STYLESETBACK, Int(STYLE_LINENUMBER), theme["global.marginlinenumber"]?.bg ?? bg)
-        send(SCI_STYLESETFORE, 34, 0x47aa28)
-        send(SCI_STYLESETFORE, 35, 0x2929ef)
-        send(SCI_SETELEMENTCOLOUR, Int(SC_ELEMENT_CARET), fg | 0xff000000)
-        send(SCI_SETELEMENTCOLOUR, Int(SC_ELEMENT_CARET_ADDITIONAL), fg | 0xff000000)
-        send(SCI_SETSELECTIONLAYER, Int(SC_LAYER_OVER_TEXT))
-        let selection = (theme["editor.selection"]?.bg ?? 0xff9025) | (95 << 24)
-        for element in [SC_ELEMENT_SELECTION_BACK, SC_ELEMENT_SELECTION_ADDITIONAL_BACK,
-                        SC_ELEMENT_SELECTION_SECONDARY_BACK, SC_ELEMENT_SELECTION_INACTIVE_BACK] {
-            send(SCI_SETELEMENTCOLOUR, Int(element), selection)
-        }
-        send(SCI_SETCARETLINELAYER, Int(SC_LAYER_UNDER_TEXT))
-        highlightCurrentLine = true
-        send(SCI_SETFOLDMARGINCOLOUR, 1, bg)
-        send(SCI_SETFOLDMARGINHICOLOUR, 1, bg)
-        let changes = overrides.styles
-        for (key, index, original) in language.styles {
-            let patch = language.categories[index].flatMap { theme[$0] } ?? theme[key]
-            if let color = patch?.fg ?? original.fg {
-                send(SCI_STYLESETFORE, index, color)
-            }
-            if let color = patch?.bg ?? original.bg { send(SCI_STYLESETBACK, index, color) }
-            if patch?.bold ?? original.bold { send(SCI_STYLESETBOLD, index, 1) }
-            if patch?.italic ?? original.italic { send(SCI_STYLESETITALIC, index, 1) }
-            patch?.apply(self, index: index)
-            if patch?.clear.contains("fg") == true { send(SCI_STYLESETFORE, index, fg) }
-            if patch?.clear.contains("bg") == true { send(SCI_STYLESETBACK, index, bg) }
-            if patch?.clear.contains("decorations") == true {
-                send(SCI_STYLESETBOLD, index, 0)
-                send(SCI_STYLESETITALIC, index, 0)
-                send(SCI_STYLESETUNDERLINE, index, 0)
-            }
-            changes[key]?.apply(self, index)
-        }
-        let link = Int(STYLE_LINK)
-        send(SCI_STYLESETFORE, link, theme["global.link"]?.fg ?? 0xeb8324)
-        send(SCI_STYLESETUNDERLINE, link, 1)
-        send(SCI_STYLESETHOTSPOT, link, 1)
     }
 }
 
@@ -312,31 +230,41 @@ extension Application {
     }
     func populateThemes(_ menu: NSMenu) {
         func apply(_ name: String) {
-            let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            do { try Themes.activate(name.isEmpty ? (dark ? "dark" : "light") : name) } catch {
+            do { try Themes.activate(name) } catch {
                 report(error)
                 return
             }
             prefs.set(name.isEmpty ? nil : name, forKey: "theme")
             documents.forEach {
-                $0.editor.applyStyles()
-                $0.editor.applyWords()
+                $0.editor.localTheme = nil
+                $0.editor.refreshTheme()
             }
         }
         for name in [""] + Themes.installed.map({ $0.deletingPathExtension().lastPathComponent }) {
             menu.add(
-                name.isEmpty ? tr("System", "跟随系统") : name, check: { (prefs.string(forKey: "theme") ?? "") == name }
+                name.isEmpty ? tr("System", "跟随系统") : name,
+                check: { (self.active?.editor.localTheme?.name ?? prefs.string(forKey: "theme") ?? "") == name }
             ) {
                 apply(name)
             }
         }
         menu.separator()
-        menu.add(tr("Reload Theme", "重新加载主题")) { apply(prefs.string(forKey: "theme") ?? "") }
+        menu.add(tr("Reload Theme", "重新加载主题")) {
+            if let editor = self.active?.editor, let local = editor.localTheme {
+                do {
+                    editor.localTheme = try Themes.selection(local.name)
+                    editor.refreshTheme()
+                } catch { report(error) }
+            } else {
+                apply(prefs.string(forKey: "theme") ?? "")
+            }
+        }
         menu.add(tr("Theme Report", "主题报告")) {
             let alert = NSAlert()
-            alert.messageText = Themes.current
-            let value = Themes.definition
-            let root = Themes.installed.first(where: { $0.deletingPathExtension().lastPathComponent == Themes.current })
+            let local = self.active?.editor.localTheme
+            alert.messageText = local?.name == "" ? Themes.systemName : local?.name ?? Themes.current
+            let value = local?.definition ?? Themes.definition
+            let root = Themes.installed.first(where: { $0.deletingPathExtension().lastPathComponent == alert.messageText })
             alert.informativeText = [
                 root?.path ?? "", tr("Styles ", "样式 ") + String(value.styles.count),
                 tr("Extensions ", "扩展名 ") + String(value.extensions.count),

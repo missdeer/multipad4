@@ -12,7 +12,7 @@ struct StyleOverride: Codable, Equatable {
         if let foreground { e.send(SCI_STYLESETFORE, style, foreground) }
         if let background { e.send(SCI_STYLESETBACK, style, background) }
         if let font, NSFont(name: font, size: 12) != nil { e.string(SCI_STYLESETFONT, style, font) }
-        if let size, (6...96).contains(size) { e.send(SCI_STYLESETSIZE, style, size) }
+        if let size, (2...512).contains(size) { e.send(SCI_STYLESETSIZE, style, size) }
         if let bold { e.send(SCI_STYLESETBOLD, style, bold ? 1 : 0) }
         if let italic { e.send(SCI_STYLESETITALIC, style, italic ? 1 : 0) }
         if let underline { e.send(SCI_STYLESETUNDERLINE, style, underline ? 1 : 0) }
@@ -36,7 +36,7 @@ struct LanguageOverride: Codable, Equatable {
         if let old = prefs.string(forKey: "keywords." + language.id) {
             value.keywords[0] = Words(replace: false, value: old)
         }
-        for (name, _, _) in language.styles {
+        for name in language.styleNames.keys {
             if let old = prefs.object(forKey: "color." + name) as? Int {
                 value.styles[name] = StyleOverride(foreground: old)
             }
@@ -56,22 +56,34 @@ struct LanguageOverride: Codable, Equatable {
 extension Editor {
     var overrides: LanguageOverride { localStyles[language.id] ?? LanguageOverride.saved(language) }
     func applyWords() {
+        let theme = localTheme?.definition ?? Themes.definition
         let edits = overrides.keywords
+        // Several languages share a lexer. Clear unused slots on every switch.
+        var populated = 0
         for (index, words) in language.keywords {
+            populated |= 1 << (index & 255)
             var list = words
             var flags = index
-            for edit in [Themes.definition.words[language.id]?[index & 255], edits[index & 255]].compactMap({ $0 }) {
+            for edit in [theme.words[language.id]?[index & 255], edits[index & 255]].compactMap({ $0 }) {
                 list = edit.replace ? edit.value : list + " " + edit.value
                 flags &= ~512
             }
             string(SCI_SETKEYWORDS, flags, list)
         }
+        for slot in 0..<16 where populated & (1 << slot) == 0 { string(SCI_SETKEYWORDS, slot, "") }
     }
     func preview(_ value: LanguageOverride?) {
         localStyles[language.id] = value
+        refreshTheme()
+    }
+    func refreshTheme() {
         applyStyles()
         applyWords()
-        send(SCI_COLOURISE, 0, -1)
+        let start = send(SCI_GETENDSTYLED)
+        if start < length {
+            let end = send(SCI_GETLINECOUNT) > 500 ? send(SCI_POSITIONFROMLINE, 500) : length
+            if start < end { send(SCI_COLOURISE, start, end) }
+        }
     }
 }
 
@@ -90,11 +102,32 @@ extension NSColor {
 
 final class StyleEditor: NSObject, NSTextFieldDelegate {
     let editor: Editor
-    private let language: Language
-    private let original: LanguageOverride?
+    private let languages = [Language.global] + Language.all
+    private var language: Language
+    private let original: [String: LanguageOverride]
+    private let originalTheme: Themes.Selection?
+    private let inspector = Editor()
+    private let theme = NSPopUpButton(), languageList = NSPopUpButton(), style = NSPopUpButton()
+    private let themeNames = [""] + Themes.installed.map { $0.deletingPathExtension().lastPathComponent }
+    private let detailed = NSButton(checkboxWithTitle: tr("Show detailed styles", "显示详细样式"), target: nil, action: nil)
     private var draft: LanguageOverride
-    private let style = NSPopUpButton()
-    private let names: [String]
+    private var entries = [(key: String, index: Int, label: String)]()
+    private static let roles = [
+        ("editor.default", tr("Default Style", "默认样式")),
+        ("editor.selection", tr("Selected Text", "选中文本")),
+        ("editor.selection.additional", tr("Additional Selections", "附加选区")),
+        ("editor.caret", tr("Caret", "光标")),
+        ("editor.caret.additional", tr("Additional Carets", "附加光标")),
+        ("editor.fold.margin", tr("Fold Margin", "折叠栏")),
+    ]
+    private static let globalIndices: [String: Int32] = [
+        "editor.default": STYLE_DEFAULT,
+        "global.defaultcodestyle": STYLE_DEFAULT, "global.defaulttextstyle": STYLE_DEFAULT,
+        "global.marginlinenumber": STYLE_LINENUMBER, "global.matchingbrace": STYLE_BRACELIGHT,
+        "global.matchingbraceerror": STYLE_BRACEBAD, "global.controlcharacter": STYLE_CONTROLCHAR,
+        "global.indentationguide": STYLE_INDENTGUIDE, "global.foldellipsis": STYLE_FOLDDISPLAYTEXT,
+        "global.calltip": STYLE_CALLTIP, "global.link": STYLE_LINK,
+    ]
     private let fg = NSColorWell(), bg = NSColorWell()
     private let fonts = NSPopUpButton()
     private let size = NSTextField()
@@ -106,45 +139,132 @@ final class StyleEditor: NSObject, NSTextFieldDelegate {
     private let words = NSTextField(), ext = NSTextField()
     private let only = NSButton(checkboxWithTitle: tr("This document only", "仅当前文档"), target: nil, action: nil)
     private var loading = false
-    private var key: String { names[style.indexOfSelectedItem] }
+    private var key: String { entries[style.indexOfSelectedItem].key }
+    private var native: Int { entries[style.indexOfSelectedItem].index }
     private var wordIndex: Int {
         slot.indexOfSelectedItem >= 0 ? language.keywords[slot.indexOfSelectedItem].0 & 255 : -1
     }
     init(_ editor: Editor) {
         self.editor = editor
         language = editor.language
-        original = editor.localStyles[editor.language.id]
+        original = editor.localStyles
+        originalTheme = editor.localTheme
         draft = editor.overrides
-        names = Array(Set(editor.language.styles.map { $0.0 })).sorted()
         super.init()
+    }
+    private func preview(words: Bool = false) {
+        editor.localStyles[language.id] = draft
+        if words && language.id == editor.language.id { editor.refreshTheme() }
+        else { editor.applyStyles() }
+    }
+    private func restore() {
+        editor.localStyles = original
+        editor.localTheme = originalTheme
+        editor.refreshTheme()
+    }
+    @objc func selectTheme() {
+        let name = themeNames[theme.indexOfSelectedItem]
+        do {
+            editor.localTheme = try Themes.selection(name)
+            editor.refreshTheme()
+            selectStyle()
+        } catch {
+            theme.selectItem(at: themeNames.firstIndex(of: editor.localTheme?.name ?? Themes.current) ?? 0)
+            report(error)
+        }
+    }
+    @objc func selectLanguage() {
+        language = languages[languageList.indexOfSelectedItem]
+        draft = editor.localStyles[language.id] ?? LanguageOverride.saved(language)
+        ext.stringValue = draft.extensions.joined(separator: ";")
+        slot.removeAllItems()
+        if language.id != "global" {
+            for value in language.keywords { slot.addItem(withTitle: tr("Set ", "集合 ") + String(value.0 & 255)) }
+        }
+        slot.isEnabled = slot.numberOfItems > 0
+        mode.isEnabled = slot.isEnabled
+        words.stringValue = ""
+        words.placeholderString = ""
+        scope()
+        selectSlot()
+        populateStyles()
+    }
+    @objc func populateStyles() {
+        let previous = style.indexOfSelectedItem >= 0 ? key : ""
+        style.removeAllItems()
+        entries.removeAll()
+        if language.id == "global" {
+            entries = Self.roles.map { ($0.0, Int(STYLE_DEFAULT), $0.1) }
+        }
+        var seen = Set<String>()
+        for (id, index, _) in language.styles {
+            let label = language.styleNames[id] ?? id
+            if language.id == "global" {
+                if id != "global.selectedtext" && id != "global.caret" && id != "global.codefolding" {
+                    entries.append((id, Int(Self.globalIndices[id] ?? STYLE_DEFAULT), label))
+                }
+                continue
+            }
+            if seen.insert(id).inserted { entries.append((id, index, label)) }
+            if detailed.state == .on, let category = language.categories[index], category != id,
+               seen.insert(category).inserted {
+                let suffix = category.hasPrefix(id + ".") ? category.dropFirst(id.count + 1) : category.dropFirst(language.id.count + 1)
+                let detail = suffix.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: ".", with: " ")
+                entries.append((category, index, label + " › " + detail.capitalized))
+            }
+        }
+        detailed.isEnabled = language.id != "global"
+        for entry in entries {
+            // NSPopUpButton.addItem(withTitle:) silently coalesces duplicate labels.
+            style.menu?.addItem(withTitle: entry.label, action: nil, keyEquivalent: "")
+        }
+        if !entries.isEmpty {
+            style.selectItem(at: entries.firstIndex { $0.key == previous } ?? 0)
+            selectStyle()
+        }
     }
     @objc func selectStyle() {
         loading = true
         defer { loading = false }
-        guard let index = language.styles.first(where: { $0.0 == key })?.1 else { return }
-        fg.color = .bgr(editor.send(SCI_STYLEGETFORE, index))
-        bg.color = .bgr(editor.send(SCI_STYLEGETBACK, index))
-        bold.state = editor.send(SCI_STYLEGETBOLD, index) != 0 ? .on : .off
-        italic.state = editor.send(SCI_STYLEGETITALIC, index) != 0 ? .on : .off
-        underline.state = editor.send(SCI_STYLEGETUNDERLINE, index) != 0 ? .on : .off
+        guard style.indexOfSelectedItem >= 0 else { return }
+        inspector.language = language.id == "global" ? editor.language : language
+        if key == "global.defaultcodestyle" { inspector.language.codeFont = true }
+        if key == "global.defaulttextstyle" { inspector.language.codeFont = false }
+        inspector.localStyles = editor.localStyles
+        let element = language.id == "global" && Self.globalIndices[key] == nil
+        inspector.applyStyles(editor.localTheme?.definition ?? Themes.definition, previewElement: element ? key : nil)
+        for control in [fonts, bold, italic, underline] as [NSControl] { control.isEnabled = !element }
+        size.isEnabled = !element || ["global.currentline", "global.whitespace", "global.extralinespacing"].contains(key)
+        fg.isEnabled = key != "global.extralinespacing"
+        bg.isEnabled = !element || ["editor.selection", "editor.selection.additional", "editor.fold.margin",
+                                   "global.currentline", "global.whitespace", "global.foldingmarker",
+                                   "global.changehistorymarker"].contains(key)
+        fg.color = .bgr(inspector.send(SCI_STYLEGETFORE, native))
+        bg.color = .bgr(inspector.send(SCI_STYLEGETBACK, native))
+        bold.state = inspector.send(SCI_STYLEGETBOLD, native) != 0 ? .on : .off
+        italic.state = inspector.send(SCI_STYLEGETITALIC, native) != 0 ? .on : .off
+        underline.state = inspector.send(SCI_STYLEGETUNDERLINE, native) != 0 ? .on : .off
+        fonts.item(at: 0)?.title = tr("Inherit", "继承") + " (" + inspector.styleFont(native) + ")"
         fonts.selectItem(at: 0)
         if let font = draft.styles[key]?.font { fonts.selectItem(withTitle: font) }
-        size.placeholderString = String(editor.send(SCI_STYLEGETSIZE, index))
+        size.placeholderString = String(inspector.send(SCI_STYLEGETSIZE, native))
         size.stringValue = draft.styles[key]?.size.map(String.init) ?? ""
         previewSample()
     }
     private func previewSample() {
-        let name = draft.styles[key]?.font ?? prefs.string(forKey: "font") ?? "Menlo"
-        let points = CGFloat(draft.styles[key]?.size ?? prefs.object(forKey: "size") as? Int ?? 14)
+        let name = inspector.styleFont(native)
+        let points = CGFloat(min(36, inspector.send(SCI_STYLEGETSIZE, native)))
         var font = NSFont(name: name, size: points) ?? .monospacedSystemFont(ofSize: points, weight: .regular)
         if bold.state == .on { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
         if italic.state == .on { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
         sample.drawsBackground = true
         sample.backgroundColor = bg.color
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
         sample.attributedStringValue = NSAttributedString(
             string: "MultiPad4  Aa  0123  中文",
             attributes: [
-                .font: font, .foregroundColor: fg.color, .underlineStyle: underline.state == .on ? 1 : 0,
+                .paragraphStyle: paragraph, .font: font, .foregroundColor: fg.color, .underlineStyle: underline.state == .on ? 1 : 0,
             ])
     }
     @objc func change(_ sender: NSControl) {
@@ -158,19 +278,17 @@ final class StyleEditor: NSObject, NSTextFieldDelegate {
         case italic: edit.italic = italic.state == .on
         case underline: edit.underline = underline.state == .on
         case size:
-            guard size.stringValue.isEmpty || (6...96).contains(size.integerValue) else { return }
+            guard size.stringValue.isEmpty || (2...512).contains(Int(size.stringValue) ?? 0) else { return }
             edit.size = size.stringValue.isEmpty ? nil : size.integerValue
         default: return
         }
-        draft.styles[key] = edit
-        editor.localStyles[language.id] = draft
-        editor.applyStyles()
-        previewSample()
+        draft.styles[key] = edit == StyleOverride() ? nil : edit
+        preview()
+        selectStyle()
     }
     @objc func reset() {
         draft.styles[key] = nil
-        editor.localStyles[language.id] = draft
-        editor.applyStyles()
+        preview()
         selectStyle()
     }
     @objc func selectSlot() {
@@ -190,26 +308,41 @@ final class StyleEditor: NSObject, NSTextFieldDelegate {
         words.isEnabled = mode.indexOfSelectedItem != 0
         draft.keywords[wordIndex] =
             words.isEnabled ? .init(replace: mode.indexOfSelectedItem == 2, value: words.stringValue) : nil
-        editor.preview(draft)
+        preview(words: true)
     }
     func controlTextDidEndEditing(_ obj: Notification) {
-        if obj.object as? NSTextField === words { changeWords() } else { change(size) }
+        if obj.object as? NSTextField === words { changeWords() }
+        else if obj.object as? NSTextField === size { change(size) }
+        else if obj.object as? NSTextField === ext {
+            let extensions = ext.stringValue.lowercased().split(separator: ";").map {
+                $0.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            }.filter { !$0.isEmpty }
+            if extensions != draft.extensions {
+                draft.extensions = extensions
+                editor.localStyles[language.id] = draft
+            }
+        }
     }
-    @objc func scope() { ext.isEnabled = only.state == .off }
+    @objc func scope() { ext.isEnabled = only.state == .off && language.id != "global" }
     func run(_ app: Application) {
-        guard !names.isEmpty else { return }
+        guard !language.styles.isEmpty else { return }
         let alert = NSAlert()
-        alert.messageText = tr("Language and Style — ", "语言和样式 — ") + language.name
-        style.addItems(withTitles: names.map { String($0.split(separator: ".").last ?? "").capitalized })
+        alert.messageText = tr("Language and Style", "语言与样式")
+        theme.addItems(withTitles: [tr("System", "跟随系统")] + themeNames.dropFirst())
+        theme.selectItem(at: themeNames.firstIndex(of: originalTheme?.name ?? prefs.string(forKey: "theme") ?? "") ?? 0)
+        languageList.addItems(withTitles: [tr("Global Styles", "全局样式")] + Language.all.map(\.name))
+        languageList.selectItem(at: languages.firstIndex { $0.id == language.id } ?? 0)
+        detailed.target = self
+        detailed.action = #selector(populateStyles)
         fonts.addItem(withTitle: tr("Inherit Font", "继承字体"))
         fonts.addItems(withTitles: NSFontManager.shared.availableFonts.sorted())
-        for value in language.keywords { slot.addItem(withTitle: tr("Set ", "集合 ") + String(value.0 & 255)) }
         mode.addItems(withTitles: [tr("Inherit", "继承"), tr("Append", "追加"), tr("Replace", "替换")])
         for control in [fg, bg, fonts, bold, italic, underline] as [NSControl] {
             control.target = self
             control.action = #selector(change)
         }
         for (control, action) in [
+            (theme, #selector(selectTheme)), (languageList, #selector(selectLanguage)),
             (style, #selector(selectStyle)), (slot, #selector(selectSlot)), (mode, #selector(changeWords)),
         ] {
             control.target = self
@@ -217,16 +350,19 @@ final class StyleEditor: NSObject, NSTextFieldDelegate {
         }
         only.target = self
         only.action = #selector(scope)
-        only.state = original == nil ? .off : .on
-        ext.stringValue = draft.extensions.joined(separator: ";")
+        only.state = original[language.id] == nil && originalTheme == nil ? .off : .on
+        ext.delegate = self
         ext.placeholderString = "foo;bar"
         size.delegate = self
         words.delegate = self
         let clear = NSButton(title: tr("Reset Style", "重置样式"), target: self, action: #selector(reset))
         func row(_ name: String, _ controls: NSView...) -> [NSView] {
-            [NSTextField(labelWithString: name), NSStackView(views: controls)]
+            let view = controls.count == 1 ? controls[0] : NSStackView(views: controls)
+            return [NSTextField(labelWithString: name), view]
         }
         let grid = NSGridView(views: [
+            row(tr("Theme", "主题"), theme),
+            row(tr("Language", "语言"), languageList, detailed),
             row(tr("Style", "样式"), style, clear),
             row(tr("Foreground / Background", "前景色 / 背景色"), fg, bg, NSView()),
             row(tr("Font / Size", "字体 / 字号"), fonts, size),
@@ -235,49 +371,57 @@ final class StyleEditor: NSObject, NSTextFieldDelegate {
             row(tr("Words", "词表"), words), row(tr("Extensions", "扩展名"), ext),
             row(tr("Scope", "范围"), only, NSView()),
         ])
-        grid.column(at: 1).width = 360
+        grid.column(at: 1).width = 380
+        grid.column(at: 1).xPlacement = .fill
+        for field in [words, ext, sample] {
+            field.lineBreakMode = .byTruncatingTail
+            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        sample.alignment = .center
+        sample.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         size.widthAnchor.constraint(equalToConstant: 56).isActive = true
-        grid.row(at: 4).height = 48
+        grid.row(at: 6).height = 32
         grid.rowSpacing = 8
-        selectStyle()
-        selectSlot()
-        scope()
+        selectLanguage()
         grid.frame.size = grid.fittingSize
         alert.accessoryView = grid
+        alert.window.initialFirstResponder = theme
         alert.addButton(withTitle: tr("Save and Close", "保存并关闭"))
         alert.addButton(withTitle: tr("Cancel", "取消"))
         alert.addButton(withTitle: tr("Reset Language", "重置语言"))
         let response = alert.runModal()
-        guard response != .alertSecondButtonReturn else {
-            editor.preview(original)
+        alert.window.makeFirstResponder(nil)
+        guard response == .alertFirstButtonReturn || response == .alertThirdButtonReturn else {
+            restore()
             return
         }
         if response == .alertThirdButtonReturn {
             draft = LanguageOverride()
-        } else {
-            guard size.stringValue.isEmpty || (6...96).contains(size.integerValue) else {
-                editor.preview(original)
-                report(Failure(tr("Use a font size from 6 to 96.", "请输入 6 至 96 的字号。")))
-                return
-            }
-            change(size)
-            changeWords()
-            draft.extensions = ext.stringValue.lowercased().split(separator: ";").map {
-                $0.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-            }.filter { !$0.isEmpty }
-        }
-        if only.state == .on {
-            editor.preview(draft)
+            preview(words: true)
+        } else if !size.stringValue.isEmpty && !(2...512).contains(Int(size.stringValue) ?? 0) {
+            restore()
+            report(Failure(tr("Use a font size from 2 to 512.", "请输入 2 至 512 的字号。")))
             return
         }
+        guard only.state == .off else { return }
         do {
-            try draft.save(language)
+            let changed = languages.filter {
+                editor.localStyles[$0.id] != original[$0.id] || ($0.id == language.id && original[$0.id] != nil)
+            }
+            for item in changed { try editor.localStyles[item.id]?.save(item) }
+            let selected = editor.localTheme
+            if let selected {
+                Themes.definition = selected.definition
+                Themes.current = selected.name.isEmpty ? Themes.systemName : selected.name
+                prefs.set(selected.name.isEmpty ? nil : selected.name, forKey: "theme")
+            }
             for doc in app.documents {
-                doc.editor.localStyles[language.id] = nil
-                if doc.editor.language.id == language.id { doc.editor.preview(nil) }
+                if selected != nil { doc.editor.localTheme = nil }
+                if doc.editor === editor { for item in changed { editor.localStyles[item.id] = nil } }
+                doc.editor.refreshTheme()
             }
         } catch {
-            editor.preview(original)
+            restore()
             report(error)
         }
     }

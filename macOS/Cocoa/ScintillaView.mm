@@ -229,6 +229,7 @@ static NSCursor *cursorFromEnum(Window::Cursor cursor) {
 }
 
 @synthesize owner = mOwner;
+@synthesize metalEnabled = useMetal;
 
 //--------------------------------------------------------------------------------------------------
 
@@ -236,9 +237,6 @@ static NSCursor *cursorFromEnum(Window::Cursor cursor) {
 	self = [super initWithFrame: frame];
 
 	if (self != nil) {
-		useMetal = ![NSProcessInfo.processInfo.environment[@"MULTIPAD4_RENDERER"] isEqualToString:@"quartz"];
-		if (useMetal)
-			self.wantsLayer = YES;
 		mCurrentCursor = [NSCursor arrowCursor];
 		trackingArea = nil;
 		mMarkedTextRange = NSMakeRange(NSNotFound, 0);
@@ -375,6 +373,24 @@ static NSCursor *cursorFromEnum(Window::Cursor cursor) {
 }
 
 //--------------------------------------------------------------------------------------------------
+
++ (BOOL)supportsMetal {
+	return [SCIMetalLayer supported];
+}
+
+- (void)setMetalEnabled:(BOOL)enabled {
+	if (useMetal == enabled)
+		return;
+	useMetal = enabled;
+	if (enabled) {
+		self.wantsLayer = YES;
+	} else {
+		[self discardMetalLayer];
+	}
+	// The backing store may be stale after Metal-only partial updates.
+	// Keep AppKit's backing layer and input view intact across switches.
+	self.needsDisplay = YES;
+}
 
 - (BOOL)displayMetal:(NSRect)dirty {
 	if (!self.layer || !self.window || NSIsEmptyRect(self.visibleRect))

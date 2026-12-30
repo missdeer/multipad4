@@ -68,6 +68,7 @@ trap cleanup EXIT
 
 echo "📦 Staging app bundle from $SRC_APP"
 ditto "$SRC_APP" "$APP"
+cmake "-Dresources=$APP/Contents/Resources" -P "$ROOT_DIR/cmake/macOS/CheckResources.cmake"
 # 与 cmake/macOS.cmake 的安装规则一致，去掉 Swift/Ninja 的依赖文件。
 rm -f "$APP/Contents/MacOS/"*.d
 

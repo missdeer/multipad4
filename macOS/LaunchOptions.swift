@@ -136,9 +136,7 @@ struct LaunchOptions {
         }
         if let scheme {
             let name = scheme.lowercased()
-            if let value = Language.all.first(where: {
-                $0.id == name || $0.name.lowercased() == name || $0.extensions.contains(name)
-            }) {
+            if let value = Language.named(name) {
                 editor.setLanguage(value)
             } else {
                 throw Failure(tr("Unknown language ", "未知语言 ") + name)
