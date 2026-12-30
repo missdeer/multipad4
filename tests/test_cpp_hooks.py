@@ -152,33 +152,42 @@ class HookTests(unittest.TestCase):
 
 class RegistrationTests(unittest.TestCase):
     @unittest.skipIf(sys.platform == 'win32', 'Uses POSIX executable symlinks')
-    def test_codex_launcher_with_one_interpreter(self):
+    def test_launcher_with_one_interpreter(self):
+        launcher = str(ROOT / '.claude/hooks/cpp-hook.sh')
+        standalone = sorted(path for path in (ROOT / '.claude/hooks').glob('*.sh')
+                            if path.name != 'cpp-hook.sh')
+        payload = {'tool_input': {'command': 'grep word'}, 'stop_hook_active': True}
         with tempfile.TemporaryDirectory() as directory:
             for name in ('python3', 'python'):
                 executable = pathlib.Path(directory) / name
                 executable.symlink_to(sys.executable)
-                for event in ('pre', 'post', 'stop'):
-                    payload = {'tool_input': {'command': 'grep word'}, 'stop_hook_active': True}
-                    result = subprocess.run([shutil.which('bash'), str(ROOT / '.codex/cpp-hook.sh'), event],
+                for client in ('claude', 'codex', 'antigravity'):
+                    for event in ('pre', 'post', 'stop'):
+                        result = subprocess.run([shutil.which('bash'), launcher, client, event],
+                                                cwd=ROOT / 'src', env={**os.environ, 'PATH': directory},
+                                                input=json.dumps(payload), capture_output=True, text=True, timeout=10)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        output = json.loads(result.stdout)
+                        if event == 'pre':
+                            if client == 'antigravity':
+                                self.assertEqual(output['decision'], 'deny')
+                            else:
+                                self.assertEqual(output['hookSpecificOutput']['permissionDecision'], 'deny')
+                        else:
+                            self.assertEqual(output, {})
+                for script in standalone:
+                    result = subprocess.run([shutil.which('bash'), str(script)],
                                             cwd=ROOT / 'src', env={**os.environ, 'PATH': directory},
                                             input=json.dumps(payload), capture_output=True, text=True, timeout=10)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     output = json.loads(result.stdout)
-                    if event == 'pre':
+                    if script.name == 'legacy-cli-pretool.sh':
                         self.assertEqual(output['hookSpecificOutput']['permissionDecision'], 'deny')
                     else:
                         self.assertEqual(output, {})
                 executable.unlink()
 
     def test_registered_commands_from_client_working_directories(self):
-        # The other clients require an unversioned python. Supply it only to
-        # those commands, leaving the Codex registration on the actual PATH.
-        legacy_env = os.environ.copy()
-        if sys.platform != 'win32' and not shutil.which('python'):
-            directory = tempfile.TemporaryDirectory()
-            self.addCleanup(directory.cleanup)
-            (pathlib.Path(directory.name) / 'python').symlink_to(sys.executable)
-            legacy_env['PATH'] = directory.name + os.pathsep + legacy_env['PATH']
         for client, file in (('claude', '.claude/settings.json'), ('codex', '.codex/hooks.json'),
                              ('antigravity', '.agents/hooks.json')):
             config = json.loads((ROOT / file).read_text())
@@ -190,7 +199,6 @@ class RegistrationTests(unittest.TestCase):
                            'toolCall': {'args': {'TargetFile': str(ROOT / 'README.md')}}}
                 cwd = ROOT / '.agents' if client == 'antigravity' else ROOT / 'src'
                 completed = subprocess.run(handler['command'], shell=True, cwd=cwd,
-                                           env=None if client == 'codex' else legacy_env,
                                            input=json.dumps(payload), capture_output=True, text=True, timeout=30)
                 self.assertEqual(completed.returncode, 0, completed.stderr)
                 expected = {'decision': 'ask'} if client == 'antigravity' and event == 'PreToolUse' else {}

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-hook_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-exec python "$hook_dir/cpp-hooks.py" "${1:-claude}" tidy
+hook_dir="${BASH_SOURCE[0]%/*}"
+if [[ $hook_dir == "${BASH_SOURCE[0]}" ]]; then
+    hook_dir=.
+fi
+source "$hook_dir/cpp-hook.sh" "${1:-claude}" tidy

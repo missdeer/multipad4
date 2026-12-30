@@ -31,12 +31,13 @@ The supplied clazy scripts are not registered because this project uses
 Win32 and Scintilla, without Qt.
 
 Requirements: Python 3.10+, Git, clang-format, clang-tidy; Git Bash for the
-Claude/Codex launch commands and the standalone `.sh` entry points. Tools must
-be available on the client process's PATH. The Codex launcher prefers
-`python3` on macOS and `python` on Windows, falling back to the other name.
-Claude Code and Antigravity require the `python` command.
+client launch commands and the standalone `.sh` entry points. Tools must
+be available on the client process's PATH. The shared `.claude/hooks/cpp-hook.sh`
+launcher prefers `python3` on macOS and `python` on Windows, falling back to
+the other name.
 Start a new client session after
 installing or changing registration files. Accept native project/hook trust
 when the client requests it; these files do not bypass that review.
 
-Validation: `python -m unittest discover -s tests -p test_cpp_hooks.py`.
+Validation: `python3 -m unittest discover -s tests -p test_cpp_hooks.py`
+(use `python` on Windows).

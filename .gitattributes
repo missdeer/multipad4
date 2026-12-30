@@ -1,4 +1,4 @@
 # Compared byte-for-byte to binary-mode output by the lexer tests.
 tests/baselines/lexer-catalog.xml text eol=lf
 tests/baselines/lexer-behavior.txt text eol=lf
-.codex/cpp-hook.sh text eol=lf
+.claude/hooks/cpp-hook.sh text eol=lf
