@@ -3,6 +3,7 @@ include(FetchContent)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_OBJCXX_STANDARD 20)
 set(CMAKE_Swift_LANGUAGE_VERSION 5)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 include(cmake/Highway.cmake)
 add_library(multipad_simd STATIC src/highway/Text.cpp)

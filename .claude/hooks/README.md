@@ -11,7 +11,10 @@ clang-format followed by clang-tidy. Stop checks cover all modified, staged,
 and untracked C++ files, including edits made through shell commands.
 Unchanged files and third-party sources are outside this hook's scope.
 
-The checker reads `cmake-msvc-build/compile_commands.json`, uses one compile
+On macOS, run `cmake --preset macos` to generate
+`cmake-macos-build/compile_commands.json`. The checker also recognizes
+`cmake-build/compile_commands.json` for local macOS builds. On Windows it
+reads `cmake-msvc-build/compile_commands.json`. It uses one compile
 command per source, and removes MSVC binary PCH flags while keeping the forced
 header. Headers are checked in an owning source's compilation context.
 Missing tools, missing compile commands, and diagnostics are reported instead
@@ -29,7 +32,10 @@ Win32 and Scintilla, without Qt.
 
 Requirements: Python 3.10+, Git, clang-format, clang-tidy; Git Bash for the
 Claude/Codex launch commands and the standalone `.sh` entry points. Tools must
-be available on the client process's PATH. Start a new client session after
+be available on the client process's PATH. The Codex launcher prefers
+`python3` on macOS and `python` on Windows, falling back to the other name.
+Claude Code and Antigravity require the `python` command.
+Start a new client session after
 installing or changing registration files. Accept native project/hook trust
 when the client requests it; these files do not bypass that review.
 

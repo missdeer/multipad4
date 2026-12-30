@@ -1,6 +1,7 @@
 """Run with python -m unittest discover -s tests -p test_cpp_hooks.py."""
 import importlib.util
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -34,11 +35,11 @@ class HookTests(unittest.TestCase):
         self.root_patch.stop()
         self.temp.cleanup()
 
-    def database(self):
-        directory = self.root / 'cmake-msvc-build'
+    def database(self, command=None):
+        directory = self.root / ('cmake-macos-build' if sys.platform == 'darwin' else 'cmake-msvc-build')
         directory.mkdir()
         entry = {'directory': str(self.root), 'file': str(self.cpp),
-                 'command': f'cl.exe /TP /std:c++20 /Yuold.pch /Fpold.pch /FI"{self.header}" /c "{self.cpp}"'}
+                 'command': command or f'cl.exe /TP /std:c++20 /Yuold.pch /Fpold.pch /FI"{self.header}" /c "{self.cpp}"'}
         (directory / 'compile_commands.json').write_text(json.dumps([entry, entry]))
 
     def test_paths_and_patch_payloads(self):
@@ -49,6 +50,9 @@ class HookTests(unittest.TestCase):
         payload = {'cwd': str(self.root), 'tool_input': {
             'command': '*** Update File: src/Example.cpp\n*** Add File: src/Example.h\n'}}
         self.assertEqual(set(hooks.edited_files(payload)), {self.cpp, self.header})
+        body = '*** Begin Patch\r\n*** Update File: src/Example.cpp\r\n*** End Patch'
+        for args in (body, {'input': body}, {'patch': body}):
+            self.assertEqual(hooks.edited_files({'tool_input': args}), [self.cpp])
         self.assertIsNone(hooks.source_path(str(ROOT / 'src/main.cpp'), self.root))
         self.assertIsNone(hooks.source_path('.', self.root))
         self.assertIsNone(hooks.source_path('../src/main.cpp', self.root))
@@ -81,6 +85,16 @@ class HookTests(unittest.TestCase):
 
         with patch.object(hooks.subprocess, 'run', side_effect=run):
             self.assertEqual(hooks.tidy([self.cpp, self.header]), '')
+
+    def test_macos_database_selection(self):
+        with patch.object(hooks.sys, 'platform', 'darwin'):
+            with self.assertRaisesRegex(RuntimeError, 'cmake --preset macos'):
+                hooks.compile_database()
+            for name in ('cmake-build', 'cmake-macos-build'):
+                database = self.root / name / 'compile_commands.json'
+                database.parent.mkdir()
+                database.write_text('[]')
+                self.assertEqual(hooks.compile_database(), database)
 
     def test_tidy_runs_six_at_a_time_and_preserves_order(self):
         self.database()
@@ -122,11 +136,8 @@ class HookTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('clang-format') and shutil.which('clang-tidy'), 'Clang tools unavailable')
     def test_real_format_and_analyzer(self):
-        directory = self.root / 'cmake-msvc-build'
-        directory.mkdir()
-        entry = {'directory': str(self.root), 'file': str(self.cpp),
-                 'command': f'cl.exe /TP /std:c++20 /c "{self.cpp}"'}
-        (directory / 'compile_commands.json').write_text(json.dumps([entry]))
+        compiler = 'cl.exe /TP /std:c++20 /c' if sys.platform == 'win32' else 'clang++ -std=c++20 -c'
+        self.database(f'{compiler} "{self.cpp}"')
         (self.root / '.clang-tidy').write_text("Checks: '-*,clang-analyzer-core.DivideZero'\n")
         before = self.cpp.read_bytes()
         text, failed = hooks.check([self.cpp], 'post')
@@ -140,7 +151,34 @@ class HookTests(unittest.TestCase):
 
 
 class RegistrationTests(unittest.TestCase):
+    @unittest.skipIf(sys.platform == 'win32', 'Uses POSIX executable symlinks')
+    def test_codex_launcher_with_one_interpreter(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ('python3', 'python'):
+                executable = pathlib.Path(directory) / name
+                executable.symlink_to(sys.executable)
+                for event in ('pre', 'post', 'stop'):
+                    payload = {'tool_input': {'command': 'grep word'}, 'stop_hook_active': True}
+                    result = subprocess.run([shutil.which('bash'), str(ROOT / '.codex/cpp-hook.sh'), event],
+                                            cwd=ROOT / 'src', env={**os.environ, 'PATH': directory},
+                                            input=json.dumps(payload), capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    output = json.loads(result.stdout)
+                    if event == 'pre':
+                        self.assertEqual(output['hookSpecificOutput']['permissionDecision'], 'deny')
+                    else:
+                        self.assertEqual(output, {})
+                executable.unlink()
+
     def test_registered_commands_from_client_working_directories(self):
+        # The other clients require an unversioned python. Supply it only to
+        # those commands, leaving the Codex registration on the actual PATH.
+        legacy_env = os.environ.copy()
+        if sys.platform != 'win32' and not shutil.which('python'):
+            directory = tempfile.TemporaryDirectory()
+            self.addCleanup(directory.cleanup)
+            (pathlib.Path(directory.name) / 'python').symlink_to(sys.executable)
+            legacy_env['PATH'] = directory.name + os.pathsep + legacy_env['PATH']
         for client, file in (('claude', '.claude/settings.json'), ('codex', '.codex/hooks.json'),
                              ('antigravity', '.agents/hooks.json')):
             config = json.loads((ROOT / file).read_text())
@@ -152,9 +190,11 @@ class RegistrationTests(unittest.TestCase):
                            'toolCall': {'args': {'TargetFile': str(ROOT / 'README.md')}}}
                 cwd = ROOT / '.agents' if client == 'antigravity' else ROOT / 'src'
                 completed = subprocess.run(handler['command'], shell=True, cwd=cwd,
+                                           env=None if client == 'codex' else legacy_env,
                                            input=json.dumps(payload), capture_output=True, text=True, timeout=30)
                 self.assertEqual(completed.returncode, 0, completed.stderr)
-                self.assertEqual(json.loads(completed.stdout), {})
+                expected = {'decision': 'ask'} if client == 'antigravity' and event == 'PreToolUse' else {}
+                self.assertEqual(json.loads(completed.stdout), expected)
 
     @unittest.skipUnless((ROOT / 'cmake-msvc-build/compile_commands.json').is_file(), 'Configure the MSVC build first')
     def test_real_project_header_through_each_client_command(self):

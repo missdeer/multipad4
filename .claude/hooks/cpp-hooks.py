@@ -33,26 +33,38 @@ def changed_files():
     names = set()
     for args in (['diff', '--name-only', '-z'], ['diff', '--cached', '--name-only', '-z'],
                  ['ls-files', '--others', '--exclude-standard', '-z']):
-        output = subprocess.check_output(['git', *args], cwd=ROOT)
+        output = subprocess.check_output(['git', *args, '--', 'src', 'plugins'], cwd=ROOT)
         names.update(output.decode('utf-8').split('\0'))
     return sorted({path for name in names if name and (path := source_path(name, ROOT))})
 
 
-def edited_files(payload):
+def tool_args(payload):
     args = payload.get('tool_input', payload.get('toolCall', {}).get('args', {}))
+    # Codex can pass the raw apply_patch body instead of a JSON argument object.
+    if isinstance(args, str):
+        return {'command': args}
+    return args if isinstance(args, dict) else {}
+
+
+def edited_files(payload):
+    args = tool_args(payload)
     response = payload.get('tool_response') or {}
     cwd = native_path(str(payload.get('cwd') or ROOT))
     values = [args.get(key) for key in ('file_path', 'TargetFile', 'AbsolutePath', 'path')]
     if isinstance(response, dict):
         values.append(response.get('filePath'))
-    patch = args.get('command', args.get('patch', ''))
-    values.extend(re.findall(r'^\*\*\* (?:Add File|Update File|Move to): (.+)$', patch, re.M))
+    patch = args.get('command') or args.get('patch') or args.get('input')
+    if isinstance(patch, str):
+        values.extend(re.findall(r'^\*\*\* (?:Add File|Update File|Move to): ([^\r\n]+)', patch, re.M))
     return sorted({path for value in values if isinstance(value, str) and (path := source_path(value, cwd))})
 
 
 def legacy_reason(payload):
-    args = payload.get('tool_input', payload.get('toolCall', {}).get('args', {}))
-    command = args.get('command', args.get('CommandLine', '')).replace('\\\n', ' ')
+    args = tool_args(payload)
+    command = args.get('command') or args.get('CommandLine') or args.get('cmd') or ''
+    if not isinstance(command, str):
+        return ''
+    command = command.replace('\\\n', ' ')
     for old, new in (('find', 'fd'), ('grep', 'rg'), ('cat', 'bat'), ('ls', 'eza'), ('diff', 'delta')):
         if re.search(r'(^|[;&|]|\$\()\s*(?:[A-Za-z_]\w*=\S+\s+)*' + old + r'($|[^\w])', command):
             return f'Repository CLI policy: use {new} instead of {old}. Git subcommands are allowed.'
@@ -61,10 +73,21 @@ def legacy_reason(payload):
     return ''
 
 
-def tidy(files):
+def compile_database():
+    if sys.platform == 'darwin':
+        for build in ('cmake-macos-build', 'cmake-build'):
+            database = ROOT / build / 'compile_commands.json'
+            if database.is_file():
+                return database
+        raise RuntimeError('Missing cmake-macos-build/compile_commands.json; run cmake --preset macos first.')
     database = ROOT / 'cmake-msvc-build/compile_commands.json'
     if not database.is_file():
         raise RuntimeError('Missing cmake-msvc-build/compile_commands.json; run cmake-reconfigure first.')
+    return database
+
+
+def tidy(files):
+    database = compile_database()
     entries = {}
     for entry in json.loads(database.read_text(encoding='utf-8')):
         path = pathlib.Path(entry['file']).resolve()
@@ -78,7 +101,7 @@ def tidy(files):
             owner = path
             if path.suffix in ('.h', '.hpp', '.hxx'):
                 owner = path.with_suffix('.cpp')
-                if owner not in entries:
+                if owner not in entries and entries:
                     owner = max(entries, key=lambda p: (path.name in p.read_text(encoding='utf-8'),
                                                         p.parent == path.parent, p.name == 'MainFrame.cpp'))
             if owner not in entries:
