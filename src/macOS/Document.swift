@@ -180,7 +180,6 @@ final class Document: NSObject, NSWindowDelegate, NSToolbarDelegate {
             guard let self else { return false }
             return self.attribution.hover(self, x: x, y: y)
         }
-        editor.onLeave = { [weak self] in self?.attribution.leave() }
         editor.onHover = { [weak self] pos in
             if prefs.bool(forKey: "lspHover") { self?.lsp?.perform("hover", at: pos) }
         }

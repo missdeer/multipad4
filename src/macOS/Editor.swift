@@ -10,7 +10,6 @@ final class Editor: NSObject, ScintillaNotificationProtocol {
     var eol = EOL.lf { didSet { send(SCI_SETEOLMODE, eol.mode) } }
     var onCompletion: ((String, Int) -> Void)?
     var onAnnotationHover: ((Int, Int) -> Bool)?
-    var onLeave: (() -> Void)?
     var onHover: ((Int) -> Void)?
     var onSignature: ((Int) -> Void)?
     var onTyping: ((Int32) -> Void)?
@@ -152,7 +151,6 @@ final class Editor: NSObject, ScintillaNotificationProtocol {
             if event.margin == 2 { send(SCI_TOGGLEFOLD, row) } else { toggleBookmark(row) }
         case SCN_AUTOCSELECTION:
             if let text = event.text { onCompletion?(String(cString: text), event.position) }
-        case SCN_DWELLEND: onLeave?()
         case SCN_DWELLSTART:
             if onAnnotationHover?(Int(event.x), Int(event.y)) == true { return }
             if event.position >= 0 && event.position < length { onHover?(event.position) }

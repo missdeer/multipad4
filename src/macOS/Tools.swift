@@ -176,7 +176,11 @@ func execute(
         do {
             try process.run()
             DispatchQueue.global().async {
-                if let input { try? stdin.fileHandleForWriting.write(contentsOf: input) }
+                if let input {
+                    // Git can reject an untracked file before reading the blame snapshot.
+                    _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+                    try? stdin.fileHandleForWriting.write(contentsOf: input)
+                }
                 try? stdin.fileHandleForWriting.close()
             }
             let data = pipe.fileHandleForReading.readDataToEndOfFile()

@@ -366,6 +366,17 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
     }
 
     static func tools(_ file: URL) throws {
+        // Like blame on an untracked file, this exits without consuming a large snapshot.
+        var finished = false
+        execute("/usr/bin/true", [], dir: nil, input: Data(repeating: 65, count: 1024 * 1024)) { _ in
+            finished = true
+        }
+        let deadline = Date().addingTimeInterval(4)
+        while !finished && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        try check(finished, "Child process closed stdin early")
+
         let completion = Editor()
         completion.load(try FileText(Data("😄abc\nword".utf8)))
         completion.send(SCI_GOTOPOS, completion.length)
@@ -1231,27 +1242,86 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
         if ProcessInfo.processInfo.environment["MULTIPAD4_TEST_GIT"] != nil {
             let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
                 .deletingLastPathComponent()
-            let git = app.open(repo.appendingPathComponent("src/FileIO.h"))!
-            git.attribution.enabled = true
-            git.attribution.update(git, force: true)
-            let deadline = Date().addingTimeInterval(6)
-            while Date() < deadline && git.editor.send(SCI_EOLANNOTATIONGETTEXT, 0) == 0 {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            let git = app.open(repo.appendingPathComponent("src/FileIO.h"), separate: true)!
+            func annotation(_ line: Int) -> String {
+                let deadline = Date().addingTimeInterval(6)
+                while Date() < deadline && git.editor.send(SCI_EOLANNOTATIONGETTEXT, line) == 0 {
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                }
+                let count = git.editor.send(SCI_EOLANNOTATIONGETTEXT, line)
+                var bytes = [CChar](repeating: 0, count: count + 1)
+                bytes.withUnsafeMutableBufferPointer { buffer in
+                    _ = git.editor.send(SCI_EOLANNOTATIONGETTEXT, line, Int(bitPattern: buffer.baseAddress))
+                }
+                return String(cString: bytes)
             }
-            try check(git.editor.send(SCI_EOLANNOTATIONGETTEXT, 0) > 0 && !git.dirty)
-            git.attribution.present(git, pin: true)
+            let fields = annotation(0).components(separatedBy: " · ")
+            try check(fields.count >= 3 && !fields[2].isEmpty, "Missing inline Git summary on open")
+            try check(git.editor.send(SCI_EOLANNOTATIONGETVISIBLE) != 0 && !git.dirty)
+            if let path = ProcessInfo.processInfo.environment["MULTIPAD4_SCREENSHOT"] {
+                git.window.displayIfNeeded()
+                try capture(git.window, path + "-git")
+            }
+            let blame = git.attribution
+            let content = git.editor.view.content()!
+            guard let note = blame.frame(git.editor), let scroll = content.enclosingScrollView else {
+                throw Failure("Missing blame annotation frame")
+            }
+            try check(blame.hover(git, x: Int(note.midX), y: Int(note.midY)))
             let untilCard = Date().addingTimeInterval(4)
-            while !git.attribution.cardVisible && Date() < untilCard {
+            while !blame.cardVisible && Date() < untilCard {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
             }
-            try check(git.attribution.cardVisible, "Git commit popover")
-            git.attribution.leave()
-            try check(git.attribution.cardVisible)
+            try check(blame.cardVisible, "Git commit popover")
+            func tracksBlame(_ view: NSView) -> Bool {
+                view.trackingAreas.contains { $0.owner === blame && !$0.rect.isEmpty }
+            }
+            func containsCard(_ view: NSView) -> Bool {
+                tracksBlame(view) || view.subviews.contains(where: containsCard)
+            }
+            guard tracksBlame(content), let card = NSApp.windows.first(where: {
+                $0 !== git.window && $0.isVisible && $0.contentView.map(containsCard) == true
+            }) else { throw Failure("Missing tracking area for Git annotation or card") }
+            func crossing(_ type: NSEvent.EventType, _ window: NSWindow) -> NSEvent {
+                NSEvent.enterExitEvent(
+                    with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, trackingNumber: 0, userData: nil)!
+            }
+            blame.mouseExited(with: crossing(.mouseExited, git.window))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            try check(blame.cardVisible, "Popover closed while crossing the gap")
+            blame.mouseEntered(with: crossing(.mouseEntered, card))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.75))
+            try check(blame.cardVisible, "Popover closed while hovering over details")
+            if let path = ProcessInfo.processInfo.environment["MULTIPAD4_SCREENSHOT"] {
+                try capture(card, path + "-git-details")
+            }
+            blame.mouseExited(with: crossing(.mouseExited, card))
+            blame.mouseEntered(with: crossing(.mouseEntered, git.window))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.75))
+            try check(blame.cardVisible, "Popover closed on returning to the annotation")
+            blame.mouseExited(with: crossing(.mouseExited, git.window))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.75))
+            try check(!blame.cardVisible && !tracksBlame(content), "Popover stayed open after leaving")
+            let click = NSEvent.mouseEvent(
+                with: .leftMouseDown, location: scroll.convert(NSPoint(x: note.minX + 2, y: note.midY), to: nil),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: git.window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+            try check(blame.click(git, event: click))
+            try check(blame.cardVisible && !tracksBlame(content), "Click should pin the Git popover")
             git.editor.send(SCI_GOTOLINE, 1)
             git.refresh()
             try check(!git.attribution.cardVisible)
-            git.attribution.stop(git)
             try check(git.editor.send(SCI_EOLANNOTATIONGETTEXT, 0) == 0)
+            try check(!annotation(1).isEmpty && !git.dirty)
+            git.editor.insert("// draft")
+            git.refresh()
+            try check(annotation(1).hasSuffix(tr("Uncommitted changes", "尚未提交的更改")))
+            git.editor.send(SCI_UNDO)
+            git.refresh()
+            try check(annotation(1).contains(" · ") && !git.dirty)
+            git.attribution.stop(git)
+            try check(git.editor.send(SCI_EOLANNOTATIONGETTEXT, 1) == 0)
             git.window.close()
         }
         if let path = ProcessInfo.processInfo.environment["MULTIPAD4_SCREENSHOT"] {
