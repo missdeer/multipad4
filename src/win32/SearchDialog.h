@@ -38,7 +38,8 @@ class SearchDialog
     {
         return ordinaryTask != nullptr;
     }
-    bool DeferOpen(const std::filesystem::path& path, std::optional<files::Encoding> encoding);
+    bool DeferOpen(const std::filesystem::path& path, std::optional<files::Encoding> encoding,
+                   const std::wstring& recentEntry);
     bool CommittingReplacement() const;
     void ServiceReplacement();
     static INT_PTR CALLBACK Procedure(HWND hwnd, UINT message, WPARAM w, LPARAM l);
@@ -130,6 +131,7 @@ class SearchDialog
     {
         std::filesystem::path path;
         std::optional<files::Encoding> encoding;
+        std::wstring recentEntry;
     };
     std::vector<DeferredOpen> deferredOpens;
     unsigned long long fileGeneration = 0;

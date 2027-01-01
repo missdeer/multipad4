@@ -1,10 +1,16 @@
 #import "ScintillaView.h"
 #include "SciLexer.h"
-enum { MPJavaScriptOffset = SCE_STYLE_OFFSET_JS, MPCSSOffset = SCE_STYLE_OFFSET_CSS };
+enum
+{
+    MPJavaScriptOffset = SCE_STYLE_OFFSET_JS,
+    MPCSSOffset = SCE_STYLE_OFFSET_CSS
+};
 #include "../../plugins/LexerMetadata.h"
 NSData* _Nonnull MPBytes(ScintillaView* _Nonnull view, NSInteger start, NSInteger end);
 
 NS_ASSUME_NONNULL_BEGIN
+FOUNDATION_EXPORT NSArray<NSString*>* _Nullable MPRecentFilesAfterOpen(NSArray<NSString*>* paths, NSString* path,
+                                                                       BOOL fromRecent, NSError* _Nullable error);
 FOUNDATION_EXPORT int MPAnalyzeEOL(const uint8_t* _Nullable bytes, size_t length, size_t* lines);
 FOUNDATION_EXPORT int MPZeroByteBalance(const void* bytes, size_t length);
 NSData* _Nullable MPConvert(NSData* bytes, NSString* from, NSString* to);

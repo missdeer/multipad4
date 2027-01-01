@@ -309,6 +309,36 @@ inline void RunFileDialogTests(MainFrame& frame) {
         filedialogtest::Run([](HWND dialog){HWND list=GetDlgItem(dialog,IDC_FILEMRU);ListView_SetItemState(list,0,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);SetDlgItemInt(dialog,IDC_MRU_COUNT_VALUE,100,FALSE);PostMessageW(dialog,WM_COMMAND,IDOK,0);},[&]{require(SelectHistoryFile(frame,false));});
         fprintf(stderr,"Recent regression: active=%d maximum=%d remember=%d\n",frame.Active()==document,frame.settings.Get(IDM_FILE_RECENT),frame.settings.Get(IDM_VIEW_NOSAVERECENT));fflush(stderr);
         require(frame.Active()==document && frame.settings.Get(IDM_FILE_RECENT)==100);
+        {
+            const auto missing = directory / L"missing.txt";
+            const auto locked = directory / L"locked.txt";
+            const auto handle = CreateFileW(locked.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+            require(handle != INVALID_HANDLE_VALUE);
+            UniqueHandle lock(handle);
+            const int pages = frame.tabs.GetPageCount();
+            frame.settings.RecordRecentFile(missing, 100);
+            frame.settings.RecordRecentFile(locked, 100);
+            auto dismiss = [](HWND dialog) { PostMessageW(dialog, WM_COMMAND, IDOK, 0); };
+            filedialogtest::Run(dismiss, [&] { require(!frame.Open(missing)); });
+            require(frame.settings.ReadString(L"Recent Files", L"1") == missing.native());
+            filedialogtest::Run(dismiss, [&] { require(ExecuteFileCommand(frame, IDM_RECENT_HISTORY_START)); });
+            require(frame.settings.ReadString(L"Recent Files", L"0") == locked.native());
+            filedialogtest::Run(dismiss, [&] { require(ExecuteFileCommand(frame, IDM_RECENT_HISTORY_START + 1)); });
+            require(frame.settings.ReadString(L"Recent Files", L"0") == locked.native());
+            require(frame.settings.ReadString(L"Recent Files", L"1") == document->path.native());
+            require(frame.settings.ReadString(L"Recent Files", L"2").empty());
+            lock.reset();
+            require(std::filesystem::remove(locked));
+            filedialogtest::Run([&](HWND dialog) {
+                HWND list = GetDlgItem(dialog, IDC_FILEMRU);
+                ListView_SetItemState(list, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+                filedialogtest::action = dismiss;
+                PostMessageW(dialog, WM_COMMAND, IDOK, 0);
+            }, [&] { require(!SelectHistoryFile(frame, false)); });
+            require(frame.settings.ReadString(L"Recent Files", L"0") == document->path.native());
+            require(frame.settings.ReadString(L"Recent Files", L"1").empty());
+            require(frame.Active() == document && frame.tabs.GetPageCount() == pages);
+        }
         frame.settings.Set(IDM_FILE_RECENT,previousRecentCount);
         filedialogtest::Run([](HWND dialog){SetDlgItemTextW(dialog,IDC_FAVORITESFILE,L"should-not-save");PostMessageW(dialog,WM_COMMAND,IDCANCEL,0);},[&]{require(!AddFavoriteFile(frame));});
         require(!std::filesystem::exists(directory/L"Favorites"/L"should-not-save.lnk"));

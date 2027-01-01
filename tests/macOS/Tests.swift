@@ -765,16 +765,46 @@ func check(_ condition: @autoclosure () throws -> Bool, _ message: String = #fun
         NotificationCenter.default.removeObserver(launch)
     }
 
-    static func startupBlank(_ app: Application, _ file: URL) throws {
-        guard let blank = app.active else { throw Failure("Missing startup document") }
-        try check(app.documents == [blank] && blank.url == nil && !blank.dirty)
+    static func recentMenu(_ app: Application, _ file: URL) throws {
+        guard let menu = NSApp.mainMenu?.item(withTitle: tr("File", "文件"))?.submenu?
+            .item(withTitle: tr("Open Recent", "最近打开"))?.submenu
+        else { throw Failure("Missing recent files menu") }
+        let saved = prefs.object(forKey: "recent")
+        let invalid = file.appendingPathExtension("invalid")
+        try Data([0xef, 0xbb, 0xbf, 0xff]).write(to: invalid)
+        let other = file.appendingPathExtension("other")
+        let paths = [invalid.path, file.path, other.path]
+        let denied = CocoaError(.fileReadNoPermission) as NSError
+        try check(MPRecentFilesAfterOpen(paths, file.path, true, denied) == nil)
+        try check(MPRecentFilesAfterOpen(paths, file.path, true, nil) == [file.path, invalid.path, other.path])
+        let full = (0..<30).map { file.appendingPathExtension(String($0)).path }
+        try check(MPRecentFilesAfterOpen(full, file.path, false, nil) == [file.path] + full.dropLast())
+        prefs.set(paths, forKey: "recent")
         let dismiss = Timer(timeInterval: 0.1, repeats: true) { _ in
             if NSApp.modalWindow != nil { NSApp.abortModal() }
         }
         RunLoop.main.add(dismiss, forMode: .modalPanel)
-        let failed = app.open(file)
-        dismiss.invalidate()
-        try check(failed == nil && app.documents == [blank] && app.active === blank)
+        defer {
+            dismiss.invalidate()
+            prefs.set(saved, forKey: "recent")
+        }
+        let blank = app.active
+        try check(app.open(file) == nil && prefs.stringArray(forKey: "recent") == paths)
+        app.menuNeedsUpdate(menu)
+        try check(menu.item(at: 1)?.title == (file.path as NSString).abbreviatingWithTildeInPath)
+        menu.performActionForItem(at: 0)
+        try check(prefs.stringArray(forKey: "recent") == paths)
+        menu.performActionForItem(at: 1)
+        try check(prefs.stringArray(forKey: "recent") == [invalid.path, other.path])
+        app.menuNeedsUpdate(menu)
+        try check(menu.item(at: 1)?.title == (other.path as NSString).abbreviatingWithTildeInPath)
+        try check(app.documents.count == 1 && app.active === blank)
+    }
+
+    static func startupBlank(_ app: Application, _ file: URL) throws {
+        guard let blank = app.active else { throw Failure("Missing startup document") }
+        try check(app.documents == [blank] && blank.url == nil && !blank.dirty)
+        try recentMenu(app, file)
 
         try saveFile("let greeting = \"你好，MultiPad4\"\n", to: file, codec: .utf8)
         func checkPreserved(separate: Bool = false) throws {

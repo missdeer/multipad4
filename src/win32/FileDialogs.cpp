@@ -870,7 +870,7 @@ bool SelectHistoryFile(MainFrame& frame, bool favorites)
         dialog.lpstrInitialDir = selected.c_str();
         return GetOpenFileNameW(&dialog) && frame.Open(file);
     }
-    return frame.Open(selected);
+    return favorites ? frame.Open(selected) : frame.Open(selected, {}, context.selected);
 }
 bool AddFavoriteFile(MainFrame& frame)
 {

@@ -1,5 +1,6 @@
 #pragma once
 #include "IniStore.h"
+#include "RecentFiles.h"
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -31,7 +32,11 @@ class AppSettings
     bool HasSection(const wchar_t* section) const;
     bool HasKey(const wchar_t* section, const wchar_t* key) const;
 
-    void RecordRecentFile(const std::filesystem::path& file, int count);
+    void RecordRecentFile(const std::filesystem::path& file, int count)
+    {
+        UpdateRecentFiles(file, count, recent::Change::Record);
+    }
+    void UpdateRecentFiles(const std::filesystem::path& file, int count, recent::Change change);
     bool Save() const;
     bool SaveOption(UINT command) const;
 

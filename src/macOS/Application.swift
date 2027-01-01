@@ -283,7 +283,9 @@ final class Application: NSObject, NSApplicationDelegate {
         let canonical = path.standardizedFileURL.resolvingSymlinksInPath().path
         return documents.first { $0.url?.path == canonical }
     }
-    @discardableResult func open(_ input: URL, as codec: Codec? = nil, separate: Bool = false) -> Document? {
+    @discardableResult func open(
+        _ input: URL, as codec: Codec? = nil, separate: Bool = false, fromRecent: Bool = false
+    ) -> Document? {
         let url = input.standardizedFileURL.resolvingSymlinksInPath()
         if let doc = document(at: url) {
             doc.focus()
@@ -307,15 +309,20 @@ final class Application: NSObject, NSApplicationDelegate {
             }
             return doc
         } catch {
+            updateRecentFiles(input, fromRecent: fromRecent, error: error as NSError)
             report(error)
             return nil
         }
     }
     func remember(_ url: URL) {
         NSDocumentController.shared.noteNewRecentDocumentURL(url)
-        var recent = prefs.stringArray(forKey: "recent") ?? []
-        recent.removeAll { $0 == url.path }
-        prefs.set(Array(([url.path] + recent).prefix(30)), forKey: "recent")
+        updateRecentFiles(url, fromRecent: false, error: nil)
+    }
+    private func updateRecentFiles(_ url: URL, fromRecent: Bool, error: NSError?) {
+        let paths = prefs.stringArray(forKey: "recent") ?? []
+        if let updated = MPRecentFilesAfterOpen(paths, url.path, fromRecent, error) {
+            prefs.set(updated, forKey: "recent")
+        }
     }
     func chooseFiles() {
         let panel = NSOpenPanel()

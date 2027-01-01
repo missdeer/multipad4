@@ -1468,13 +1468,14 @@ bool SearchDialog::CommittingReplacement() const
                            return task && task->stage == ReplaceWork::Stage::Commit && task->task.Valid();
                        });
 }
-bool SearchDialog::DeferOpen(const std::filesystem::path& path, std::optional<files::Encoding> encoding)
+bool SearchDialog::DeferOpen(const std::filesystem::path& path, std::optional<files::Encoding> encoding,
+                             const std::wstring& recentEntry)
 {
     if (!CommittingReplacement())
     {
         return false;
     }
-    deferredOpens.push_back({path, encoding});
+    deferredOpens.push_back({path, encoding, recentEntry});
     return true;
 }
 void SearchDialog::ServiceReplacement()
@@ -1546,7 +1547,7 @@ void SearchDialog::ServiceReplacement()
         deferredOpens.clear();
         for (const auto& request : pending)
         {
-            owner->Open(request.path, request.encoding);
+            owner->Open(request.path, request.encoding, request.recentEntry);
         }
     }
     if (!replaceWalk && replaceTasks.empty() && replaceRetirementNeedsFinish)
@@ -2206,7 +2207,7 @@ void SearchDialog::ReplaceFileStep()
 
     for (const auto& request : opensToReplay)
     {
-        owner->Open(request.path, request.encoding);
+        owner->Open(request.path, request.encoding, request.recentEntry);
     }
     if (!fileRunning)
     {

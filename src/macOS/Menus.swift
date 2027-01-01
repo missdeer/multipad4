@@ -133,7 +133,9 @@ extension Application: NSMenuDelegate {
             menu.separator()
         }
         for path in paths {
-            menu.add((path as NSString).abbreviatingWithTildeInPath) { self.open(URL(fileURLWithPath: path)) }
+            menu.add((path as NSString).abbreviatingWithTildeInPath) {
+                self.open(URL(fileURLWithPath: path), fromRecent: key == "recent")
+            }
         }
         if key == "recent" {
             menu.separator()

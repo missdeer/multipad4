@@ -24,6 +24,7 @@ target_link_libraries(mac_lexers PRIVATE multipad_simd)
 add_library(cocoa_editor STATIC ${SCI_CORE_SOURCES}
   src/macOS/Cocoa/InfoBar.mm src/macOS/Cocoa/MetalLayer.mm src/macOS/Cocoa/PlatCocoa.mm src/macOS/Cocoa/ScintillaCocoa.mm src/macOS/Cocoa/ScintillaView.mm
   src/macOS/FileScans.mm src/macOS/WebFormat.mm src/macOS/LaTeX.cpp src/macOS/Store.mm src/macOS/PosixFile.cpp src/macOS/RegionSearch.cpp
+  src/macOS/RecentFiles.mm
   src/LazyDocument.cpp src/ScintillaHost.cpp)
 target_include_directories(cocoa_editor PRIVATE cmake/macOS "${SCI_INSTRUMENTED_DIR}" "${SCI_LEXLIB_DIR}" src/macOS
   PUBLIC "${sci_api}" "${SCI_ROOT}/include" src/macOS/Cocoa)

@@ -86,7 +86,8 @@ class MainFrame : public WinWindow
     void UpdateLayout(BOOL resizeBars = TRUE);
     EditorDocument* Active();
     EditorDocument* NewDocument(bool configure = true);
-    bool Open(const std::filesystem::path& path, std::optional<files::Encoding> forcedEncoding = std::nullopt);
+    bool Open(const std::filesystem::path& path, std::optional<files::Encoding> forcedEncoding = std::nullopt,
+              const std::wstring& recentEntry = {});
     bool Save(EditorDocument& document, SaveMode mode = SaveMode::Normal, bool keepBackup = false);
     bool SaveTo(EditorDocument& document, const std::filesystem::path& path, bool copy = false,
                 bool keepBackup = false);

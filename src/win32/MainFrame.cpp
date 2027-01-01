@@ -403,15 +403,17 @@ EditorDocument* MainFrame::AddDocument(std::unique_ptr<EditorDocument> document)
     documents.push_back(std::move(document));
     return raw;
 }
-bool MainFrame::Open(const std::filesystem::path& input, std::optional<files::Encoding> forcedEncoding)
+bool MainFrame::Open(const std::filesystem::path& input, std::optional<files::Encoding> forcedEncoding,
+                     const std::wstring& recentEntry)
 {
-    if (searchDialog.DeferOpen(input, forcedEncoding))
+    if (searchDialog.DeferOpen(input, forcedEncoding, recentEntry))
     {
         return false;
     }
+    std::filesystem::path path;
     try
     {
-        auto path = std::filesystem::weakly_canonical(std::filesystem::absolute(input));
+        path = std::filesystem::weakly_canonical(std::filesystem::absolute(input));
         for (int i = 0; i < tabs.GetPageCount(); ++i)
         {
             auto* d = static_cast<EditorDocument*>(tabs.GetPageData(i));
@@ -473,6 +475,22 @@ bool MainFrame::Open(const std::filesystem::path& input, std::optional<files::En
         }
         Refresh();
         return true;
+    }
+    catch (const std::filesystem::filesystem_error& error)
+    {
+        if (error.path1() == input || error.path1() == path)
+        {
+            // Some libraries also map lost network connections to no_such_file_or_directory.
+            const auto code = error.code();
+            const bool missing = code.category() == std::system_category()
+                                     ? code.value() == ERROR_FILE_NOT_FOUND || code.value() == ERROR_PATH_NOT_FOUND
+                                     : code == std::errc::no_such_file_or_directory;
+            const auto result = missing ? recent::OpenResult::Missing : recent::OpenResult::Failed;
+            settings.UpdateRecentFiles(recentEntry, settings.Get(IDM_FILE_RECENT, 32),
+                                       recent::AfterOpen(!recentEntry.empty(), result));
+        }
+        Error(error);
+        return false;
     }
     catch (const std::exception& error)
     {

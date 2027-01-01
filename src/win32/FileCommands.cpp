@@ -181,8 +181,9 @@ bool ExecuteFileCommand(MainFrame& frame, UINT id)
     {
         if (id >= IDM_RECENT_HISTORY_START && id < IDM_RECENT_HISTORY_END)
         {
-            frame.Open(
-                frame.settings.ReadString(L"Recent Files", std::to_wstring(id - IDM_RECENT_HISTORY_START).c_str()));
+            const auto path =
+                frame.settings.ReadString(L"Recent Files", std::to_wstring(id - IDM_RECENT_HISTORY_START).c_str());
+            frame.Open(path, {}, path);
             return true;
         }
         switch (id)

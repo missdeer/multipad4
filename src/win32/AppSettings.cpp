@@ -402,8 +402,12 @@ bool AppSettings::Save() const
     return true;
 }
 
-void AppSettings::RecordRecentFile(const std::filesystem::path& file, int count)
+void AppSettings::UpdateRecentFiles(const std::filesystem::path& file, int count, recent::Change change)
 {
+    if (change == recent::Change::Keep)
+    {
+        return;
+    }
     count = std::clamp(count, 32, 4096);
     if (!recentValid || recentSlots.size() != static_cast<size_t>(count))
     {
@@ -414,17 +418,11 @@ void AppSettings::RecordRecentFile(const std::filesystem::path& file, int count)
             recentSlots.push_back(ReadString(L"Recent Files", std::to_wstring(i).c_str()));
         }
     }
-    std::vector<std::wstring> next;
-    next.reserve(count);
-    next.push_back(file.wstring());
-    for (const auto& old : recentSlots)
-    {
-        if (!old.empty() && CompareStringOrdinal(old.c_str(), -1, file.c_str(), -1, TRUE) != CSTR_EQUAL &&
-            next.size() < static_cast<size_t>(count))
-        {
-            next.push_back(old);
-        }
-    }
+    auto next = recent::Updated(recentSlots, file.native(), change, count,
+                                [](const std::wstring& a, const std::wstring& b)
+                                {
+                                    return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
+                                });
     next.resize(count);
     for (int i = 0; i < count; ++i)
     {
